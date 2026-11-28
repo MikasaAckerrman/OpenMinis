@@ -1341,33 +1341,13 @@ internal fun extractShellCommand(args: org.json.JSONObject, block: AssistantBloc
  * (shell command, file path, write content) can show live content while the
  * model is still streaming the tool input JSON.
  */
-internal fun extractPartialJsonString(key: String, json: String): String? {
-    if (json.isEmpty()) return null
-    val patterns = listOf("\"$key\": \"", "\"$key\":\"")
-    for (p in patterns) {
-        val at = json.indexOf(p)
-        if (at < 0) continue
-        val after = json.substring(at + p.length)
-        var i = 0
-        val n = after.length
-        while (i < n) {
-            val c = after[i]
-            if (c == '\\') { i += 2; continue }
-            if (c == '"') {
-                return after.substring(0, i)
-                    .replace("\\n", "\n").replace("\\t", "\t")
-                    .replace("\\\"", "\"").replace("\\/", "/")
-                    .replace("\\\\", "\\")
-            }
-            i++
-        }
-        // No closing quote yet (still streaming) — return what we have.
-        return after.replace("\\n", "\n").replace("\\t", "\t")
-            .replace("\\\"", "\"").replace("\\/", "/")
-            .replace("\\\\", "\\")
-    }
-    return null
-}
+internal fun extractPartialJsonString(key: String, json: String): String? =
+    // [W1-args-parse] Single implementation. The inline copy here carried the
+    // OLD chained-replace unescape (re-interpreted its own output: a literal
+    // `\n` sequence in the payload became a real newline even when the JSON
+    // held an escaped backslash) — PartialJsonToolArgs.extract is the fixed
+    // single-pass version; the previously dead file is now the live path.
+    PartialJsonToolArgs.extract(key, json)
 
 /**
  * Shared editor-card layout used by file_read / file_write / memory_* detail

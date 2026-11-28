@@ -514,8 +514,23 @@ private fun ToolPreviewThumbnail(
     // because toolBlocks isn't in scope here.
     fallbackImagePath: String? = null,
 ) {
-    val args = remember(block.toolArgs) {
-        try { org.json.JSONObject(block.toolArgs) } catch (_: Exception) { org.json.JSONObject() }
+    // [W1-args-parse] During ToolInputDelta streaming the args JSON is
+    // PARTIAL — a full JSONObject ctor per publish tick scans the whole
+    // growing string and throws (O(n) per tick, O(n²) per turn), only for
+    // every consumed key to fall through to the partial extractor anyway.
+    // Full parse happens once the tool reaches a terminal status; all six
+    // consumed keys have partial-extractor fallbacks, so streaming previews
+    // keep working identically.
+    val args = if (block.toolStatus == ToolBlockStatus.SUCCESS ||
+        block.toolStatus == ToolBlockStatus.FAILED ||
+        block.toolStatus == ToolBlockStatus.CANCELLED ||
+        block.toolStatus == ToolBlockStatus.TIMEOUT
+    ) {
+        remember(block.toolArgs) {
+            try { org.json.JSONObject(block.toolArgs) } catch (_: Exception) { org.json.JSONObject() }
+        }
+    } else {
+        remember(block.toolArgs) { org.json.JSONObject() }
     }
 
     // T141: shell_execute live HUD — CPU% + MEM ribbon at the thumbnail
