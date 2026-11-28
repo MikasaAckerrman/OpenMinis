@@ -897,7 +897,12 @@ class OpenAIProvider private constructor(
 
                 // T321: per-event delta-field summary. Only counts/lengths,
                 // never the actual delta text — keeps log volume bounded.
-                run {
+                // [W1-t321-gate] The WHOLE navigation block now sits behind the
+                // debug gate: the per-event JSONObject walk (choices[0].delta +
+                // 5 optString) runs at token rate and previously paid for a log
+                // line that was itself debug-gated — the extraction ran, the
+                // line didn't. Off-state is zero-cost.
+                if (com.openminis.app.logging.AppLogger.isDebugEnabled) run {
                     val ev = event
                     val delta = ev.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
                     val type = ev.optString("type", "")
@@ -1848,9 +1853,9 @@ class OpenAIProvider private constructor(
                                             if (supportsImages) {
                                                 // T-imgsize: backstop — re-encode oversize
                                                 // history image bytes before base64-inlining.
-                                                val safeBytes = com.openminis.app.provider.ImageBudget.compressUnderBudget(part.data)
-                                                val safeMime = if (safeBytes === part.data) part.mimeType else "image/jpeg"
-                                                val b64 = Base64.encodeToString(safeBytes, Base64.NO_WRAP)
+                                                // [W1-image-memo] compress+base64 memoized per image bytes
+                                                // (identity) — the ladder + ~800KB String re-ran per round.
+                                                val (safeMime, b64) = com.openminis.app.provider.ImageBudget.wire(part.data, part.mimeType)
                                                 contentArray.put(JSONObject().apply {
                                                     put("type", "image_url")
                                                     put("image_url", JSONObject().apply {
@@ -1909,9 +1914,8 @@ class OpenAIProvider private constructor(
                         for (part in imageParts) {
                             if (supportsImages) {
                                 // T-imgsize: provider-boundary backstop.
-                                val safeBytes = com.openminis.app.provider.ImageBudget.compressUnderBudget(part.data)
-                                val safeMime = if (safeBytes === part.data) part.mimeType else "image/jpeg"
-                                val b64 = Base64.encodeToString(safeBytes, Base64.NO_WRAP)
+                                // [W1-image-memo] memoized per image bytes (identity).
+                                val (safeMime, b64) = com.openminis.app.provider.ImageBudget.wire(part.data, part.mimeType)
                                 val imageUrl = JSONObject()
                                 imageUrl.put("url", "data:$safeMime;base64,$b64")
                                 contentArray.put(JSONObject().apply {
@@ -2862,9 +2866,8 @@ class OpenAIProvider private constructor(
                                     is AgentContentPart.ImageData -> {
                                         if (supportsImages) {
                                             // T-imgsize: backstop for Responses API path.
-                                            val safeBytes = com.openminis.app.provider.ImageBudget.compressUnderBudget(part.data)
-                                            val safeMime = if (safeBytes === part.data) part.mimeType else "image/jpeg"
-                                            val b64 = Base64.encodeToString(safeBytes, Base64.NO_WRAP)
+                                            // [W1-image-memo] memoized per image bytes (identity).
+                                            val (safeMime, b64) = com.openminis.app.provider.ImageBudget.wire(part.data, part.mimeType)
                                             contentArray.put(JSONObject().apply {
                                                 put("type", "input_image")
                                                 // Responses API takes image_url

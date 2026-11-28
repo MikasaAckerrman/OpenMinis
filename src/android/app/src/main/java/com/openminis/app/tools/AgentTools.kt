@@ -392,7 +392,6 @@ object AgentTools {
         required = listOf("tool_title", "command"),
         propertyOrdering = listOf("tool_title", "command", "timeout_s"),
     )
-    )
 
     /**
      * [W1-shizuku-exec] Direct Android-side execution over the Shizuku
@@ -419,7 +418,6 @@ object AgentTools {
         required = listOf("tool_title", "command"),
         propertyOrdering = listOf("tool_title", "command", "timeout_s"),
     )
-}
     /**
      * [T-m6-registry] The pre-M6 builder, kept verbatim as the equivalence
      * oracle for ToolSurfaceAdapterTest — the registry path must reproduce

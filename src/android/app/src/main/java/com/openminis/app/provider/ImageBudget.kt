@@ -30,6 +30,33 @@ import java.io.ByteArrayOutputStream
  * mirroring the iOS finding in commit b830360.
  */
 object ImageBudget {
+
+    /**
+     * [W1-image-memo] The wire form of a history image: compress + base64,
+     * memoized per ByteArray identity. History images re-ran the full
+     * compression ladder and re-encoded a fresh ~800KB base64 String on
+     * EVERY round with no change to the input; the encoded form is immutable
+     * per ByteArray, so both are memoized. Weak keys: GC evicts when the
+     * history drops the part; identity semantics come free (arrays do not
+     * override equals). java.util.Base64 (padded, no breaks) matches the
+     * android.util.Base64.NO_WRAP output byte-for-byte and keeps this helper
+     * testable on the JVM.
+     */
+    private val wireMemo = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<ByteArray, WireImage>(),
+    )
+
+    data class WireImage(val mime: String, val base64: String)
+
+    fun wire(data: ByteArray, declaredMime: String?): WireImage {
+        wireMemo[data]?.let { return it }
+        val safe = compressUnderBudget(data)
+        val mime = if (safe === data) (declaredMime ?: "image/jpeg") else "image/jpeg"
+        val w = WireImage(mime, java.util.Base64.getEncoder().encodeToString(safe))
+        wireMemo[data] = w
+        return w
+    }
+
     /** Single image bytes ceiling before re-encode kicks in. */
     const val MAX_PER_IMAGE_BYTES = 5L * 1024 * 1024
 

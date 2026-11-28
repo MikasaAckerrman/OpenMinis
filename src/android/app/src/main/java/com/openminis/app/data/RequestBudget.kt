@@ -385,5 +385,29 @@ object RequestBudget {
         return total
     }
 
-    private fun utf8(s: String): Int = s.toByteArray(Charsets.UTF_8).size
+    /**
+     * [W1-estimate-alloc] UTF-8 byte length WITHOUT materializing the byte
+     * array. estimateBytes walks the whole history per plan() (2x) and per
+     * image-ladder rung (up to 5x more) — a 250KB-1MB body allocated a full
+     * UTF-8 copy each pass just to count bytes. Well-formed pairs count 4;
+     * unpaired surrogates would encode as '?' (1 byte) by Charset spec while
+     * this counts 3 — a budget ESTIMATE off by 2 bytes per malformed char,
+     * in the safe direction for a ceiling check.
+     */
+    private fun utf8(s: String): Int {
+        var n = 0
+        var i = 0
+        val len = s.length
+        while (i < len) {
+            val c = s[i].code
+            n += when {
+                c < 0x80 -> 1
+                c < 0x800 -> 2
+                c in 0xD800..0xDBFF && i + 1 < len && s[i + 1].code in 0xDC00..0xDFFF -> { i++; 4 }
+                else -> 3
+            }
+            i++
+        }
+        return n
+    }
 }

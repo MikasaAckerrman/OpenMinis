@@ -766,14 +766,14 @@ class AnthropicProvider(
                                 // never went through the composer's budget pass.
                                 // Re-encode in-place if a single part already blows
                                 // the per-image cap so we don't 413 on replay.
-                                val safeBytes = ImageBudget.compressUnderBudget(part.imageData)
-                                val safeMime = if (safeBytes === part.imageData) part.imageMimeType else "image/jpeg"
+                                // [W1-image-memo] memoized per image bytes (identity).
+                                val (safeMime, b64) = ImageBudget.wire(part.imageData, part.imageMimeType)
                                 resultContent.put(JSONObject().apply {
                                     put("type", "image")
                                     put("source", JSONObject().apply {
                                         put("type", "base64")
                                         put("media_type", safeMime)
-                                        put("data", Base64.encodeToString(safeBytes, Base64.NO_WRAP))
+                                        put("data", b64)
                                     })
                                 })
                             }
@@ -789,14 +789,14 @@ class AnthropicProvider(
                             // image bytes that bypassed the composer budget
                             // (restored sessions, retry-after-edit, agent-emitted
                             // ImageData). Composer already capped fresh sends.
-                            val safeBytes = ImageBudget.compressUnderBudget(part.data)
-                            val safeMime = if (safeBytes === part.data) part.mimeType else "image/jpeg"
+                            // [W1-image-memo] memoized per image bytes (identity).
+                            val (safeMime, b64) = ImageBudget.wire(part.data, part.mimeType)
                             contentArray.put(JSONObject().apply {
                                 put("type", "image")
                                 put("source", JSONObject().apply {
                                     put("type", "base64")
                                     put("media_type", safeMime)
-                                    put("data", Base64.encodeToString(safeBytes, Base64.NO_WRAP))
+                                    put("data", b64)
                                 })
                             })
                         }
@@ -814,14 +814,14 @@ class AnthropicProvider(
                         // pre-T132). Composer already runs ImageBudget but this
                         // arm is also reached on session restore where
                         // contentParts may not be populated.
-                        val safeBytes = ImageBudget.compressUnderBudget(part.data)
-                        val safeMime = if (safeBytes === part.data) part.mimeType else "image/jpeg"
+                        // [W1-image-memo] memoized per image bytes (identity).
+                        val (safeMime, b64) = ImageBudget.wire(part.data, part.mimeType)
                         contentArray.put(JSONObject().apply {
                             put("type", "image")
                             put("source", JSONObject().apply {
                                 put("type", "base64")
                                 put("media_type", safeMime)
-                                put("data", Base64.encodeToString(safeBytes, Base64.NO_WRAP))
+                                put("data", b64)
                             })
                         })
                     }
