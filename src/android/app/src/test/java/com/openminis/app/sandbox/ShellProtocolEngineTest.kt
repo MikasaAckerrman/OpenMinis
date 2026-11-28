@@ -17,6 +17,10 @@ import java.util.concurrent.atomic.AtomicReference
 // Full-JVM trigger: verifies D1-D4 fixes + s3 line-start contract rework.
 class ShellProtocolEngineTest {
 
+    /** Test fixture minting unique markers (production generates them in PersistentShell). */
+    private fun newMarker(): String = java.util.UUID.randomUUID().toString().take(8)
+
+
     private lateinit var engine: ShellProtocolEngine
 
     @Before
@@ -35,7 +39,7 @@ class ShellProtocolEngineTest {
     @Test
     fun `s1 sequential commands each get own output and exit`() {
         repeat(50) { i ->
-            val marker = ShellProtocolEngine.newMarker()
+            val marker = newMarker()
             val cb = arm(marker)
             // simulate writer: echo wrapped command then its output
             val output = "OUT_$i"
@@ -58,7 +62,7 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s2 concurrent double-dispatch attempts produce single dispatch`() {
-        val marker = ShellProtocolEngine.newMarker()
+        val marker = newMarker()
         val cb = arm(marker)
         val chunk = "__MINIS_DONE_${marker}_EXIT_0__\n"
         val dispatches = AtomicInteger(0)
@@ -91,7 +95,7 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s3 marker split between chunks is folded and exits correctly`() {
-        val marker = ShellProtocolEngine.newMarker()
+        val marker = newMarker()
         val cb = arm(marker)
         val fullMarker = "__MINIS_DONE_${marker}_EXIT_7__"
 
@@ -106,7 +110,7 @@ class ShellProtocolEngineTest {
         assertEquals(7, d!!.exitCode)
         assertEquals("OUT\n", d.output) // до полного маркера — только вывод
         // звонок: overshoot идёт в carry и выдаётся НОВОЙ команде
-        val cb2 = arm(ShellProtocolEngine.newMarker())
+        val cb2 = arm(newMarker())
         // D4: markers are trusted only at a line start. The real driver
         // always emits the wrapped marker after a newline (persistent
         // shell writes "cmd\necho \"__MINIS_DONE...\""), so feed the
@@ -120,13 +124,13 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s4 marker plus next-command head in one chunk no loss no dup`() {
-        val markerA = ShellProtocolEngine.newMarker()
+        val markerA = newMarker()
         val cbA = arm(markerA)
         engine.feed("A-out\n")
         val d = engine.feed("__MINIS_DONE_${markerA}_EXIT_0__\nB-HEAD")
         assertNotNull(d)
         assertEquals("A-out\n", d!!.output) // B-HEAD не попал в A
-        val markerB = ShellProtocolEngine.newMarker()
+        val markerB = newMarker()
         val cbB = arm(markerB)
         val dB = engine.feed("B-body\n__MINIS_DONE_${markerB}_EXIT_0__\n")
         assertEquals("B-HEAD" + "B-body\n", dB!!.output) // carry склеен точно один раз
@@ -143,7 +147,7 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s5 death with nonempty carry preserves bytes for diagnostics`() {
-        val marker = ShellProtocolEngine.newMarker()
+        val marker = newMarker()
         val cb = arm(marker)
         engine.feed("partial\n__MINIS_DO")
         // EOF: process dies mid-marker-fragment. Reader stops. PersistentShell
@@ -163,7 +167,7 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s6 cancel mid marker fragment survives drain and next command clean`() {
-        val markerA = ShellProtocolEngine.newMarker()
+        val markerA = newMarker()
         val cbA = arm(markerA)
         engine.feed("A-user-output\n")
         // A cancelled mid-marker-fragment: the fragment is part of the
@@ -182,7 +186,7 @@ class ShellProtocolEngineTest {
         // (F10 trace: without the gate that fragment would fold into B).
         var gateRefused = false
         try {
-            engine.start(ShellEngineCallback(ShellProtocolEngine.newMarker()))
+            engine.start(ShellEngineCallback(newMarker()))
         } catch (expected: IllegalStateException) {
             gateRefused = true
         }
@@ -194,7 +198,7 @@ class ShellProtocolEngineTest {
         assertNull(engine.feed(markerA.substring(3) + "_EXIT_1__\n"))
 
         // gate is open again: B arms and its output is EXACTLY its own
-        val markerB = ShellProtocolEngine.newMarker()
+        val markerB = newMarker()
         val cbB = arm(markerB)
         val dB = engine.feed("B-out\n__MINIS_DONE_${markerB}_EXIT_0__\n")
         assertEquals("B-out\n", dB!!.output)
@@ -205,13 +209,13 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `late END after timeout does not complete the wrong command`() {
-        val markerA = ShellProtocolEngine.newMarker()
+        val markerA = newMarker()
         val cbA = arm(markerA)
         engine.detachCurrent() // timeout emulation
         val dLate = engine.feed("__MINIS_DONE_${markerA}_EXIT_0__\nB-noise")
         assertNull(dLate) // никто не ждёт: drain, не dispatch
 
-        val markerB = ShellProtocolEngine.newMarker()
+        val markerB = newMarker()
         arm(markerB)
         // D4: the END marker is trusted ONLY at the start of a line
         // (a literal marker inside command OUTPUT must not complete it),
@@ -222,7 +226,7 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s10 marker inside line does not complete the command`() {
-        val marker = ShellProtocolEngine.newMarker()
+        val marker = newMarker()
         val cb = arm(marker)
         // A command's OUTPUT contains the literal marker text (cat of an old
         // log, `set -x`): findMarkerAtLineStart must reject it because the
@@ -239,7 +243,7 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s7 drain overshoot bytes orphaned not carried into next command`() {
-        val markerA = ShellProtocolEngine.newMarker()
+        val markerA = newMarker()
         arm(markerA)
         engine.feed("A-out\n")
         engine.detachCurrent() // cancel: drain(A) armed, late bytes may come
@@ -247,7 +251,7 @@ class ShellProtocolEngineTest {
         // Late chunk closes the drain AND carries A's own late tail — the
         // tail must vanish into orphan diagnostics, NOT into carry (F1):
         assertNull(engine.feed("__MINIS_DONE_${markerA}_EXIT_0__\nA-late-tail"))
-        val markerB = ShellProtocolEngine.newMarker()
+        val markerB = newMarker()
         arm(markerB)
         val dB = engine.feed("B-out\n__MINIS_DONE_${markerB}_EXIT_0__\n")
         assertEquals("B-out\n", dB!!.output)
@@ -260,7 +264,7 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s8 exit zone cut across chunks dispatches with the real code`() {
-        val marker = ShellProtocolEngine.newMarker()
+        val marker = newMarker()
         val cb = arm(marker)
         // head + "_EXIT_" WITHOUT the digit tail: must NOT dispatch. Old
         // code fired exit=-1 immediately and the real code was lost forever.
@@ -277,7 +281,7 @@ class ShellProtocolEngineTest {
 
     @Test
     fun `s9 storm feeds produce exactly one dispatch`() {
-        val marker = ShellProtocolEngine.newMarker()
+        val marker = newMarker()
         arm(marker)
         val wins = java.util.concurrent.atomic.AtomicInteger(0)
         val threads = (1..8).map { i ->
@@ -310,7 +314,7 @@ class ShellProtocolEngineTest {
         val allOutputs = mutableListOf<String>()
         var contaminated = false
         repeat(5) { round ->
-            val marker = ShellProtocolEngine.newMarker()
+            val marker = newMarker()
             val cb = arm(marker)
             // Full payload for THIS round's command, fed in shuffled fragments.
             val payload = "OUT_R${round}_A\nOUT_R${round}_B\n__MINIS_DONE_${marker}_EXIT_0__\n"
@@ -336,7 +340,7 @@ class ShellProtocolEngineTest {
             engine.feed("__MINIS_DONE_DECOY_${round}_EXIT_9__\n")
             // Re-arm for the next round (single-flight: previous is done).
             if (round < 4) {
-                val nextMarker = ShellProtocolEngine.newMarker()
+                val nextMarker = newMarker()
                 // Pre-validate: engine is free right after a completed dispatch.
                 val cb2 = arm(nextMarker)
                 check(engine.feed("NEXT-CMD-BYTES_${round}\n") == null) { "idle-gap bytes must not dispatch" }

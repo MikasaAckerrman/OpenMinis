@@ -158,9 +158,6 @@ class ChatRepository(internal val dao: ChatDao) {
     suspend fun searchSessions(query: String): List<ChatSessionEntity> =
         dao.searchSessions("%$query%")
 
-    fun observeMessages(sessionId: String): Flow<List<MessageEntity>> =
-        dao.observeMessages(sessionId)
-
     /**
      * Load all messages for a session in bounded pages instead of a
      * single SELECT * batch. The legacy `dao.loadMessages` path issued
@@ -594,25 +591,6 @@ class ChatRepository(internal val dao: ChatDao) {
                 }
             }.getOrDefault(emptyList())
         }
-    }
-
-    /**
-     * [T-android-session-last-message-live-tool-call] Update ONLY the session's
-     * `last_message` preview (and `updated_at`) from an in-progress assistant
-     * turn's parts_json — WITHOUT inserting a message row. The agent loop
-     * persists the authoritative assistant row only at turn end (after tools
-     * execute); during a long tool call the session list would otherwise show a
-     * stale preview (or "No messages yet" for a turn with no prior text). This
-     * pushes the live tool-call summary / partial text into the list the moment
-     * the model emits it, mirroring how iOS overlays the live VM's last message.
-     *
-     * Uses the same [extractTextPreview] as [appendMessage], so a text-only turn
-     * shows its text and a tool-only turn shows the tool summary. No-op when the
-     * payload yields no preview (avoids overwriting a good preview with null).
-     */
-    suspend fun updateSessionPreview(sessionId: String, partsJson: String) {
-        val preview = extractTextPreview(partsJson) ?: return
-        dao.updateLastMessage(sessionId, preview, System.currentTimeMillis())
     }
 
     private fun extractTextPreview(partsJson: String): String? {

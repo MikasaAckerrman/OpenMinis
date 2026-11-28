@@ -337,7 +337,8 @@ object ExecutionCoordinator {
             shells.values.forEach { it.stop() }
             shells.clear()
             lastInjectedKeys.clear()
-            ShellExecutor.destroyCurrent()
+            // [W0-dead-weight] The process-per-command ShellExecutor is gone:
+            // every live shell lives in `shells` and is stopped above.
         }
     }
 

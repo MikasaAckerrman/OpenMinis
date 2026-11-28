@@ -222,9 +222,6 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
     suspend fun getMessageById(id: String): MessageEntity?
 
-    @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
-    fun observeMessages(sessionId: String): Flow<List<MessageEntity>>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessage(message: MessageEntity)
 

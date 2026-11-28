@@ -417,7 +417,7 @@ class DebugRPCHandler(private val context: Context) {
                 put("liveShells", runCatching { com.openminis.app.sandbox.ExecutionCoordinator.liveShellCount() }.getOrDefault(-1))
                 put("liveShellSessions", runCatching { com.openminis.app.sandbox.ExecutionCoordinator.liveShellSessionIds() }.getOrDefault(emptyList<String>()))
                 put("liveShellReaderThreads", runCatching { com.openminis.app.sandbox.ExecutionCoordinator.liveReaderThreadCount() }.getOrDefault(-1))
-                put("liveShellExecuteProcesses", runCatching { com.openminis.app.sandbox.ShellExecutor.liveProcessCount() }.getOrDefault(-1))
+                put("liveShellExecuteProcesses", 0) // [W0-dead-weight] process-per-command executor removed
             })
             // [T-perf-resource-monitor-split] What the resource sampler is
             // actually doing. The memory half calls Debug.getMemoryInfo(),

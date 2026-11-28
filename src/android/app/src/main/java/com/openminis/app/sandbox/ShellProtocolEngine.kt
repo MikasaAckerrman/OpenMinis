@@ -1,6 +1,5 @@
 package com.openminis.app.sandbox
 
-import java.util.UUID
 
 /**
  * Pure protocol engine for the persistent-shell END-marker handshake —
@@ -31,9 +30,10 @@ internal class ShellProtocolEngine {
         const val MARKER_PREFIX = "__MINIS_DONE_"
         const val MARKER_SUFFIX = "_EXIT_"
         const val MARKER_END = "__"
-
-        /** Unique marker per command (PersistentShell passes the same value). */
-        fun newMarker(): String = UUID.randomUUID().toString().take(8)
+        // [W0-dead-weight] newMarker removed from the production surface:
+        // PersistentShell generates its own 16-char markers inline (the 8-char
+        // variant was the collision-prone version behind lost-resume hangs).
+        // The protocol engine only ever RECEIVES markers, never mints them.
     }
 
     /**
