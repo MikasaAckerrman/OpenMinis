@@ -3,7 +3,10 @@
 //! wire-body rendering (Phase A2). Pure functions, no shared state — safe under
 //! 32 concurrent streams by design; the JNI layer owns all state.
 
+pub mod body;
 pub mod sse;
 
+#[cfg(test)]
+mod body_tests;
 #[cfg(test)]
 mod tests;
