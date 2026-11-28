@@ -35,7 +35,15 @@ class MemoryRepository(private val memoryDir: File) {
         val lowerLines: List<String>,
     )
 
-    private val fileCache = HashMap<String, FileText>()
+    // [W1-memcache-cap] The corpus is bounded (a few daily logs + GLOBAL) but
+    // the map held EVERY file ever read for process lifetime, each entry ~3x
+    // its text (text + lines + lowercased lines). Access-order LRU keeps the
+    // hot head (the injected days) and evicts cold old logs; the (len, mtime)
+    // validation below makes a re-read after eviction automatically correct.
+    private val fileCache = object : LinkedHashMap<String, FileText>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FileText>): Boolean =
+            size > 8
+    }
 
     private fun cachedFile(file: File): FileText? {
         val len = file.length()

@@ -120,7 +120,19 @@ class MCPRepository(private val context: Context) {
     }
 
     /** Alias matching SkillRepository.reloadFromDisk() so callers read symmetrically. */
-    fun reloadFromDisk() = load()
+    // [W1-mcp-statchate] buildSystemPrompt calls reloadFromDisk() EVERY round;
+    // SkillRepository's stat-gate pattern bounds its re-read, this one re-read
+    // and re-parsed servers.json from flash per round (17/day + every retry).
+    // Same dir-stamp discipline: skip the load when the file has not changed.
+    private var lastServersStamp: Pair<Long, Long>? = null  // (lastModified, length)
+
+    fun reloadFromDisk() {
+        val f = serversFile
+        val stamp = if (f.exists()) f.lastModified() to f.length() else null
+        if (stamp == lastServersStamp) return
+        lastServersStamp = stamp
+        load()
+    }
 
     private fun readServersFile(): List<MCPServerConfig> {
         val file = serversFile
@@ -443,9 +455,37 @@ class MCPRepository(private val context: Context) {
      * Returns null when the session has no enabled servers. Format per the
      * feature design doc §6a.
      */
+    /**
+     * [W1-overrides-batch] ONE query for the session's MCP overrides
+     * (enabled, disabled) — the fragment filter no longer pays an N+1
+     * rawQuery per server per prompt build.
+     */
+    private fun mcpOverrideSets(sessionId: String): Pair<Set<String>, Set<String>>? {
+        val cursor = db.rawQuery(
+            "SELECT mcp_id, is_enabled FROM mcp_session_overrides WHERE session_id=?",
+            arrayOf(sessionId)
+        )
+        val enabled = HashSet<String>()
+        val disabled = HashSet<String>()
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                if (c.getInt(1) == 1) enabled.add(c.getString(0)) else disabled.add(c.getString(0))
+            }
+        }
+        return if (enabled.isEmpty() && disabled.isEmpty()) null else enabled to disabled
+    }
+
     fun mcpPromptFragment(sessionId: String): String? {
+        val overrides = mcpOverrideSets(sessionId)
         val enabled = _servers.value
-            .filter { isEnabledForSession(it.id, sessionId) }
+            .filter { server ->
+                if (overrides == null) return@filter server.enabled
+                when (server.id) {
+                    in overrides.second -> false
+                    in overrides.first -> true
+                    else -> server.enabled
+                }
+            }
             .sortedByDescending { it.createdAt }
         if (enabled.isEmpty()) return null
 

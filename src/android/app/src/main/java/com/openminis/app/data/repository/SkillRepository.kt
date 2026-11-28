@@ -228,8 +228,37 @@ class SkillRepository(private val context: Context) {
      * (bundled > 7-day recent > most-used), matching iOS SkillStore.
      * Returns null when the session has no enabled skills.
      */
+    /**
+     * [W1-overrides-batch] ONE query for the whole session's overrides
+     * (enabled ids, disabled ids) instead of an N+1 rawQuery per skill per
+     * prompt build. Returns null when the table has no rows for the session —
+     * callers then use the defaults without a set at all.
+     */
+    private fun skillOverrideSets(sessionId: String): Pair<Set<String>, Set<String>>? {
+        val cursor = db.rawQuery(
+            "SELECT skill_id, is_enabled FROM session_skill_overrides WHERE session_id=?",
+            arrayOf(sessionId)
+        )
+        val enabled = HashSet<String>()
+        val disabled = HashSet<String>()
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                if (c.getInt(1) == 1) enabled.add(c.getString(0)) else disabled.add(c.getString(0))
+            }
+        }
+        return if (enabled.isEmpty() && disabled.isEmpty()) null else enabled to disabled
+    }
+
     fun skillPromptFragment(sessionId: String): String? {
-        val enabled = _skills.value.filter { isEnabledForSession(it.id, sessionId) }
+        val overrides = skillOverrideSets(sessionId)
+        val enabled = _skills.value.filter { skill ->
+            if (overrides == null) return@filter skill.isEnabled
+            when (skill.id) {
+                in overrides.second -> false
+                in overrides.first -> true
+                else -> skill.isEnabled
+            }
+        }
         if (enabled.isEmpty()) return null
 
         val total = enabled.size

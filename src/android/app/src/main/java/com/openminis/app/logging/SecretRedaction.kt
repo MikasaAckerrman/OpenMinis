@@ -47,7 +47,38 @@ object SecretRedaction {
     // The key itself is kept (grep-ability), only the value is masked.
     private val XMINIS = Regex("""(?i)(x-minis-token["']?\s*[:=]\s*)([A-Za-z0-9._-]+)""")
 
+    /**
+     * [W1-redaction-prefilter] Cheap gate BEFORE the four regex passes: a
+     * secret value can only appear in a line that mentions one of the
+     * marker substrings (case handled per pattern below). The logcat tailer
+     * feeds EVERY framework line the process emits (14,927+ lines in one
+     * incident) — four full-regex scans per line were the residual hot
+     * cost after the flush/TLS work. A marker miss skips masking entirely;
+     * a marker hit pays the regexes as before, so recall is unchanged —
+     * the false-negative risk is a secret whose LINE never mentions its
+     * marker word, which the four patterns themselves could not find
+     * either (they match the marker + value together, except sk-/gh*_-
+     * style prefixes that are themselves the markers checked here).
+     */
+    fun couldContainSecret(line: String): Boolean {
+        var i = 0
+        val n = line.length
+        while (i < n) {
+            val c = line[i]
+            when (c) {
+                'b', 'B' -> if (line.regionMatches(i, "bearer", 0, 6, true)) return true
+                's', 'S' -> if (line.regionMatches(i, "sk-", 0, 3)) return true
+                'g', 'G' -> if (line.regionMatches(i, "gh", 0, 2)) return true
+                'x', 'X' -> if (line.regionMatches(i, "x-minis", 0, 7, true)) return true
+                '"' -> return true  // token-ish JSON keys carry quotes; cheap bail to the regexes
+            }
+            i++
+        }
+        return false
+    }
+
     fun mask(input: String): String {
+        if (!couldContainSecret(input)) return input
         if (input.length < 12) return input
         var out = BEARER.replace(input) { m ->
             if (m.groupValues[2].any { it.isDigit() }) m.groupValues[1] + MASK else m.value
