@@ -8,3 +8,6 @@ local.properties
 .DS_Store
 logs.zip
 src/native/minisd/target/
+
+# [W3] rust build artifacts are untracked (minisd pattern)
+src/native/miniscore/target/
