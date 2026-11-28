@@ -96,6 +96,27 @@ import com.openminis.app.ui.components.MinisTextButton
 
 private const val MAX_TEXT_PREVIEW_BYTES = 512_000 // 500 KB
 
+/**
+ * [W1-preview-oom] First N bytes ONLY. All four preview loaders used
+ * file.readBytes() — a whole-file allocation before slicing to this cap:
+ * tapping a 500MB log/core allocated 500MB and died (OOM on tap). The file
+ * length decides `truncated` via a stat, not by allocating the tail.
+ */
+private fun readCapped(file: java.io.File, cap: Int = MAX_TEXT_PREVIEW_BYTES): ByteArray {
+    file.inputStream().use { ins ->
+        val out = java.io.ByteArrayOutputStream(minOf(cap, 64 * 1024))
+        val chunk = ByteArray(64 * 1024)
+        var total = 0
+        while (total < cap) {
+            val r = ins.read(chunk, 0, minOf(chunk.size, cap - total))
+            if (r < 0) break
+            out.write(chunk, 0, r)
+            total += r
+        }
+        return out.toByteArray()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 /**
  * [T-apk-install-resume] Fire an install that was interrupted by the
@@ -408,14 +429,9 @@ private fun TextPreview(item: FileItem) {
     LaunchedEffect(item.file) {
         withContext(Dispatchers.IO) {
             try {
-                val bytes = item.file.readBytes()
-                if (bytes.size > MAX_TEXT_PREVIEW_BYTES) {
-                    content = String(bytes, 0, MAX_TEXT_PREVIEW_BYTES, Charsets.UTF_8)
-                    truncated = true
-                } else {
-                    content = String(bytes, Charsets.UTF_8)
-                    truncated = false
-                }
+                val bytes = readCapped(item.file)
+                truncated = item.file.length() > MAX_TEXT_PREVIEW_BYTES
+                content = String(bytes, 0, bytes.size, Charsets.UTF_8)
             } catch (e: Exception) {
                 error = e.message ?: "Failed to read file"
             }
@@ -490,9 +506,8 @@ private fun MarkdownPreview(item: FileItem) {
     LaunchedEffect(item.file) {
         withContext(Dispatchers.IO) {
             try {
-                val bytes = item.file.readBytes()
-                val cap = if (bytes.size > MAX_TEXT_PREVIEW_BYTES) MAX_TEXT_PREVIEW_BYTES else bytes.size
-                content = String(bytes, 0, cap, Charsets.UTF_8)
+                val bytes = readCapped(item.file)
+                content = String(bytes, 0, bytes.size, Charsets.UTF_8)
             } catch (e: Exception) {
                 error = e.message ?: "Failed to read file"
                 AppLogger.warning("FilePreview", "markdown read failed for ${item.name}: ${e.message}")
@@ -800,11 +815,9 @@ private fun JsonPreview(item: FileItem) {
     LaunchedEffect(item.file) {
         withContext(Dispatchers.IO) {
             try {
-                val bytes = item.file.readBytes()
-                val cap = if (bytes.size > MAX_TEXT_PREVIEW_BYTES) {
-                    truncated = true; MAX_TEXT_PREVIEW_BYTES
-                } else bytes.size
-                val raw = String(bytes, 0, cap, Charsets.UTF_8)
+                val bytes = readCapped(item.file)
+                truncated = item.file.length() > MAX_TEXT_PREVIEW_BYTES
+                val raw = String(bytes, 0, bytes.size, Charsets.UTF_8)
                 pretty = try {
                     when (raw.trimStart().firstOrNull()) {
                         '{' -> org.json.JSONObject(raw).toString(2)
@@ -1155,10 +1168,7 @@ private fun printFile(context: Context, item: FileItem) {
         if (item.isHtmlFile) {
             webView.loadUrl("file://${item.file.absolutePath}")
         } else {
-            val raw = item.file.readBytes().let { bytes ->
-                val cap = if (bytes.size > MAX_TEXT_PREVIEW_BYTES) MAX_TEXT_PREVIEW_BYTES else bytes.size
-                String(bytes, 0, cap, Charsets.UTF_8)
-            }
+            val raw = String(readCapped(item.file), Charsets.UTF_8)
             val html = buildString {
                 append("<html><head><meta charset=\"utf-8\">")
                 append("<style>body{font-family:monospace;font-size:12px;white-space:pre-wrap;word-wrap:break-word;}</style>")

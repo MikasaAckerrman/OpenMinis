@@ -310,6 +310,32 @@ class MinisApp : Application(), ImageLoaderFactory {
         // isActive is an extension property of CoroutineScope and this file
         // names everything in full, so the scope property is not reachable
         // here. The job is asked instead: isActive is a plain member of Job.
+        // [T-cold-start-trace] Stamp #1 — everything above this line is
+        // ART/classload we cannot influence.
+        com.openminis.app.diagnostics.ColdStartTrace.appCreateStart()
+
+        // T287-followup: ACRA spawns a separate reporter process named
+        // "<package>:acra" (declared by the library's manifest) to send
+        // the crash report after the main process dies. Application
+        // subclasses run in EVERY process of the package, so without
+        // this early-return the :acra process would also try to bind
+        // the abstract socket / boot the database / register offload
+        // handlers — racing the next main-process spawn for resources
+        // it doesn't need. Symptom: main process gets EADDRINUSE on
+        // LocalServerSocket and stays in a permanent restart loop on
+        // the splash screen. Skip everything except ACRA.init (already
+        // done in attachBaseContext, which is what makes the :acra
+        // process do its job).
+        if (ACRA.isACRASenderServiceProcess()) {
+            Log.i("MinisApp", "skipping app init in :acra reporter process")
+            return
+        }
+        // [W1-acra-gate] The orphan sweep launched BEFORE the :acra gate: the
+        // reporter process booted ProviderDatabase and polled it for process
+        // lifetime — in TWO processes. Gate placement now matches the
+        // T287-followup contract ("skip everything except ACRA.init in :acra").
+        // (Event-driven start/finish hooks instead of the 60s poll: deferred —
+        // needs the board start/finish seam; the poll is main-process-only now.)
         val orphanSweepJob = kotlinx.coroutines.Job()
         val orphanSweepScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.Dispatchers.IO + orphanSweepJob,
@@ -402,26 +428,6 @@ class MinisApp : Application(), ImageLoaderFactory {
                     "AgentBoard", "orphan sweep failed (non-fatal): ${it.message}",
                 )
             }
-        }
-        // [T-cold-start-trace] Stamp #1 — everything above this line is
-        // ART/classload we cannot influence.
-        com.openminis.app.diagnostics.ColdStartTrace.appCreateStart()
-
-        // T287-followup: ACRA spawns a separate reporter process named
-        // "<package>:acra" (declared by the library's manifest) to send
-        // the crash report after the main process dies. Application
-        // subclasses run in EVERY process of the package, so without
-        // this early-return the :acra process would also try to bind
-        // the abstract socket / boot the database / register offload
-        // handlers — racing the next main-process spawn for resources
-        // it doesn't need. Symptom: main process gets EADDRINUSE on
-        // LocalServerSocket and stays in a permanent restart loop on
-        // the splash screen. Skip everything except ACRA.init (already
-        // done in attachBaseContext, which is what makes the :acra
-        // process do its job).
-        if (ACRA.isACRASenderServiceProcess()) {
-            Log.i("MinisApp", "skipping app init in :acra reporter process")
-            return
         }
 
         // [T-codex-fast-mode] Capture the app context + warm the Fast Mode
