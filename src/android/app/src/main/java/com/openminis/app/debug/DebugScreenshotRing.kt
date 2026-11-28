@@ -25,6 +25,15 @@ object DebugScreenshotRing {
 
     private const val CAPACITY = 16
 
+    /**
+     * [W1-ring-bytes] Byte budget alongside the entry cap: 16 full-screen
+     * PNGs pinned ~0.2-1MB each = up to ~16MB of debug-only heap for the
+     * process lifetime. Oldest entries are evicted when the total exceeds
+     * [MAX_BYTES], so a burst of full-res captures cannot push out user
+     * memory; CAPACITY still applies first.
+     */
+    private const val MAX_BYTES = 8 * 1024 * 1024
+
     data class Entry(
         val id: Int,
         val label: String,
@@ -39,6 +48,12 @@ object DebugScreenshotRing {
     private fun add(entry: Entry) {
         entries.addLast(entry)
         while (entries.size > CAPACITY) entries.removeFirst()
+        // [W1-ring-bytes] Enforce the byte budget after the count cap: a few
+        // full-res captures can exceed MAX_BYTES long before CAPACITY.
+        var total = entries.sumOf { it.pngBytes.size }
+        while (total > MAX_BYTES && entries.size > 1) {
+            total -= entries.removeFirst().pngBytes.size
+        }
     }
 
     @Synchronized

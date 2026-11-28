@@ -147,7 +147,7 @@ class SessionListViewModel(
     // Baseline of session ids already observed. Seeded on the FIRST emission
     // (so pre-existing sessions never fire the event); thereafter any id not
     // in this set that lands at index 0 is a genuinely-new session.
-    private var knownSessionIds: Set<String> = emptySet()
+    private var knownSessionIds: MutableSet<String> = hashSetOf()
     private var newTopBaselineSeeded = false
 
     /**
@@ -639,7 +639,14 @@ class SessionListViewModel(
             return
         }
         val isNewTop = topId != null && topId !in knownSessionIds
-        knownSessionIds = knownSessionIds + sessions.map { it.id }
+        // [W1-session-set] knownSessionIds used to be rebuilt + grown per DB
+        // emission (new HashSet per tick, deleted ids never evicted — unbounded
+        // on a long-lived screen). Mutable set: add the live ids, evict the rest.
+        (sessions.map { it.id }).forEach { knownSessionIds.add(it) }
+        if (knownSessionIds.size > sessions.size) {
+            val live = sessions.map { it.id }.toHashSet()
+            knownSessionIds.removeAll { it !in live }
+        }
         if (isNewTop) newTopSessionEvent.tryEmit(Unit)
     }
 

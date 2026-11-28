@@ -133,6 +133,12 @@ class AgentForegroundService : Service() {
      * down deterministically.
      */
     private var overlayController: ToolOverlayController? = null
+    // [W1-overlay-churn] Signature of the last session set pushed to the
+    // controller: the combined state flow's distinctUntilChanged does NOT
+    // cover this set (it is read from SessionActivityTracker inside the
+    // collect), so any unrelated state field used to re-publish the list
+    // plus a fresh zeroed metrics object on every tick.
+    private var lastOverlaySessionSig: String = ""
 
     // [T-overlay-v3] Tender-v3 floating capsule window (waves + count +
     // metrics + sessions panel). Separate from the legacy reply-status
@@ -475,19 +481,24 @@ class AgentForegroundService : Service() {
                 // column regardless (tender-v3 look).
                 if (SessionActivityTracker.isSessionDotsEnabledCompat()) {
                     val activeNow = SessionActivityTracker.activeSessions.value
-                    overlayController?.updateSessions(
-                        activeNow.map { sid ->
-                            SessionOverlayEntry(
-                                sessionId = sid,
-                                title = SessionActivityTracker.sessionTitleFor(sid).orEmpty()
-                                    .ifBlank { "Сессия ${sid.take(4)}" },
-                                startedAtMs = SessionActivityTracker.sessionStartStamp(sid),
-                                live = true,
-                            )
-                        },
-                        SessionOverlayMetrics(0f, 0f, 0, 0),
-                    )
-                } else {
+                    val sig = activeNow.joinToString(",")
+                    if (sig != lastOverlaySessionSig) {
+                        lastOverlaySessionSig = sig
+                        overlayController?.updateSessions(
+                            activeNow.map { sid ->
+                                SessionOverlayEntry(
+                                    sessionId = sid,
+                                    title = SessionActivityTracker.sessionTitleFor(sid).orEmpty()
+                                        .ifBlank { "Сессия ${sid.take(4)}" },
+                                    startedAtMs = SessionActivityTracker.sessionStartStamp(sid),
+                                    live = true,
+                                )
+                            },
+                            SessionOverlayMetrics(0f, 0f, 0, 0),
+                        )
+                    }
+                } else if (lastOverlaySessionSig.isNotEmpty()) {
+                    lastOverlaySessionSig = ""
                     overlayController?.updateSessions(emptyList(), SessionOverlayMetrics(0f, 0f, 0, 0))
                 }
             }
