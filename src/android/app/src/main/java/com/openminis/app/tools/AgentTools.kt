@@ -407,7 +407,8 @@ object AgentTools {
             "FAST PATH: bypasses the proot sandbox and the adb bridge entirely — use it for Android-side " +
             "diagnostics that shell_execute makes slow (dumpsys, settings, device_config, pm, am, cmd, logcat, " +
             "/proc and /sdcard reads) or when the sandbox shell is stuck. This is NOT root (use root_shell " +
-            "for privileged access) and NOT the sandbox (no /var/minis paths; the app's own files live at " +
+            "for privileged access) and NOT the sandbox — NO sandbox paths " +
+            "(/var/minis/... does not exist here; the app's own files live at " +
             "/data/data/com.openminis.app.clone/files/...). Output is captured and returned; prefer " +
             "read-only commands.",
         parameters = mapOf(
