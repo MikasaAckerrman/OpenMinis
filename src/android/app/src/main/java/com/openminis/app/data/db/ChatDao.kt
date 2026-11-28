@@ -34,6 +34,16 @@ data class SessionMetaRow(
  * pattern as [SessionMetaRow] — keyword count varies per call, so the
  * WHERE clause is built dynamically and bound with positional args.
  */
+/**
+ * [W1-debug-day] Row projection for the `chat.sessions.usage` RPC: the
+ * token_usage JSON column only — no parts_json blob deserialization.
+ */
+data class UsageRow(
+    val id: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "token_usage") val tokenUsage: String?,
+)
+
 data class MessageSearchRow(
     @ColumnInfo(name = "session_id") val sessionId: String,
     val id: String,
@@ -494,6 +504,53 @@ interface ChatDao {
      */
     @Query("DELETE FROM messages WHERE session_id = :sessionId AND id = :messageId")
     suspend fun deleteMessageById(sessionId: String, messageId: String): Int
+
+    // ─── [W1-debug-day] projections for the DebugRPC chat.* family ──────
+    //
+    // The reviewer polls these constantly; every method used to load FULL
+    // rows (parts_json blobs) where a projection answers.
+
+    /** sessions.list includeEmpty gate: one indexed scan instead of a
+     *  lastMessageParts() query PER session (N+1 at limit=50 → 51 queries). */
+    @Query("SELECT DISTINCT session_id FROM messages")
+    suspend fun sessionsWithMessages(): List<String>
+
+    /** sessions.get messageCount: one integer instead of the whole history. */
+    @Query("SELECT COUNT(*) FROM messages WHERE session_id = :sessionId")
+    suspend fun countMessages(sessionId: String): Int
+
+    /** messages.list paged, no role filter. */
+    @Query(
+        "SELECT * FROM messages WHERE session_id = :sessionId " +
+            "ORDER BY sort_order ASC LIMIT :limit OFFSET :offset",
+    )
+    suspend fun pageMessages(sessionId: String, limit: Int, offset: Int): List<MessageEntity>
+
+    /** messages.list paged with a role filter. */
+    @Query(
+        "SELECT * FROM messages WHERE session_id = :sessionId AND role IN (:roles) " +
+            "ORDER BY sort_order ASC LIMIT :limit OFFSET :offset",
+    )
+    suspend fun pageMessagesRoles(sessionId: String, roles: List<String>, limit: Int, offset: Int): List<MessageEntity>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE session_id = :sessionId")
+    suspend fun countMessagesAll(sessionId: String): Int
+
+    @Query(
+        "SELECT COUNT(*) FROM messages WHERE session_id = :sessionId AND role IN (:roles)",
+    )
+    suspend fun countMessagesRoles(sessionId: String, roles: List<String>): Int
+
+    /**
+     * sessions.usage rows: only (id, created_at, token_usage) of assistant
+     * rows — parts_json (the multi-KB blob) never leaves SQLite.
+     */
+    @Query(
+        "SELECT id, created_at, token_usage FROM messages " +
+            "WHERE session_id = :sessionId AND role = 'assistant' AND token_usage IS NOT NULL " +
+            "ORDER BY sort_order ASC",
+    )
+    suspend fun usageRows(sessionId: String): List<UsageRow>
 
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun totalMessageCount(): Int

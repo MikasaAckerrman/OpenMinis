@@ -431,10 +431,6 @@ object DebugMethodRegistry {
             example = ex("address" to "0x12abcd", "color" to "green", "duration" to 1.5),
         ),
         MethodSpec(
-            returns = "{ok, path, hostPath, size}",
-            example = ex("path" to "/tmp/hello.sh", "content" to "IyEvYmluL3NoCmVjaG8gaGVsbG8K", "encoding" to "base64", "mode" to "0755"),
-        ),
-        MethodSpec(
             name = "debug.screenshot.capture",
             description = "Capture a screenshot into the in-memory ring buffer with an optional label.",
             params = listOf(
