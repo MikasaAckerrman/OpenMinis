@@ -296,9 +296,9 @@ abstract class OAuthManager(
         val expireAt = stored.optLong("expire_at", 0)
         memoToken = token
         memoExpireAt = expireAt
-        val now = System.currentTimeMillis()
 
-        // Refresh if expires within 4 hours
+        // Refresh if expires within 4 hours (now captured above, before the
+        // KeyStore read — [W1-oauth-cache])
         if (expireAt > 0 && (expireAt - now) < 4 * 3600 * 1000) {
             if (refreshToken()) {
                 invalidateTokenMemo()
@@ -351,8 +351,8 @@ abstract class OAuthManager(
         }
         getEncryptedPrefs().edit()
             .putString("oauth_tokens_$instanceId", json.toString())
-        invalidateTokenMemo()
             .apply()
+        invalidateTokenMemo()
     }
 
     protected fun loadStoredTokens(): JSONObject? {
@@ -410,8 +410,8 @@ abstract class OAuthManager(
         val normalized = normalizeCamelToSnake(obj)
         getEncryptedPrefs().edit()
             .putString("oauth_tokens_$instanceId", normalized.toString())
-        invalidateTokenMemo()
             .apply()
+        invalidateTokenMemo()
     }
 
     private fun normalizeCamelToSnake(obj: JSONObject): JSONObject {
