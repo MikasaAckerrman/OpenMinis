@@ -3009,6 +3009,14 @@ class OpenAIProvider private constructor(
      * Falls back to a random UUID when there is no user text yet (first
      * turn with attachments-only input, etc.).
      */
+    // [W1-cache-key-memo] The first user message is CONSTANT per session, so
+    // the SHA-256 + hex re-hash per round was pure churn. Memoized by content
+    // equality: an O(n) string compare replaces the O(n) byte copy + SHA over
+    // the same bytes. Cache lives on the instance — a session switch that
+    // re-resolves currentProvider gets a fresh instance.
+    private var cacheKeyMemoSrc: String? = null
+    private var cacheKeyMemoVal: String? = null
+
     private fun derivePromptCacheKey(messages: List<LLMMessage>): String {
         for (msg in messages) {
             if (msg.role != LLMMessage.Role.USER) continue
@@ -3017,10 +3025,16 @@ class OpenAIProvider private constructor(
                 .joinToString("") { it.text }
                 .ifEmpty { msg.content }
             if (text.isNotEmpty()) {
+                cacheKeyMemoSrc?.let { src ->
+                    if (src == text) return cacheKeyMemoVal!!
+                }
                 val digest = java.security.MessageDigest.getInstance("SHA-256")
                     .digest(text.toByteArray(Charsets.UTF_8))
                 val hex = digest.joinToString("") { "%02x".format(it) }
-                return "minis-${hex.take(32)}"
+                val key = "minis-${hex.take(32)}"
+                cacheKeyMemoSrc = text
+                cacheKeyMemoVal = key
+                return key
             }
         }
         return "minis-${java.util.UUID.randomUUID().toString().lowercase()}"

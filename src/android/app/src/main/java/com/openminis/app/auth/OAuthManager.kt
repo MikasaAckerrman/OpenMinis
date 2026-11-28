@@ -258,20 +258,56 @@ abstract class OAuthManager(
         }
     }
 
+    // [W1-oauth-cache] validAccessToken() runs PER REQUEST (buildRequestHeaders
+    // → getToken()): EncryptedSharedPreferences is a KeyStore-backed AES
+    // decrypt + a JSON parse each time, for a credential that changes roughly
+    // hourly. The memo holds the resolved token + its expire_at; the refresh
+    // window check runs against the MEMO, so the fast path never touches
+    // KeyStore. Invalidate: saveTokens / logout / manual-bearer writes.
+    private var memoToken: String? = null
+    private var memoExpireAt: Long = 0
+    private var memoManualBearer: String? = null
+
+    private fun invalidateTokenMemo() {
+        memoToken = null
+        memoExpireAt = 0
+        memoManualBearer = null
+    }
+
     open suspend fun validAccessToken(): String? {
         // Manual bearer token takes precedence — user wants a static token,
         // no refresh attempted. Mirrors iOS behavior for custom proxy providers.
-        loadManualBearerToken()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val manual = if (memoManualBearer != null) memoManualBearer else loadManualBearerToken()
+        manual?.takeIf { it.isNotEmpty() }?.let {
+            memoManualBearer = it
+            return it
+        }
+
+        val now = System.currentTimeMillis()
+        val memo = memoToken
+        // Refresh-if-close mirrors the stored check below: within 4h of expiry
+        // we do NOT trust the memo and fall through to the KeyStore path.
+        if (memo != null && memoExpireAt > 0 && (memoExpireAt - now) >= 4 * 3600 * 1000) {
+            return memo
+        }
 
         val stored = loadStoredTokens() ?: return null
         val token = stored.optString("access_token", "").ifEmpty { return null }
         val expireAt = stored.optLong("expire_at", 0)
+        memoToken = token
+        memoExpireAt = expireAt
         val now = System.currentTimeMillis()
 
         // Refresh if expires within 4 hours
         if (expireAt > 0 && (expireAt - now) < 4 * 3600 * 1000) {
             if (refreshToken()) {
-                return loadStoredTokens()?.optString("access_token")
+                invalidateTokenMemo()
+                val fresh = loadStoredTokens()?.optString("access_token")
+                if (fresh != null) {
+                    memoToken = fresh
+                    memoExpireAt = loadStoredTokens()?.optLong("expire_at", 0) ?: 0
+                }
+                return fresh
             }
             // Refresh failed — if token is already expired, clear credentials
             if (expireAt > 0 && now >= expireAt) {
@@ -290,6 +326,7 @@ abstract class OAuthManager(
     }
 
     fun logout() {
+        invalidateTokenMemo()
         // Signing out has to end the login that may still be in flight.
         // Without stopping the server its port stays bound, and a redirect
         // already on its way could still complete the exchange and write the
@@ -314,6 +351,7 @@ abstract class OAuthManager(
         }
         getEncryptedPrefs().edit()
             .putString("oauth_tokens_$instanceId", json.toString())
+        invalidateTokenMemo()
             .apply()
     }
 
@@ -338,6 +376,7 @@ abstract class OAuthManager(
      * normal OAuth flow but still expect a Bearer credential.
      */
     fun saveManualBearerToken(token: String) {
+        invalidateTokenMemo()
         saveOAuthString(KEY_MANUAL_BEARER, token)
     }
 
@@ -371,6 +410,7 @@ abstract class OAuthManager(
         val normalized = normalizeCamelToSnake(obj)
         getEncryptedPrefs().edit()
             .putString("oauth_tokens_$instanceId", normalized.toString())
+        invalidateTokenMemo()
             .apply()
     }
 
