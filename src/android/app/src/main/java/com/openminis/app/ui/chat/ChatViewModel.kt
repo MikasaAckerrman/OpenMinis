@@ -15815,6 +15815,45 @@ class ChatViewModel(
         return try {
             scriptFile.writeText(command + "\n")
             val androidPath = scriptFile.absolutePath
+            // [W1-root-shell] Prefer the Shizuku binder path when it is up:
+            // identical uid chain to the adb bridge (shell 2000 → su 0 →
+            // root), but it needs NEITHER the sandbox shell (whose
+            // pending-drain wedged this whole tool class — field report
+            // 28.11) NOR the adb bridge, whose localhost:5555 RSA
+            // authorization silently resets on OriginOS updates
+            // ("adb: device unauthorized"). The adb path stays as the
+            // fallback for installs without a READY Shizuku.
+            if (com.openminis.app.offload.ShizukuManager.isReady()) {
+                val res = withContext(Dispatchers.IO) {
+                    com.openminis.app.offload.ShizukuManager.runProcess(
+                        argv = arrayOf("su", "0", "sh", androidPath),
+                        env = null,
+                        cwd = null,
+                        timeoutMs = timeoutS * 1_000L + 5_000L,
+                    )
+                }
+                val out = (if (res.stderr.isNotBlank()) res.stdout + "\n[stderr] " + res.stderr else res.stdout).trim()
+                val rootDown = res.exitCode != 0 && (
+                    out.contains("su: not found") ||
+                        out.contains("Permission denied") ||
+                        out.contains("request denied") ||
+                        out.isBlank()
+                    )
+                val text = buildString {
+                    append("exit=${res.exitCode}\n")
+                    append(if (out.length > 8000) out.take(8000) + "\n… (вывод обрезан)" else out)
+                }.ifBlank { "exit=${res.exitCode} (пустой вывод)" }
+                AppLogger.info("RootShell", "shizuku path exit=${res.exitCode} out=${out.length}B")
+                if (rootDown) {
+                    return ToolExecutionResult(
+                        "ROOT НЕДОСТУПЕН ($text)\n" +
+                            "KSU не запущен / отклонил запрос su от shell (Shizuku). " +
+                            "Проверь менеджер рута (запрос мог появиться там), затем повтори; " +
+                            "если Shizuku упал — переключись на adb-мост (root.sh) и повтори.",
+                        false, toolTitle = toolTitle)
+                }
+                return ToolExecutionResult(text, res.exitCode == 0, toolTitle = toolTitle)
+            }
             val adbCmd = "adb connect localhost:5555 >/dev/null 2>&1; " +
                 "adb -s localhost:5555 shell \"su 0 sh $androidPath\" 2>&1"
             val res = com.openminis.app.sandbox.ExecutionCoordinator.execute(
