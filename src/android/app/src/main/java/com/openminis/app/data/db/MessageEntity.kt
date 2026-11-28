@@ -16,7 +16,13 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE,
         )
     ],
-    indices = [Index(value = ["session_id", "sort_order"])]
+    indices = [
+        Index(value = ["session_id", "sort_order"]),
+        // [W1-sessions-indices] loadUserMessagesSince (vocabulary build) and
+        // usage scans filter WHERE role = 'user' AND created_at > — unindexed
+        // full metadata scans across sessions.
+        Index(value = ["role", "created_at"]),
+    ]
 )
 data class MessageEntity(
     @PrimaryKey val id: String,

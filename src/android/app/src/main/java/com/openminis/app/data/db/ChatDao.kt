@@ -236,6 +236,19 @@ interface ChatDao {
     suspend fun insertMessage(message: MessageEntity)
 
     /**
+     * [W1-data-tx] One transaction for the append pair: the row lands and
+     * its preview stamps the session atomically. appendMessage previously
+     * paid three implicit transactions per message (nextSortOrder + INSERT
+     * + preview — several per round), and a crash between INSERT and
+     * preview left the session row stale ("bitая строка сессии").
+     */
+    @Transaction
+    suspend fun appendWithPreview(message: MessageEntity, preview: String?, updatedAt: Long) {
+        insertMessage(message)
+        updateLastMessage(message.sessionId, preview, updatedAt)
+    }
+
+    /**
      * [T-deleted-archive-rpc] Bulk insert used by archive restore. IGNORE (not
      * REPLACE) on conflict: a live row with the same id is newer than any
      * archive copy of it and must win, so restoring an old batch can never

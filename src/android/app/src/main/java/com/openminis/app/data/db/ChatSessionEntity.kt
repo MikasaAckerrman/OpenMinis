@@ -2,9 +2,19 @@ package com.openminis.app.data.db
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "sessions")
+// [W1-sessions-indices] The session list re-queries on EVERY message write
+// (InvalidationTracker) and sorts by updated_at; agent-mode screens filter
+// on agent_run_id. Both were unindexed full scans — see master-plan item 50.
+@Entity(
+    tableName = "sessions",
+    indices = [
+        Index(value = ["updated_at"]),
+        Index(value = ["agent_run_id"]),
+    ],
+)
 data class ChatSessionEntity(
     @PrimaryKey val id: String,
     val title: String? = null,

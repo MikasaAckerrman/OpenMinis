@@ -706,17 +706,36 @@ class ChatViewModel(
      */
     val listState: LazyListState = LazyListState(0, 0)
 
+    // [W1-draft-debounce] The composer mirror used to hit SharedPreferences
+    // on EVERY keystroke — a full XML rewrite per character on flash
+    // (DraftStore.saveDraft → edit().putString().apply()). Debounced to
+    // 400ms; a kill inside the window loses ≤400ms of typing, which the
+    // crash-safe-draft guarantee tolerates. onCleared() force-flushes the
+    // latest pair so closing the composer never loses the tail.
+    private var draftSaveJob: kotlinx.coroutines.Job? = null
+    private var lastDraftSid: String = ""
+    private var lastDraftText: String = ""
+
+    private fun scheduleDraftSave(sessionIdForDraft: String, value: String) {
+        lastDraftSid = sessionIdForDraft
+        lastDraftText = value
+        draftSaveJob?.cancel()
+        draftSaveJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(400)
+            runCatching {
+                com.openminis.app.data.DraftStore.saveDraft(context, sessionIdForDraft, value)
+            }
+        }
+    }
+
     fun setInputText(value: String) {
         _inputText.value = value
         // [crash-safe-draft] Mirror the composer to durable storage keyed by
         // session id so a process kill (common on the oversized sessions this
-        // app handles) can't wipe text the user typed but hasn't sent. Cheap
-        // apply()'d write; cleared when blank. See DraftStore.
-        runCatching {
-            com.openminis.app.data.DraftStore.saveDraft(
-                context, realSessionId.ifEmpty { sessionId }, value,
-            )
-        }
+        // app handles) can't wipe text the user typed but hasn't sent. Cleared
+        // when blank. See DraftStore. [W1-draft-debounce] the write is now
+        // debounced — see the comment above.
+        scheduleDraftSave(realSessionId.ifEmpty { sessionId }, value)
     }
 
     /**
@@ -4797,9 +4816,7 @@ class ChatViewModel(
                     // text — on failure park it in the composer draft so one
                     // tap recovers it (text loss is the worse defect).
                     _inputText.value = newText
-                    runCatching {
-                        com.openminis.app.data.DraftStore.saveDraft(context, sid, newText)
-                    }
+                    scheduleDraftSave(sid, newText)
                     appendSystemInfo(
                         text = context.getString(
                             R.string.msg_delete_failed,
@@ -18592,6 +18609,13 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
 
     override fun onCleared() {
         super.onCleared()
+        // [W1-draft-debounce] viewModelScope dies here and cancels any pending
+        // debounced write — flush the latest pair synchronously instead.
+        if (lastDraftSid.isNotEmpty()) {
+            runCatching {
+                com.openminis.app.data.DraftStore.saveDraft(context, lastDraftSid, lastDraftText)
+            }
+        }
         // [T-background-diag] The single most important line for diagnosing
         // background kills: streamJob lives in viewModelScope, so onCleared
         // means any in-flight agent work is ALREADY cancelled. If this appears

@@ -559,9 +559,10 @@ class ChatRepository(internal val dao: ChatDao) {
                     org.json.JSONArray().apply { for (id in ids) put(id) }.toString()
                 },
         )
-        dao.insertMessage(message)
+        // [W1-data-tx] Row + preview stamp in ONE transaction (was: insert
+        // then preview as two implicit writes).
         val preview = extractTextPreview(capped)
-        dao.updateLastMessage(sessionId, preview, now)
+        dao.appendWithPreview(message, preview, now)
         // [T-session-history-cache] New row → count AND maxCreatedAt move;
         // the fingerprint check alone would catch this, but the hook keeps
         // the invalidation deterministic instead of relying on the load-time
