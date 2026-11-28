@@ -165,10 +165,15 @@ class DebugRPCHandler(private val context: Context) {
                         .put("hint", "resume-path engine chain; takes effect next stream turn")
                 }
             }
-            // [T-device-load-awareness] force-refresh: an RPC caller wants
-            // the CURRENT zones, not the 30s TTL cache.
+            // [T-device-load-awareness] Cached snapshot by default now:
+            // the reviewer polls this every cycle and each force=true walk
+            // re-read /proc battery/thermal/mem for the same answer.
+            // [W1-debug-day] Pass {"force": true} explicitly for a fresh read.
             "debug.deviceState" -> {
-                val snap = com.openminis.app.diagnostics.DeviceLoadMonitor.snapshot(context, force = true)
+                val snap = com.openminis.app.diagnostics.DeviceLoadMonitor.snapshot(
+                    context,
+                    force = params.optBoolean("force", false),
+                )
                 buildString {
                     append("{\"topZoneC\":").append(snap.topZoneC)
                     append(",\"hot\":").append(snap.hot)
@@ -383,29 +388,7 @@ class DebugRPCHandler(private val context: Context) {
             put("filesDir", filesDir.absolutePath)
             put("logFiles", AppLogger.listLogFiles().size)
             put("totalLogSize", AppLogger.totalSize())
-            put("diskUsage", JSONObject().apply {
-                // [T-android-debugserver-dirsize] The sessions and global
-                // trees are measured on their own below, so they are skipped
-                // here: the previous version walked filesDir and then walked
-                // minis-global a SECOND time, paying for every file twice.
-                val sessionsDir = File(filesDir, "minis-sessions")
-                val globalDir = File(filesDir, "minis-global")
-                val (filesSize, filesTrunc, filesEntries) =
-                    dirSize(filesDir, skipSubtrees = setOf(sessionsDir, globalDir))
-                val (sessionsSize, sessionsTrunc, sessionsEntries) = dirSize(sessionsDir)
-                val (globalSize, globalTrunc, globalEntries) = dirSize(globalDir)
-                put("filesDirExclSubtrees", filesSize)
-                put("sessions", sessionsSize)
-                put("global", globalSize)
-                // A truncated number is worse than no number: without this
-                // flag a capped walk is indistinguishable from a complete one.
-                put("truncated", filesTrunc || sessionsTrunc || globalTrunc)
-                put("maxDepth", MAX_WALK_DEPTH)
-                put("maxEntries", MAX_WALK_ENTRIES)
-                // How much was actually visited. Without it a capped walk could
-                // only be recognised by the boolean, not sized against the cap.
-                put("entriesVisited", filesEntries + sessionsEntries + globalEntries)
-            })
+            put("diskUsage", diskUsageCached(filesDir))
             // [T-android-leak-measure] Resource-lifecycle counters.
             //
             // EC-1, EC-2 and SE-1 all produced orphans that nothing could
@@ -500,6 +483,47 @@ class DebugRPCHandler(private val context: Context) {
      * Returns the size together with a flag saying whether the walk hit a
      * cap, so the caller can report a partial number as partial.
      */
+    // ── [W1-debug-day] appInfo is the FIRST RPC every reviewer run makes;
+    // its diskUsage block walked up to ~45k files per call. 30s TTL cache —
+    // mirror of DeviceLoadMonitor's cadence. Pass {"force": true} — no:
+    // appInfo takes no params by contract; a fresh read happens every 30s.
+    @Volatile
+    private var diskUsageCache: JSONObject? = null
+    @Volatile
+    private var diskUsageCacheAtMs: Long = 0L
+
+    private fun diskUsageCached(filesDir: File): JSONObject {
+        val now = System.currentTimeMillis()
+        val cached = diskUsageCache
+        if (cached != null && now - diskUsageCacheAtMs < 30_000L) return cached
+        val obj = JSONObject().apply {
+            // [T-android-debugserver-dirsize] The sessions and global
+            // trees are measured on their own below, so they are skipped
+            // here: the previous version walked filesDir and then walked
+            // minis-global a SECOND time, paying for every file twice.
+            val sessionsDir = File(filesDir, "minis-sessions")
+            val globalDir = File(filesDir, "minis-global")
+            val (filesSize, filesTrunc, filesEntries) =
+                dirSize(filesDir, skipSubtrees = setOf(sessionsDir, globalDir))
+            val (sessionsSize, sessionsTrunc, sessionsEntries) = dirSize(sessionsDir)
+            val (globalSize, globalTrunc, globalEntries) = dirSize(globalDir)
+            put("filesDirExclSubtrees", filesSize)
+            put("sessions", sessionsSize)
+            put("global", globalSize)
+            // A truncated number is worse than no number: without this
+            // flag a capped walk is indistinguishable from a complete one.
+            put("truncated", filesTrunc || sessionsTrunc || globalTrunc)
+            put("maxDepth", MAX_WALK_DEPTH)
+            put("maxEntries", MAX_WALK_ENTRIES)
+            // How much was actually visited. Without it a capped walk could
+            // only be recognised by the boolean, not sized against the cap.
+            put("entriesVisited", filesEntries + sessionsEntries + globalEntries)
+        }
+        diskUsageCache = obj
+        diskUsageCacheAtMs = now
+        return obj
+    }
+
     private fun dirSize(dir: File, skipSubtrees: Set<File> = emptySet()): Triple<Long, Boolean, Int> {
         if (!dir.exists()) return Triple(0L, false, 0)
         if (!dir.isDirectory) {

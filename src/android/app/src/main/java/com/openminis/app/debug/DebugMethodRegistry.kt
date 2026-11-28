@@ -1053,10 +1053,16 @@ object DebugMethodRegistry {
         }
     }
 
+    // [W1-debug-day] The catalogue is static per build: cache it lazily
+    // instead of re-encoding 60+ specs on every rpc.discover poll.
+    @Volatile
+    private var discoverCache: JSONObject? = null
+
     fun discover(): JSONObject {
+        discoverCache?.let { return it }
         val arr = JSONArray()
         for (m in methods) arr.put(encode(m))
-        return JSONObject().apply {
+        val obj = JSONObject().apply {
             put("platform", "android")
             put("version", BuildConfig.VERSION_NAME)
             put("build", BuildConfig.VERSION_CODE)
@@ -1064,6 +1070,8 @@ object DebugMethodRegistry {
             put("methodCount", methods.size)
             put("methods", arr)
         }
+        discoverCache = obj
+        return obj
     }
 
     val methodNames: List<String>

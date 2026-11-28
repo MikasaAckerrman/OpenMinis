@@ -33,16 +33,17 @@ internal object ChatDebugMethods {
         val repo = chat(context)
 
         val all = repo.dao.listSessions()
+        // [W1-debug-day] One indexed DISTINCT scan replaces the per-session
+        // lastMessageParts() probe (N+1: limit=50 → 51 queries per RPC; the
+        // reviewer polls this constantly).
+        val withMessages = repo.dao.sessionsWithMessages().toHashSet()
         val arr = JSONArray()
         var emitted = 0
         val provRepo = provider(context)
 
         for (session in all) {
             if (emitted >= limit) break
-            // Cheap "is empty" probe — load the most recent message preview to
-            // gate the includeEmpty filter without joining all messages.
-            val lastParts = repo.dao.lastMessageParts(session.id)
-            if (!includeEmpty && lastParts == null) continue
+            if (!includeEmpty && session.id !in withMessages) continue
 
             val modelDisplay = resolveModelDisplay(provRepo, session.modelId)
             arr.put(JSONObject().apply {
@@ -75,7 +76,8 @@ internal object ChatDebugMethods {
         val session = repo.dao.getSession(sessionId)
             ?: throw RPCException(-32602, "Session not found")
         val provRepo = provider(context)
-        val msgs = repo.dao.loadMessages(sessionId)
+        // [W1-debug-day] COUNT(*) instead of deserializing every row for one integer.
+        val messageCount = repo.dao.countMessages(sessionId)
         return JSONObject().apply {
             put("id", session.id)
             put("title", session.title ?: JSONObject.NULL)
@@ -85,7 +87,7 @@ internal object ChatDebugMethods {
             put("isRunning", SessionActivityTracker.isActive(session.id))
             put("memoryEnabled", session.memoryEnabled == 1)
             put("category", session.category ?: JSONObject.NULL)
-            put("messageCount", msgs.size)
+            put("messageCount", messageCount)
             put("createdAt", session.createdAt)
             put("updatedAt", session.updatedAt)
         }
@@ -109,15 +111,25 @@ internal object ChatDebugMethods {
 
         val repo = chat(context)
         repo.dao.getSession(sessionId) ?: throw RPCException(-32602, "Session not found")
-        val all = repo.dao.loadMessages(sessionId)
-        val filtered = if (rolesFilter == null) all else all.filter { it.role in rolesFilter }
-        val sliced = filtered.drop(offset).take(limit)
+        // [W1-debug-day] SQL LIMIT/OFFSET + COUNT(*) instead of deserializing
+        // the WHOLE history (a 5k-message session paid 5k row decodes to
+        // return 200). The roles filter rides an indexed role IN (:roles).
+        val sliced = if (rolesFilter == null) {
+            repo.dao.pageMessages(sessionId, limit, offset)
+        } else {
+            repo.dao.pageMessagesRoles(sessionId, rolesFilter.toList(), limit, offset)
+        }
+        val totalCount = if (rolesFilter == null) {
+            repo.dao.countMessagesAll(sessionId)
+        } else {
+            repo.dao.countMessagesRoles(sessionId, rolesFilter.toList())
+        }
 
         val arr = JSONArray()
         for (m in sliced) arr.put(messageToJson(m, includeTools, includeReasoning))
         return JSONObject().apply {
             put("sessionId", sessionId)
-            put("totalCount", filtered.size)
+            put("totalCount", totalCount)
             put("count", arr.length())
             put("messages", arr)
         }
@@ -170,7 +182,9 @@ internal object ChatDebugMethods {
         val perTurn = params.optBoolean("perTurn", false)
         val repo = chat(context)
         repo.dao.getSession(sessionId) ?: throw RPCException(-32602, "Session not found")
-        val msgs = repo.dao.loadMessages(sessionId)
+        // [W1-debug-day] (id, created_at, token_usage) projection of assistant
+        // rows only — parts_json blobs never leave SQLite.
+        val msgs = repo.dao.usageRows(sessionId)
 
         var totalIn = 0L
         var totalOut = 0L
@@ -181,7 +195,6 @@ internal object ChatDebugMethods {
         val turnsArr = JSONArray()
 
         for (m in msgs) {
-            if (m.role != "assistant") continue
             val raw = m.tokenUsage ?: continue
             val usage = try { JSONObject(raw) } catch (_: Exception) { continue }
             val ti = usage.optLong("inputTokens", usage.optLong("input_tokens", 0))
