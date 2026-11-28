@@ -392,6 +392,33 @@ object AgentTools {
         required = listOf("tool_title", "command"),
         propertyOrdering = listOf("tool_title", "command", "timeout_s"),
     )
+    )
+
+    /**
+     * [W1-shizuku-exec] Direct Android-side execution over the Shizuku
+     * binder — NO PRoot, NO ptrace, NO adb bridge. Registered ONLY when
+     * Shizuku is READY at registry-build time (an absent Shizuku must not
+     * burn schema tokens on a tool that cannot run; the equivalence oracle
+     * is unaffected: the JVM test environment is never READY, mirroring
+     * how root_shell is registry-only).
+     */
+    internal fun shizukuExecDefinition(): AgentToolDefinition = AgentToolDefinition(
+        name = "shizuku_exec",
+        description = "Execute a shell command on the Android side via Shizuku (binder, runs as shell uid 2000). " +
+            "FAST PATH: bypasses the proot sandbox and the adb bridge entirely — use it for Android-side " +
+            "diagnostics that shell_execute makes slow (dumpsys, settings, device_config, pm, am, cmd, logcat, " +
+            "/proc and /sdcard reads) or when the sandbox shell is stuck. This is NOT root (use root_shell " +
+            "for privileged access) and NOT the sandbox (no /var/minis paths; the app's own files live at " +
+            "/data/data/com.openminis.app.clone/files/...). Output is captured and returned; prefer " +
+            "read-only commands.",
+        parameters = mapOf(
+            "tool_title" to AgentToolParam("string", "A concise 5-10 word summary of this tool call, shown to the user (e.g. 'Read thermal status'). Use the same language as the user."),
+            "command" to AgentToolParam("string", "The shell command to run as shell uid. Android-side paths; NO sandbox paths. Executed via sh -c."),
+            "timeout_s" to AgentToolParam("number", "Timeout in seconds, 10..120 (default 30). Shizuku calls are fast — a timeout here means the DEVICE is wedged, not this tool."),
+        ),
+        required = listOf("tool_title", "command"),
+        propertyOrdering = listOf("tool_title", "command", "timeout_s"),
+    )
 }
     /**
      * [T-m6-registry] The pre-M6 builder, kept verbatim as the equivalence
@@ -541,6 +568,12 @@ object AgentTools {
             // commands even when the master gate is armed).
             if (rootShellEnabled) {
                 if (permitted("root_shell")) add(rootShellDefinition())
+            }
+            // [W1-shizuku-exec] Fast Android-side path over the Shizuku
+            // binder. Registry-time availability gate: without a READY
+            // Shizuku the tool would be schema dead-weight.
+            if (com.openminis.app.offload.ShizukuManager.isReady()) {
+                if (permitted("shizuku_exec")) add(shizukuExecDefinition())
             }
             // [T-plan-mode] The mode's exit: submit the plan, user approves
             // on screen. META — it only ever asks the user, so it is allowed

@@ -14241,6 +14241,7 @@ class ChatViewModel(
             "memory_get" -> executeMemoryGetTool(argsJson)
             "supermemory_search" -> executeSupermemorySearchTool(argsJson)
             "root_shell" -> executeRootShellTool(argsJson)
+            "shizuku_exec" -> executeShizukuExecTool(argsJson)
             "memory_blocks_view" -> executeCoreMemoryViewTool(argsJson)
             "memory_blocks_edit" -> executeCoreMemoryEditTool(argsJson)
             else -> ToolExecutionResult("Unknown tool: $name", false)
@@ -15854,6 +15855,55 @@ class ChatViewModel(
                 false, toolTitle = toolTitle)
         } finally {
             runCatching { scriptFile.delete() }
+        }
+    }
+
+    /**
+     * [W1-shizuku-exec] Fast Android-side execution over the Shizuku binder.
+     * No PRoot, no ptrace, no adb bridge — the call reaches Shizuku.newProcess
+     * directly, so a wedged sandbox shell cannot block it and the ~0.45ms-per-
+     * syscall ptrace tax never applies. Blocking waitFor runs on IO.
+     */
+    private suspend fun executeShizukuExecTool(argsJson: String): ToolExecutionResult {
+        val args = try {
+            JSONObject(argsJson)
+        } catch (e: Exception) {
+            return ToolExecutionResult("Error: unparsable arguments (${e.message})", false)
+        }
+        val toolTitle = args.optString("tool_title", "").ifEmpty { "Shizuku exec" }
+        val command = args.optString("command", "").trim()
+        if (command.isEmpty()) {
+            return ToolExecutionResult("Error: command is required", false, toolTitle = toolTitle)
+        }
+        val timeoutS = args.optDouble("timeout_s", 30.0).let {
+            it.coerceIn(10.0, 120.0).toInt()
+        }
+        return withContext(Dispatchers.IO) {
+            val res = com.openminis.app.offload.ShizukuManager.runProcess(
+                argv = arrayOf("sh", "-c", command),
+                env = null,
+                cwd = null,
+                timeoutMs = timeoutS * 1_000L,
+            )
+            AppLogger.info(
+                "ShizukuExec",
+                "exit=${res.exitCode} out=${res.stdout.length}B err=${res.stderr.length}B cmd=${command.take(80)}",
+            )
+            val output = ((if (res.stderr.isNotBlank()) res.stdout + "\n[stderr] " + res.stderr else res.stdout)).trim()
+            val text = buildString {
+                append("exit=${res.exitCode}\n")
+                append(if (output.length > 8000) output.take(8000) + "\n… (вывод обрезан)" else output)
+            }.ifBlank { "exit=${res.exitCode} (пустой вывод)" }
+            val notReady = res.exitCode == 126 || res.stderr.startsWith("shizuku not ready")
+            if (notReady) {
+                ToolExecutionResult(
+                    "SHIZUKU НЕДОСТУПЕН — запусти Shizuku (или AXManager) и выдай разрешение " +
+                        "Minis в его приложении, затем повтори. Пока Shizuku не READY, используй " +
+                        "shell_execute (медленный путь).",
+                    false, toolTitle = toolTitle)
+            } else {
+                ToolExecutionResult(text, res.exitCode == 0, toolTitle = toolTitle)
+            }
         }
     }
 

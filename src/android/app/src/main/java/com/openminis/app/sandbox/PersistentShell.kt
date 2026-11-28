@@ -3,8 +3,12 @@ package com.openminis.app.sandbox
 import android.content.Context
 import android.util.Log
 import com.openminis.app.logging.AppLogger
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedWriter
@@ -47,6 +51,9 @@ class PersistentShell(
         private const val TAG = "PersistentShell"
         private const val STDERR_HEAD_LINES = 25
         private const val STDERR_TAIL_LINES = 15
+        // [W1-drain-recovery] Grace before a timed-out command's still-open
+        // drain escalates to a shell restart (see scheduleDrainRecovery).
+        private const val DRAIN_RECOVERY_GRACE_MS = 5_000L
 
         /**
          * [T-stop-button-freeze] Single-thread kill executor: pty pipe
@@ -598,6 +605,15 @@ class PersistentShell(
                 // continuation already returned at this point.
                 protocol.detachCurrent()
                 dropResume(marker)
+                // [W1-drain-recovery] The command keeps running shell-side and
+                // its open drain used to poison EVERY later command in this
+                // session with "[Shell unusable: pending drain]" until process
+                // death. Give the marker a bounded grace window (the tail may
+                // simply be slow); if it never lands, stop() this shell —
+                // stop() resets the protocol epoch and ensureStarted() respawns
+                // a clean process (cwd resets to the workspace root), so the
+                // session recovers instead of dying.
+                scheduleDrainRecovery(timeout)
                 return Pair("[Command timed out after ${timeout / 1000}s]", 124)
             } else {
                 return outcome
@@ -726,6 +742,34 @@ class PersistentShell(
             // loops, so this cannot turn into a crash.
             interruptReaderThreads()
             Log.i(TAG, "Persistent shell stopped (async kill)")
+        }
+    }
+
+    /**
+     * [W1-drain-recovery] Bounded recovery for the timeout path's open drain.
+     *
+     * After a timeout the hung command keeps running and its END marker keeps
+     * the drain open; the engine refuses to arm new commands while draining
+     * (F2 writer-gate), so without this recovery one hung find/git poisons the
+     * session shell forever ("[Shell unusable: pending drain]" on every later
+     * call — observed in the field 28.11). The marker gets a grace window: if
+     * it lands in time the drain closes normally and nothing happens; if not,
+     * the shell is stopped — stop() already resets the protocol epoch and the
+     * next ensureStarted() respawns a clean process, so the session self-
+     * heals at the cost of the shell's cwd (reset to the workspace root).
+     */
+    private fun scheduleDrainRecovery(timeoutMs: Long) {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            delay(DRAIN_RECOVERY_GRACE_MS)
+            if (!isAlive) return@launch              // shell already gone (user stop / EOF)
+            if (!protocol.isDraining) return@launch  // marker arrived in time — normal recovery
+            AppLogger.warning(
+                TAG,
+                "[drain-recovery] cmd timed out after ${timeoutMs / 1000}s and the drain is STILL " +
+                    "open after ${DRAIN_RECOVERY_GRACE_MS / 1000}s grace — stopping this shell for a " +
+                    "clean epoch (next command respawns; cwd resets to the workspace root)",
+            )
+            stop()
         }
     }
 
