@@ -1,0 +1,17 @@
+[package]
+name = "miniscore"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# [W3-subplan] Pure core: no tokio, no deps — the JNI surface is the boundary.
+# Same lean profile philosophy as minisd (opt-level=z, lto=fat, panic=abort,
+# strip) so the shipped ELF stays small.
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+panic = "abort"
+strip = true
