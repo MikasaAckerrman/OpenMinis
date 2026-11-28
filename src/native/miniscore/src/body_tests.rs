@@ -119,3 +119,110 @@ fn multi_message_mixed() {
     let expected = "[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are Minis.\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"function\",\"id\":\"c1\",\"function\":{\"name\":\"shell_execute\",\"arguments\":{}}}]}]";
     assert_eq!(String::from_utf8(out).unwrap(), expected);
 }
+
+// ---- [W3-A2b] full-body goldens: byte-compat with the org.json body ----
+
+fn i64le(v: i64) -> Vec<u8> {
+    v.to_le_bytes().to_vec()
+}
+
+#[test]
+fn full_body_golden_params_in_insertion_order() {
+    // Mirrors buildRequestBody's body.put order exactly (org.json preserves
+    // insertion order — the byte contract the renderer pins).
+    let mut hdr = u32le(8);
+    hdr.push(0);
+    hdr.extend(field("minis-test")); // model
+    hdr.push(2);
+    hdr.extend(i64le(4096)); // max_completion_tokens
+    hdr.push(3);
+    hdr.push(1); // stream = true
+    hdr.push(4);
+    hdr.extend(field("0.7")); // temperature — VERBATIM token (numberToString)
+    hdr.push(5);
+    hdr.push(1); // stream_options.include_usage
+    hdr.push(8);
+    hdr.extend(field("thinking"));
+    hdr.extend(field("{\"type\":\"enabled\",\"reasoning_effort\":\"high\"}"));
+    hdr.push(6);
+    hdr.extend(field("[{\"type\":\"function\",\"function\":{\"name\":\"file_read\"}}]"));
+    hdr.push(7);
+    hdr.extend(field("auto")); // tool_choice
+    let mut msg = u32le(1);
+    msg.push(0);
+    msg.push(1);
+    msg.push(0);
+    msg.extend(field("You are Minis."));
+    let out = render_body_openai(&hdr, &msg).unwrap();
+    let expected = concat!(
+        "{\"model\":\"minis-test\",\"max_completion_tokens\":4096,\"stream\":true,",
+        "\"temperature\":0.7,\"stream_options\":{\"include_usage\":true},",
+        "\"thinking\":{\"type\":\"enabled\",\"reasoning_effort\":\"high\"},",
+        "\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"file_read\"}}],",
+        "\"tool_choice\":\"auto\",",
+        "\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are Minis.\"}]}]}",
+    );
+    assert_eq!(String::from_utf8(out).unwrap(), expected);
+}
+
+#[test]
+fn minimal_body_and_zero_params_edge() {
+    let mut hdr = u32le(2);
+    hdr.push(0);
+    hdr.extend(field("m"));
+    hdr.push(3);
+    hdr.push(0); // stream = false
+    let out = render_body_openai(&hdr, &u32le(0)).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "{\"model\":\"m\",\"stream\":false,\"messages\":[]}"
+    );
+    // zero params → messages still last, no leading comma
+    let out = render_body_openai(&u32le(0), &u32le(0)).unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "{\"messages\":[]}");
+}
+
+#[test]
+fn custom_str_value_is_escaped() {
+    let mut hdr = u32le(1);
+    hdr.push(9);
+    hdr.extend(field("reasoning_effort"));
+    hdr.extend(field("hi\"gh\n"));
+    let out = render_body_openai(&hdr, &u32le(0)).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "{\"reasoning_effort\":\"hi\\\"gh\\n\",\"messages\":[]}"
+    );
+}
+
+#[test]
+fn body_errors_never_garbage() {
+    // truncated header (declares 3 params, none present)
+    assert_eq!(
+        render_body_openai(&u32le(3), &u32le(0)).unwrap_err(),
+        RenderError::Truncated
+    );
+    // unknown kind byte
+    let mut hdr = u32le(1);
+    hdr.push(42);
+    assert_eq!(
+        render_body_openai(&hdr, &u32le(0)).unwrap_err(),
+        RenderError::BadHeaderKind(42)
+    );
+    // temperature token with a comma → rejected, never emitted
+    let mut hdr = u32le(1);
+    hdr.push(4);
+    hdr.extend(field("0,7"));
+    assert_eq!(
+        render_body_openai(&hdr, &u32le(0)).unwrap_err(),
+        RenderError::BadNumberToken
+    );
+    // stream value not 0/1
+    let mut hdr = u32le(1);
+    hdr.push(3);
+    hdr.push(7);
+    assert_eq!(
+        render_body_openai(&hdr, &u32le(0)).unwrap_err(),
+        RenderError::BadHeaderKind(7)
+    );
+}

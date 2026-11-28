@@ -29,6 +29,11 @@ pub enum RenderError {
     Truncated,
     BadRole(u8),
     BadPartKind(u8),
+    /// Header record stream (A2b): unknown param kind or bad boolean value.
+    BadHeaderKind(u8),
+    /// Header record stream (A2b): the verbatim temperature token contains
+    /// characters that cannot appear in a JSON number — refuse, never emit.
+    BadNumberToken,
 }
 
 /// Escape a UTF-8 string into JSON string CONTENT (no surrounding quotes),
@@ -77,6 +82,15 @@ impl<'a> Cursor<'a> {
         self.i += 4;
         Ok(v)
     }
+    fn i64(&mut self) -> Result<i64, RenderError> {
+        if self.i + 8 > self.b.len() {
+            return Err(RenderError::Truncated);
+        }
+        let mut b = [0u8; 8];
+        b.copy_from_slice(&self.b[self.i..self.i + 8]);
+        self.i += 8;
+        Ok(i64::from_le_bytes(b))
+    }
     fn bytes(&mut self, n: usize) -> Result<&'a [u8], RenderError> {
         if self.i + n > self.b.len() {
             return Err(RenderError::Truncated);
@@ -95,9 +109,16 @@ impl<'a> Cursor<'a> {
 /// JSON array literal, byte-compatible with the org.json tree Kotlin builds
 /// (golden tests pin this).
 pub fn render_messages_openai(records: &[u8]) -> Result<Vec<u8>, RenderError> {
+    let mut out = Vec::with_capacity(records.len() * 2 + 16);
+    write_messages_array(&mut out, records)?;
+    Ok(out)
+}
+
+/// Shared `messages` array writer — the standalone messages render and the
+/// full-body render (A2b) emit the same bytes from the same record stream.
+fn write_messages_array(mut out: &mut Vec<u8>, records: &[u8]) -> Result<(), RenderError> {
     let mut c = Cursor { b: records, i: 0 };
     let msg_count = c.u32()? as usize;
-    let mut out = Vec::with_capacity(records.len() * 2 + 16);
     out.push(b'[');
     for m in 0..msg_count {
         if m > 0 {
@@ -199,5 +220,142 @@ pub fn render_messages_openai(records: &[u8]) -> Result<Vec<u8>, RenderError> {
         out.extend_from_slice(b"]}");
     }
     out.push(b']');
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// [W3-A2b] Full-body render: header params + tools + messages in ONE pass —
+// the remaining JSONObject tree in buildRequestBody (body.toString()) goes
+// away entirely.
+//
+// Kotlin emits the header as a record stream too, with params IN INSERTION
+// ORDER (org.json JSONObject preserves insertion order, so feeding records in
+// body.put order keeps the bytes identical — golden pins this). Values the
+// JVM already owns byte-exactly ride VERBATIM: temperature comes from
+// JSONObject.numberToString (Java owns float formatting; Rust never formats a
+// float), tools JSON from the wire cache (serialized once per distinct list).
+//
+// Header record stream (little-endian):
+//   u32 param_count
+//   per param:
+//     u8 kind:
+//       0 model         u32 len, utf8   → "model":"…"
+//       1 max_tokens    i64 LE          → "max_tokens":N
+//       2 max_completion_tokens i64 LE  → "max_completion_tokens":N
+//       3 stream        u8 0/1          → "stream":true|false
+//       4 temperature   u32 len, VERBATIM number token (numberToString)
+//       5 stream_options_include_usage u8 → "stream_options":{"include_usage":…}
+//       6 tools         u32 len, VERBATIM pre-serialized JSON
+//       7 tool_choice   u32 len, utf8   → "tool_choice":"…"
+//       8 custom_json   u32 klen, key, u32 vlen, VERBATIM value
+//                       (provider thinking/reasoning param objects)
+//       9 custom_str    u32 klen, key, u32 vlen, utf8 (escaped here)
+//                       → "<key>":"<escaped>"
+//   then: u32 msg_count… — the SAME record stream render_messages_openai eats.
+
+/// Render the full openai-chat request body: `{"<params in insertion order>,
+/// "messages":[…]}` — byte-compatible with the org.json body Kotlin builds
+/// today (golden pins), without any JSONObject tree.
+pub fn render_body_openai(header: &[u8], messages_records: &[u8]) -> Result<Vec<u8>, RenderError> {
+    let mut c = Cursor { b: header, i: 0 };
+    let count = c.u32()? as usize;
+    let mut out = Vec::with_capacity(header.len() * 2 + messages_records.len() + 64);
+    out.push(b'{');
+    for p in 0..count {
+        if p > 0 {
+            out.push(b',');
+        }
+        match c.u8()? {
+            0 => {
+                out.extend_from_slice(b"\"model\":\"");
+                write_escaped_str(&mut c, &mut out)?;
+                out.push(b'"');
+            }
+            1 => {
+                out.extend_from_slice(b"\"max_tokens\":");
+                out.extend_from_slice(c.i64()?.to_string().as_bytes());
+            }
+            2 => {
+                out.extend_from_slice(b"\"max_completion_tokens\":");
+                out.extend_from_slice(c.i64()?.to_string().as_bytes());
+            }
+            3 => {
+                out.extend_from_slice(b"\"stream\":");
+                out.extend_from_slice(match c.u8()? {
+                    0 => b"false",
+                    1 => b"true",
+                    v => return Err(RenderError::BadHeaderKind(v)),
+                });
+            }
+            4 => {
+                // Verbatim number token from the JVM (numberToString): validate
+                // the charset so a Kotlin-side bug can never emit garbage.
+                let n = c.u32()? as usize;
+                let tok = c.bytes(n)?;
+                if tok.is_empty()
+                    || !tok.iter().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-'))
+                {
+                    return Err(RenderError::BadNumberToken);
+                }
+                out.extend_from_slice(b"\"temperature\":");
+                out.extend_from_slice(tok);
+            }
+            5 => {
+                out.extend_from_slice(b"\"stream_options\":{\"include_usage\":");
+                out.extend_from_slice(match c.u8()? {
+                    0 => b"false",
+                    1 => b"true",
+                    v => return Err(RenderError::BadHeaderKind(v)),
+                });
+                out.push(b'}');
+            }
+            6 => {
+                let n = c.u32()? as usize;
+                out.extend_from_slice(b"\"tools\":");
+                out.extend_from_slice(c.bytes(n)?);
+            }
+            7 => {
+                out.extend_from_slice(b"\"tool_choice\":\"");
+                write_escaped_str(&mut c, &mut out)?;
+                out.push(b'"');
+            }
+            8 => {
+                let klen = c.u32()? as usize;
+                let key = c.take_str(klen)?;
+                let vlen = c.u32()? as usize;
+                let val = c.bytes(vlen)?;
+                out.push(b'"');
+                json_escape_into(&mut out, key);
+                out.extend_from_slice(b"\":");
+                out.extend_from_slice(val);
+            }
+            9 => {
+                let klen = c.u32()? as usize;
+                let key = c.take_str(klen)?;
+                let vlen = c.u32()? as usize;
+                let val = c.take_str(vlen)?;
+                out.push(b'"');
+                json_escape_into(&mut out, key);
+                out.extend_from_slice(b"\":\"");
+                json_escape_into(&mut out, val);
+                out.push(b'"');
+            }
+            v => return Err(RenderError::BadHeaderKind(v)),
+        }
+    }
+    if count > 0 {
+        out.push(b',');
+    }
+    out.extend_from_slice(b"\"messages\":");
+    write_messages_array(&mut out, messages_records)?;
+    out.push(b'}');
     Ok(out)
+}
+
+/// Read a length-prefixed UTF-8 string and escape it into the output.
+fn write_escaped_str(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Result<(), RenderError> {
+    let n = c.u32()? as usize;
+    let s = c.take_str(n)?;
+    json_escape_into(out, s);
+    Ok(())
 }
