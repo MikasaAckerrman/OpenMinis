@@ -209,7 +209,6 @@ class DebugRPCHandler(private val context: Context) {
             "debug.search" -> handleSearch(params)
             "debug.inspect" -> handleInspect(params)
             "debug.highlight" -> handleHighlight(params)
-            "debug.cloudSync" -> handleCloudSync()
             "debug.writeFile" -> handleWriteFile(params)
             "debug.screenshot.capture" -> handleScreenshotCapture(params)
             "debug.screenshot.list" -> DebugScreenshotRing.listJson()
@@ -1290,22 +1289,6 @@ class DebugRPCHandler(private val context: Context) {
             ?: throw RPCException(-32000, "No active Activity")
         val ok = DebugInspectorMethods.highlight(activity, address, color, duration)
         return JSONObject().put("ok", ok)
-    }
-
-    /**
-     * Stub for parity with iOS `debug.cloudSync`. Android does not have an
-     * iCloud-equivalent built into MinisApp, so we report disabled and an
-     * empty device list rather than fail the call. Lets cross-platform
-     * harnesses skip the check uniformly.
-     */
-    private fun handleCloudSync(): JSONObject {
-        return JSONObject().apply {
-            put("enabled", false)
-            put("status", "unsupported")
-            put("reason", "Android build does not include iCloud sync")
-            put("devices", JSONArray())
-            put("deviceCount", 0)
-        }
     }
 
     /**

@@ -431,22 +431,6 @@ object DebugMethodRegistry {
             example = ex("address" to "0x12abcd", "color" to "green", "duration" to 1.5),
         ),
         MethodSpec(
-            name = "debug.cloudSync",
-            description = "Return cloud sync status. Android does not implement iCloud sync — this method is a stub returning {enabled: false, status: 'unsupported'} for iOS API compatibility.",
-            params = emptyList(),
-            returns = "{enabled, status, devices, deviceCount}",
-            example = JSONObject(),
-        ),
-        MethodSpec(
-            name = "debug.writeFile",
-            description = "Write a file into the app's filesDir-rooted Linux-path namespace (resolved through PRoot bind mounts). Intended for staging test fixtures before debug.shellExecute.",
-            params = listOf(
-                ParamSpec("path", "string", required = true, description = "Linux path under the proot rootfs (e.g. /tmp/test.sh, /var/minis/skills/example.md)."),
-                ParamSpec("content", "string", required = true, description = "File content. Encoded per the 'encoding' field."),
-                ParamSpec("encoding", "string", required = false, default = "utf8", description = "'utf8' or 'base64'."),
-                ParamSpec("overwrite", "bool", required = false, default = true, description = "Whether to overwrite an existing file."),
-                ParamSpec("mode", "string", required = false, default = "0644", description = "Octal file mode, e.g. '0644' or '0755'. Setting mode is best-effort on Android."),
-            ),
             returns = "{ok, path, hostPath, size}",
             example = ex("path" to "/tmp/hello.sh", "content" to "IyEvYmluL3NoCmVjaG8gaGVsbG8K", "encoding" to "base64", "mode" to "0755"),
         ),

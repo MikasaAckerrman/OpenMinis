@@ -29,13 +29,6 @@ import java.util.concurrent.atomic.AtomicReference
  * fork helper (ProcessBuilder closes non-standard fds) and is deferred
  * to M-R2.
  *
- * Secret hand-off, per the reviewer's M-R1 plan: one line on the
- * child's stdin ("no secret, no service" — the daemon exits on stdin
- * EOF). The supervisor ALWAYS closes the child's stdin after the
- * optional write so a misconfigured start fails fast at the daemon
- * instead of hanging. The fd-3 design of the spec §2.1 needs the JNI
- * fork helper (ProcessBuilder closes non-standard fds) and is deferred
- * to M-R2.
  */
 class DaemonSupervisor(
     private val nativeLibraryDir: String,

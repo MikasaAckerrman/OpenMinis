@@ -137,7 +137,6 @@ class AgentForegroundService : Service() {
     // [T-overlay-v3] Tender-v3 floating capsule window (waves + count +
     // metrics + sessions panel). Separate from the legacy reply-status
     // capsule: it only tracks RUNNING sessions.
-    private var sessionOverlayWindow: SessionOverlayWindow? = null
     private val overlayScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lingerJob: Job? = null
 
@@ -378,8 +377,6 @@ class AgentForegroundService : Service() {
         releaseWakeLock()
         // [T-overlay-v3] Tear the tender-v3 capsule window down BEFORE
         // cancelling the scope (its sampler must observe a live scope).
-        sessionOverlayWindow?.shutdown()
-        sessionOverlayWindow = null
         try {
             overlayController?.hide()
         } catch (_: Throwable) {}
@@ -419,7 +416,7 @@ class AgentForegroundService : Service() {
             }
         }
 
-        // [T-overlay-restore-legacy] The v3 SessionOverlayWindow is NOT
+        // [T-overlay-restore-legacy] The v3 SessionOverlayWindow is NOT [W0: class removed]
         // created anymore: it rendered as a dead black slab, its tap made
         // the window slide down instead of opening the session, and the
         // user explicitly asked to go back to the legacy floating window
@@ -500,8 +497,7 @@ class AgentForegroundService : Service() {
         // window even when the session set itself did not change.
         overlayScope.launch {
             app.isAppForegroundFlow.collect {
-                sessionOverlayWindow?.onForegroundChanged()
-            }
+                    }
         }
     }
 
@@ -705,7 +701,7 @@ class AgentForegroundService : Service() {
             // instead of the v3 waves capsule which rendered as a dead
             // black slab with a broken tap. The legacy controller is the
             // proven surface — same show() calls as before the v3 swap.
-            // The v3 SessionOverlayWindow stays in the tree but is NOT
+            // The v3 SessionOverlayWindow is gone [W0] and is NOT
             // created (see onCreate), so there is exactly one window.
             if (isBusy) {
                 controller.show(
