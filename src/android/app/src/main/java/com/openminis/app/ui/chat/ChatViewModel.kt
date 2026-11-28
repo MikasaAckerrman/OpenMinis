@@ -13603,12 +13603,20 @@ class ChatViewModel(
                                 "ok=${!eff.isError} db=${toolDbId != null} " +
                                 "len=${eff.content.length} at ${msSinceSetup()}ms")
                         }
-                        updateAssistantMessage(
-                            assistantId,
-                            reducer.text.toString(),
-                            true,
-                            reducer.currentBlocks(),
-                        )
+                        // [W1-reducer-dirty] The reduce() result already carries
+                        // the flush snapshot (text.toString() + blocks.toList());
+                        // rebuilding both here doubled every per-token allocation.
+                        val ui = effects.filterIsInstance<ChatTurnReducer.UiDirty>().lastOrNull()
+                        if (ui != null && ui.assistantId == assistantId) {
+                            updateAssistantMessage(assistantId, ui.text, true, ui.blocks)
+                        } else {
+                            updateAssistantMessage(
+                                assistantId,
+                                reducer.text.toString(),
+                                true,
+                                reducer.currentBlocks(),
+                            )
+                        }
                     }
                     is com.openminis.app.engine.AgentEvent.Usage -> {
                         // [B29-engine-usage] Accumulate the round's accounting
@@ -13632,15 +13640,23 @@ class ChatViewModel(
                         // inline banner carries the status during the
                         // backoff wait — the exact surface the legacy
                         // auto-retry countdown uses.
-                        reducer.reduce(event)
+                        // [W1-reducer-dirty] Forward the reduce() snapshot instead
+                        // of re-deriving it (was: full text copy + full blocks
+                        // copy thrown away by the reducer, then rebuilt here).
+                        val retryUi = reducer.reduce(event)
+                            .filterIsInstance<ChatTurnReducer.UiDirty>().lastOrNull()
                         usageOutputTokens -= attemptOutputTokens
                         lastStreamActivityMs = System.currentTimeMillis()
-                        updateAssistantMessage(
-                            assistantId,
-                            reducer.text.toString(),
-                            true,
-                            reducer.currentBlocks(),
-                        )
+                        if (retryUi != null && retryUi.assistantId == assistantId) {
+                            updateAssistantMessage(assistantId, retryUi.text, true, retryUi.blocks)
+                        } else {
+                            updateAssistantMessage(
+                                assistantId,
+                                reducer.text.toString(),
+                                true,
+                                reducer.currentBlocks(),
+                            )
+                        }
                         setTransientInlineError(event.statusText)
                     }
                     else -> {
@@ -13651,14 +13667,23 @@ class ChatViewModel(
                             // no banner: the helper early-returns.)
                             clearInlineError()
                         }
-                        reducer.reduce(event)
-                            lastStreamActivityMs = System.currentTimeMillis()
-                        updateAssistantMessage(
-                            assistantId,
-                            reducer.text.toString(),
-                            true,
-                            reducer.currentBlocks(),
-                        )
+                        // [W1-reducer-dirty] Same forward as above — this is the
+                        // per-token hot path (30-100 tok/s): the double O(n)
+                        // copy per delta is halved, tens of MB/s of garbage on
+                        // long replies become single copies.
+                        val ui = reducer.reduce(event)
+                            .filterIsInstance<ChatTurnReducer.UiDirty>().lastOrNull()
+                        lastStreamActivityMs = System.currentTimeMillis()
+                        if (ui != null && ui.assistantId == assistantId) {
+                            updateAssistantMessage(assistantId, ui.text, true, ui.blocks)
+                        } else {
+                            updateAssistantMessage(
+                                assistantId,
+                                reducer.text.toString(),
+                                true,
+                                reducer.currentBlocks(),
+                            )
+                        }
                     }
                 }
             }

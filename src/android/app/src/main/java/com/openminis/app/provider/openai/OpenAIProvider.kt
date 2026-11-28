@@ -816,8 +816,7 @@ class OpenAIProvider private constructor(
         val reasoningAccum = StringBuilder()
         var sawReasoningField = false
         var hasThinkTags = isDashScope || model.id.contains("qwen")
-        thinkTagBuffer = StringBuilder()
-        insideThinkTag = false
+        val thinkState = ThinkTagState()
 
         // T321: turn-level SSE counters for empty-response triage.
         var sseEventCount = 0
@@ -863,10 +862,10 @@ class OpenAIProvider private constructor(
                 if (payload == "[DONE]") {
                     sawCompletionMarker = true
                     // Flush any remaining buffered content from think tag extraction
-                    if (hasThinkTags && thinkTagBuffer.isNotEmpty()) {
-                        val remaining = thinkTagBuffer.toString()
-                        thinkTagBuffer = StringBuilder()
-                        if (insideThinkTag) {
+                    if (hasThinkTags && thinkState.buffer.isNotEmpty()) {
+                        val remaining = thinkState.buffer.toString()
+                        thinkState.buffer = StringBuilder()
+                        if (thinkState.inside) {
                             send(LLMStreamChunk.ThinkingDelta(remaining))
                         } else {
                             send(LLMStreamChunk.Text(remaining))
@@ -1163,14 +1162,14 @@ class OpenAIProvider private constructor(
                         delta?.safeOptString("content", "")?.let { text ->
                             if (text.isNotEmpty()) {
                                 if (hasThinkTags) {
-                                    val extracted = extractThinkTags(text)
+                                    val extracted = extractThinkTags(text, thinkState)
                                     if (extracted.thinking.isNotEmpty()) send(LLMStreamChunk.ThinkingDelta(extracted.thinking))
                                     if (extracted.visible.isNotEmpty()) send(LLMStreamChunk.Text(extracted.visible))
                                 } else {
                                     // Check if think tags start appearing
                                     if (text.contains("<think>")) {
                                         hasThinkTags = true
-                                        val extracted = extractThinkTags(text)
+                                        val extracted = extractThinkTags(text, thinkState)
                                         if (extracted.thinking.isNotEmpty()) send(LLMStreamChunk.ThinkingDelta(extracted.thinking))
                                         if (extracted.visible.isNotEmpty()) send(LLMStreamChunk.Text(extracted.visible))
                                     } else {
@@ -1238,10 +1237,10 @@ class OpenAIProvider private constructor(
             }
 
             // Flush any remaining buffered content
-            if (hasThinkTags && thinkTagBuffer.isNotEmpty()) {
-                val remaining = thinkTagBuffer.toString()
-                thinkTagBuffer = StringBuilder()
-                if (insideThinkTag) {
+            if (hasThinkTags && thinkState.buffer.isNotEmpty()) {
+                val remaining = thinkState.buffer.toString()
+                thinkState.buffer = StringBuilder()
+                if (thinkState.inside) {
                     send(LLMStreamChunk.ThinkingDelta(remaining))
                 } else {
                     send(LLMStreamChunk.Text(remaining))
@@ -2370,44 +2369,55 @@ class OpenAIProvider private constructor(
      */
     private data class ThinkExtractResult(val visible: String, val thinking: String)
 
-    private var thinkTagBuffer = StringBuilder()
-    private var insideThinkTag = false
+    /**
+     * [W1-think-state] Per-stream think-tag scanner state. These were two
+     * PROVIDER instance fields: with N concurrent streams on one provider
+     * instance (compact fan-out windows > distinct routes; parallel pool
+     * children) every stream mutated the SAME buffer/flag — cross-stream
+     * text leaked into ThinkingDelta/Text and <think> boundaries corrupted
+     * each other. Streams are isolated now: each stream call owns its own
+     * [ThinkTagState] (declared next to reasoningAccum, stream scope).
+     */
+    private class ThinkTagState {
+        var buffer = StringBuilder()
+        var inside = false
+    }
 
-    private fun extractThinkTags(text: String): ThinkExtractResult {
+    private fun extractThinkTags(text: String, st: ThinkTagState): ThinkExtractResult {
         val visibleBuilder = StringBuilder()
         val thinkingBuilder = StringBuilder()
-        thinkTagBuffer.append(text)
+        st.buffer.append(text)
 
-        val buf = thinkTagBuffer.toString()
+        val buf = st.buffer.toString()
         var i = 0
         while (i < buf.length) {
-            if (!insideThinkTag) {
+            if (!st.inside) {
                 val openIdx = buf.indexOf("<think>", i)
                 if (openIdx == -1) {
                     // Keep last 7 chars buffered for potential tag boundary
                     val safe = if (buf.length - i > 7) buf.length - 7 else i
                     visibleBuilder.append(buf, i, safe)
-                    thinkTagBuffer = StringBuilder(buf.substring(safe))
+                    st.buffer = StringBuilder(buf.substring(safe))
                     return ThinkExtractResult(visibleBuilder.toString(), thinkingBuilder.toString())
                 } else {
                     visibleBuilder.append(buf, i, openIdx)
-                    insideThinkTag = true
+                    st.inside = true
                     i = openIdx + 7 // skip "<think>"
                 }
             } else {
                 val closeIdx = buf.indexOf("</think>", i)
                 if (closeIdx == -1) {
                     thinkingBuilder.append(buf, i, buf.length)
-                    thinkTagBuffer = StringBuilder()
+                    st.buffer = StringBuilder()
                     return ThinkExtractResult(visibleBuilder.toString(), thinkingBuilder.toString())
                 } else {
                     thinkingBuilder.append(buf, i, closeIdx)
-                    insideThinkTag = false
+                    st.inside = false
                     i = closeIdx + 8 // skip "</think>"
                 }
             }
         }
-        thinkTagBuffer = StringBuilder()
+        st.buffer = StringBuilder()
         return ThinkExtractResult(visibleBuilder.toString(), thinkingBuilder.toString())
     }
 
