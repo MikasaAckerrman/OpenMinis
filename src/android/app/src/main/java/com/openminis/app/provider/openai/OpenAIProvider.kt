@@ -620,10 +620,12 @@ class OpenAIProvider private constructor(
         val bodyStr = body.toString()
         val toStringMs = System.currentTimeMillis() - toStringStart
         val request = buildRequest(bodyStr)
-        val headerMap = mutableMapOf<String, String>()
-        for (name in request.headers.names()) {
-            headerMap[name] = request.headers[name] ?: ""
-        }
+        // [W1-headermap-lazy] The map's only consumers (LLMRequestLog entries)
+        // live inside BuildConfig.DEBUG blocks — build on demand instead of
+        // allocating per request in release.
+        fun debugHeaderMap(): Map<String, String> =
+            request.headers.names().associateWith { request.headers[it] ?: "" }
+
         val startTime = System.currentTimeMillis()
 
         // T321: request-side diagnostic log. Header *keys* + Authorization
@@ -744,7 +746,7 @@ class OpenAIProvider private constructor(
                     com.openminis.app.debug.LLMRequestLog.Entry(
                         provider = "openai",
                         requestURL = request.url.toString(),
-                        requestHeaders = headerMap,
+                        requestHeaders = debugHeaderMap(),
                         requestBody = bodyStr,
                         durationMs = System.currentTimeMillis() - startTime,
                         responseStatusCode = response.code,
@@ -759,7 +761,7 @@ class OpenAIProvider private constructor(
                 com.openminis.app.debug.LLMRequestLog.Entry(
                     provider = "openai",
                     requestURL = request.url.toString(),
-                    requestHeaders = headerMap,
+                    requestHeaders = debugHeaderMap(),
                     requestBody = bodyStr,
                     durationMs = System.currentTimeMillis() - startTime,
                     responseStatusCode = response.code,
@@ -2609,12 +2611,17 @@ class OpenAIProvider private constructor(
      */
     private fun detectImageMime(data: ByteArray): String {
         if (data.size < 4) return "image/png"
-        val b = data.map { it.toInt() and 0xFF }
+        // [W1-mime-index] The map{} boxed the ENTIRE byte array into
+        // List<Int> (an 8MB image = 8M boxed Integers) to read four bytes.
+        val b0 = data[0].toInt() and 0xFF
+        val b1 = data[1].toInt() and 0xFF
+        val b2 = data[2].toInt() and 0xFF
+        val b3 = data[3].toInt() and 0xFF
         return when {
-            b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 -> "image/png"
-            b[0] == 0xFF && b[1] == 0xD8 -> "image/jpeg"
-            b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 -> "image/webp" // RIFF (WebP)
-            b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 -> "image/gif"
+            b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47 -> "image/png"
+            b0 == 0xFF && b1 == 0xD8 -> "image/jpeg"
+            b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46 -> "image/webp" // RIFF (WebP)
+            b0 == 0x47 && b1 == 0x49 && b2 == 0x46 -> "image/gif"
             else -> "image/png"
         }
     }

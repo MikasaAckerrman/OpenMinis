@@ -164,11 +164,11 @@ class AnthropicProvider(
 
         val startTime = System.currentTimeMillis()
 
-        // Capture request headers as map
-        val headerMap = mutableMapOf<String, String>()
-        for (name in request.headers.names()) {
-            headerMap[name] = request.headers[name] ?: ""
-        }
+        // [W1-headermap-lazy] Consumers (LLMRequestLog entries) live inside
+        // BuildConfig.DEBUG blocks — build on demand instead of allocating
+        // per request in release.
+        fun debugHeaderMap(): Map<String, String> =
+            request.headers.names().associateWith { request.headers[it] ?: "" }
 
         val response = run {
             val call = client.newCall(request)
@@ -234,7 +234,7 @@ class AnthropicProvider(
                     com.openminis.app.debug.LLMRequestLog.Entry(
                         provider = "anthropic",
                         requestURL = request.url.toString(),
-                        requestHeaders = headerMap,
+                        requestHeaders = debugHeaderMap(),
                         requestBody = bodyStr,
                         durationMs = durationMs,
                         responseStatusCode = response.code,
@@ -252,7 +252,7 @@ class AnthropicProvider(
                 com.openminis.app.debug.LLMRequestLog.Entry(
                     provider = "anthropic",
                     requestURL = request.url.toString(),
-                    requestHeaders = headerMap,
+                    requestHeaders = debugHeaderMap(),
                     requestBody = bodyStr,
                     durationMs = durationMs,
                     responseStatusCode = response.code,
@@ -275,8 +275,15 @@ class AnthropicProvider(
             var line: String?
             while (reader.readLine().also { line = it } != null) {
                 val l = line ?: continue
-                if (!l.startsWith("data: ")) continue
-                val payload = l.removePrefix("data: ")
+                // [W1-sse-prefix] Tolerate `data:` with or without the optional
+                // space — the strict form silently dropped EVERY chunk on relays
+                // emitting the no-space shape (the exact bug OpenAIProvider fixed
+                // in its own loop), surfacing as empty-stream TransientError →
+                // a wasted paid retry round.
+                if (!l.startsWith("data:")) continue
+                val payload = l.removePrefix("data:").let {
+                    if (it.startsWith(" ")) it.removePrefix(" ") else it
+                }
                 if (payload == "[DONE]") {
                     sawTerminalMarker = true
                     break
@@ -988,11 +995,15 @@ class AnthropicProvider(
          * claude-3-5-sonnet still wins as (3,5) — never (3,0).
          * Returns null for non-Claude ids or ids without any version digits.
          */
+        // [W1-regex-hoist] Compiled per call before — modelRejectsTemperature
+        // + modelUsesAdaptiveThinking both hit this in buildRequestBody (2+
+        // compiles per round).
+        private val CLAUDE_VERSION_REGEX = Regex("""[-/]?(\d+)(?:[-.](\d+))?(?:$|[^0-9])""")
+
         private fun parseClaudeVersion(modelId: String): Pair<Int, Int>? {
             val lower = modelId.lowercase()
             if (!lower.contains("claude")) return null
-            val regex = Regex("""[-/]?(\d+)(?:[-.](\d+))?(?:$|[^0-9])""")
-            val match = regex.find(lower) ?: return null
+            val match = CLAUDE_VERSION_REGEX.find(lower) ?: return null
             val major = match.groupValues[1].toIntOrNull() ?: return null
             val minor = match.groupValues[2].toIntOrNull() ?: 0
             return major to minor

@@ -12,6 +12,11 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.Dispatchers
 import com.openminis.app.logging.AppLogger
 
+// [W1-regex-hoist] The structural-field scan compiled per speculative tool
+// dispatch — one Regex build per tool call per round. File-level: the class
+// has no companion and the pattern is constant.
+private val PREFLIGHT_FIELD_REGEX = Regex("\"([^\"]+)\"\\s*:\\s*(\"((?:[^\"\\\\]|\\\\.)*)\"|\\[|\\{|(?:true|false)|(?:-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?)|null)")
+
 /**
  * [T-m7-agent-loop] The engine-side agent loop (M7 slice 4) — the round
  * structure the M1 contract promised: user text in, a cold stream of
@@ -545,7 +550,7 @@ class EngineAgentLoop(
         // JSON the org.json platform parser reads as a Double) so the
         // structural presence check matches the platform's notion of
         // "field present".
-        val regex = Regex("\"([^\"]+)\"\\s*:\\s*(\"((?:[^\"\\\\]|\\\\.)*)\"|\\[|\\{|(?:true|false)|(?:-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?)|null)")
+        val regex = PREFLIGHT_FIELD_REGEX
         for (m in regex.findAll(trimmed)) {
             val key = m.groupValues[1]
             // FIRST match wins: regex cannot respect JSON nesting, so a
