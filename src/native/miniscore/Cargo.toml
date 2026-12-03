@@ -6,12 +6,24 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-# [W3-subplan] Pure core: no tokio, no deps — the JNI surface is the boundary.
-# Same lean profile philosophy as minisd (opt-level=z, lto=fat, panic=abort,
-# strip) so the shipped ELF stays small.
+# [W3-subplan] Pure core: no tokio — the only optional dep is jni, gated
+# behind the `jni` cargo feature. CI `cargo test` runs WITHOUT it (pure core);
+# a dedicated CI step checks `--features jni` on the host so the bridge glue
+# cannot rot into a link break; the APK build enables it (build.yml Phase C).
 
+[features]
+default = []
+jni = ["dep:jni"]
+
+[dependencies]
+jni = { version = "0.21", optional = true }
+
+# [W3 Phase B] In-process cdylib — DIFFERENT from minisd here: panic=abort
+# would kill the whole APP on a Rust panic (minisd keeps abort legitimately —
+# it is a separate process). unwind + the JNI glue's catch_unwind convert any
+# panic into a null return, so the Kotlin gate falls back instead of crashing.
 [profile.release]
 opt-level = "z"
 lto = "fat"
-panic = "abort"
+panic = "unwind"
 strip = true

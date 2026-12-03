@@ -121,6 +121,15 @@ jobs:
           cd src/native/miniscore
           cargo test
 
+      # [W3 Phase B] The JNI glue compiles only under --features jni; without
+      # this step it could rot into a link break discovered only at APK time.
+      # The jni crate links on the host (calls go through the env vtable — no
+      # libjvm), so the same test run guards the bridge surface.
+      - name: cargo test (jni feature — bridge glue)
+        run: |
+          cd src/native/miniscore
+          cargo test --features jni
+
   rust:
     name: Rust daemon tests (minisd)
     runs-on: ubuntu-latest

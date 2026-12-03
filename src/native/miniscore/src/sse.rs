@@ -668,3 +668,65 @@ fn parse_tool_calls(r: &mut Reader, ev: &mut SseEvent) -> bool {
         }
     }
 }
+
+impl SseEvent {
+    /// [W3 Phase B] Compact JSON of the consumed fields for the JNI bridge:
+    /// Kotlin org.json-parses THIS (tens of bytes) instead of the fat wire
+    /// payload (tens of KB per token). Hand-rolled — no deps policy.
+    ///
+    /// Contract: `args_chunk` is still-escaped JSON text, re-escaped HERE as a
+    /// plain string value so org.json's getString returns the raw accumulator
+    /// chunk verbatim (single source of truth, no double-escape).
+    pub fn to_compact_json(&self) -> String {
+        let mut out: Vec<u8> = Vec::with_capacity(160);
+        out.extend_from_slice(b"{\"fallback_needed\":");
+        out.extend_from_slice(if self.fallback_needed { b"true" } else { b"false" });
+        out.extend_from_slice(b",\"kind\":\"");
+        out.extend_from_slice(match self.kind {
+            Kind::ChatDelta => b"chat_delta",
+            Kind::ResponsesTyped => b"responses_typed",
+            Kind::DoneMarker => b"done",
+        });
+        out.push(b'"');
+        opt_str_field(&mut out, "content", self.content.as_deref());
+        opt_str_field(&mut out, "reasoning", self.reasoning.as_deref());
+        opt_str_field(&mut out, "role", self.role.as_deref());
+        opt_str_field(&mut out, "finish_reason", self.finish_reason.as_deref());
+        out.extend_from_slice(b",\"has_usage\":");
+        out.extend_from_slice(if self.has_usage { b"true" } else { b"false" });
+        out.extend_from_slice(b",\"tool_calls\":[");
+        for (i, tc) in self.tool_calls.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            out.push(b'{');
+            match tc.index {
+                Some(n) => out.extend_from_slice(format!("\"index\":{n}").as_bytes()),
+                None => out.extend_from_slice(b"\"index\":null"),
+            }
+            opt_str_field(&mut out, "id", tc.id.as_deref());
+            opt_str_field(&mut out, "name", tc.name.as_deref());
+            opt_str_field(&mut out, "arguments", tc.args_chunk.as_deref());
+            out.push(b'}');
+        }
+        out.extend_from_slice(b"]}");
+        // Output is ASCII/escaped by construction — from_utf8 cannot fail.
+        String::from_utf8(out).unwrap_or_default()
+    }
+}
+
+/// Append `,"key":"<escaped>"` or `,"key":null`.
+fn opt_str_field(out: &mut Vec<u8>, key: &str, value: Option<&str>) {
+    out.push(b',');
+    out.push(b'"');
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(b"\":");
+    match value {
+        Some(s) => {
+            out.push(b'"');
+            crate::body::json_escape_into(out, s);
+            out.push(b'"');
+        }
+        None => out.extend_from_slice(b"null"),
+    }
+}

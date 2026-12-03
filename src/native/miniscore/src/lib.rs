@@ -6,6 +6,10 @@
 pub mod body;
 pub mod sse;
 
+// [W3 Phase B] JNI surface — compiled only under the `jni` feature (see
+// jni_glue.rs: the file's inner cfg makes this a no-op without the feature).
+mod jni_glue;
+
 #[cfg(test)]
 mod body_tests;
 #[cfg(test)]

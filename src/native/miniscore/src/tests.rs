@@ -92,3 +92,38 @@ fn multi_choice_still_safe() {
     assert!(!ev.fallback_needed);
     assert_eq!(ev.content.as_deref(), Some("first"));
 }
+
+// ---- [W3 Phase B] compact-JSON bridge serializer ----
+
+#[test]
+fn compact_json_escapes_and_keeps_args_verbatim() {
+    let ev = SseEvent {
+        kind: Kind::ChatDelta,
+        content: Some("hi \"q\"\n".to_string()),
+        reasoning: None,
+        role: Some("assistant".to_string()),
+        finish_reason: None,
+        tool_calls: vec![ToolCallDelta {
+            index: Some(0),
+            id: None,
+            name: Some("file_read".to_string()),
+            args_chunk: Some(r#"{"path":"/a"}"#.to_string()),
+        }],
+        has_usage: false,
+        fallback_needed: false,
+    };
+    let j = ev.to_compact_json();
+    assert!(j.starts_with("{\"fallback_needed\":false,\"kind\":\"chat_delta\""));
+    // decoded content is RE-escaped for the tiny JSON
+    assert!(j.contains("\"content\":\"hi \\\"q\\\"\\n\""));
+    assert!(j.contains("\"role\":\"assistant\""));
+    // args_chunk round-trips: escaped as a string value, org.json getString
+    // on the Kotlin side returns the raw accumulator chunk verbatim
+    assert!(j.contains(
+        "\"tool_calls\":[{\"index\":0,\"id\":null,\"name\":\"file_read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\"}\"}]"
+    ));
+    // fallback flag stays honest through serialization
+    let mut f = SseEvent::default();
+    f.fallback_needed = true;
+    assert!(f.to_compact_json().starts_with("{\"fallback_needed\":true"));
+}
