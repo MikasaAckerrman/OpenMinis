@@ -251,7 +251,10 @@ build_proot() {
     # sources use paths like `#include "execve/elf.h"`.
     local cppflags="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I. -DARG_MAX=131072 -I$TALLOC_DIR"
     local cflags="-O2 -Wall -Wextra -fPIE"
-    local ldflags="-Wl,-z,noexecstack -pie -L$BUILD_DIR -ltalloc"
+    # 16 KB page alignment by hand: the NDK build-system defaults do not reach
+    # a plain makefile (scripts/elf_check.sh). The loader is linked by
+    # proot's own LOADER_LDFLAGS and keeps its 4 KB layout.
+    local ldflags="-Wl,-z,noexecstack -pie -L$BUILD_DIR -ltalloc -Wl,-z,max-page-size=16384"
 
     (
         cd "$PROOT_DIR/src"
@@ -281,6 +284,8 @@ build_proot() {
     if ! "$OBJDUMP" -a "$built" | grep -q 'aarch64'; then
         log_error "Output is not aarch64 ELF"
     fi
+
+    "$PROJECT_ROOT/scripts/elf_check.sh" "$TOOLCHAIN_BIN/llvm-readelf" 16384 "$built"
 
     log_success "proot built: $built ($(du -h "$built" | awk '{print $1}'))"
     BUILT_PROOT="$built"

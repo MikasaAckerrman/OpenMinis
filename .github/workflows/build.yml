@@ -108,7 +108,8 @@ jobs:
           NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/28.2.13676358}"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           ls "$TOOLCHAIN/aarch64-linux-android26-clang" > /dev/null
-          export RUSTFLAGS="-C linker=$TOOLCHAIN/aarch64-linux-android26-clang"
+          # 16 KB page alignment by hand, as in the miniscore step below.
+          export RUSTFLAGS="-C linker=$TOOLCHAIN/aarch64-linux-android26-clang -C link-arg=-Wl,-z,max-page-size=16384"
           # [M-R2] cc-crate needs the C toolchain for rusqlite-bundled.
           export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
@@ -118,7 +119,11 @@ jobs:
           BIN="target/aarch64-linux-android/release/minisd"
           test -f "$BIN"
           cp "$BIN" ../../android/app/src/main/jniLibs/arm64-v8a/libminisd.so
-          file ../../android/app/src/main/jniLibs/arm64-v8a/libminisd.so
+          # The daemon is exec'd, not dlopen'd, but it is an ELF of this APK
+          # all the same.
+          SO=src/android/app/src/main/jniLibs/arm64-v8a/libminisd.so
+          (cd ../../.. && scripts/elf_check.sh "$TOOLCHAIN/llvm-readelf" 16384 "$SO")
+          file "../../$SO"
           ls -la ../../android/app/src/main/jniLibs/arm64-v8a/
 
       # [W3-subplan Phase C] The miniscore in-process cdylib: JNI surface
@@ -137,9 +142,8 @@ jobs:
       #   - the debug-only panic hook is absent (the JNI smoke's guard in
       #     tests.yml, on the artifact that ships).
       #
-      # The ELF facts come from the NDK's own llvm-readelf / llvm-nm. Its
-      # program headers print as a GNU table (Type … Flags Align), so the
-      # alignment is the last column of each LOAD line.
+      # The ELF facts come from the NDK's own tools: llvm-readelf / llvm-nm
+      # here, and scripts/elf_check.sh for the alignment rule.
       - name: Build miniscore core (arm64 + x86_64)
         run: |
           NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/28.2.13676358}"
@@ -170,14 +174,7 @@ jobs:
             SO="$OUT/libminiscore.so"
             file "$SO"
             "$TOOLCHAIN/llvm-readelf" -d "$SO" | grep NEEDED
-            ALIGN=$("$TOOLCHAIN/llvm-readelf" -lW "$SO" | awk '/^  LOAD / { print $NF }' | sort -u)
-            echo "LOAD alignment: $(echo $ALIGN)"
-            BAD=$(echo "$ALIGN" | while read -r A; do if [ "$((A))" -lt 16384 ]; then echo "$A"; fi; done)
-            # No LOAD line read at all fails as well: the check must not pass on silence.
-            if [ -z "$ALIGN" ] || [ -n "$BAD" ]; then
-              echo "libminiscore.so for $T has a LOAD segment that is not 16 KB aligned"
-              exit 1
-            fi
+            scripts/elf_check.sh "$TOOLCHAIN/llvm-readelf" 16384 "$SO"
             if "$TOOLCHAIN/llvm-nm" -D --defined-only "$SO" | grep -q nativePanicForTest; then
               echo "the debug-only panic hook leaked into the APK build for $T"
               exit 1
