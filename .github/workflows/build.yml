@@ -125,6 +125,17 @@ jobs:
       # enabled by --features jni (Kotlin side = MinisCore.kt). Built for BOTH
       # ABIs per the И8 universal-ABI rule — it is a small pure lib, unlike
       # the arm64-only minisd daemon. System.loadLibrary("miniscore") binds it.
+      #
+      # Each .so is then checked the way the device loader and Kotlin will
+      # meet it — a lib that builds is not yet a lib that binds:
+      #   - NEEDED must be bionic only: the glue reaches Java through the
+      #     JNIEnv vtable, there is nothing else to link;
+      #   - LOAD alignment is printed for the record (the 16 KB-page number);
+      #   - exactly the two entry points MinisCore.kt declares are exported —
+      #     loadLibrary succeeds on a lib missing them and the failure would
+      #     only surface at the first call;
+      #   - the debug-only panic hook is absent (the JNI smoke's guard in
+      #     tests.yml, on the artifact that ships).
       - name: Build miniscore core (arm64 + x86_64)
         run: |
           NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/28.2.13676358}"
@@ -141,8 +152,25 @@ jobs:
             esac
             LIB="src/native/miniscore/target/$T/release/libminiscore.so"
             test -f "$LIB"
-            cp "$LIB" "src/android/app/src/main/jniLibs/$DST/libminiscore.so"
-            file "src/android/app/src/main/jniLibs/$DST/libminiscore.so"
+            # x86_64/ does not exist in a fresh checkout — only arm64-v8a/ does
+            # (the tracked librg.so lives there).
+            OUT="src/android/app/src/main/jniLibs/$DST"
+            mkdir -p "$OUT"
+            cp "$LIB" "$OUT/libminiscore.so"
+            SO="$OUT/libminiscore.so"
+            file "$SO"
+            "$TOOLCHAIN/llvm-readelf" -d "$SO" | grep NEEDED
+            "$TOOLCHAIN/llvm-readelf" -lW "$SO" | awk '/^  LOAD/ { print "LOAD alignment", $NF }'
+            if "$TOOLCHAIN/llvm-nm" -D --defined-only "$SO" | grep -q nativePanicForTest; then
+              echo "the debug-only panic hook leaked into the APK build for $T"
+              exit 1
+            fi
+            EXPORTS=$("$TOOLCHAIN/llvm-nm" -D --defined-only "$SO" | grep ' Java_com_openminis_app_nativecore_MinisCore_' || true)
+            echo "$EXPORTS"
+            if [ "$(echo "$EXPORTS" | grep -c 'Java_com_openminis_app_nativecore_MinisCore_native')" != "2" ]; then
+              echo "libminiscore.so for $T must export exactly the two JNI entry points"
+              exit 1
+            fi
           done
           ls -la src/android/app/src/main/jniLibs/arm64-v8a/ src/android/app/src/main/jniLibs/x86_64/
 
@@ -213,6 +241,7 @@ jobs:
             --tests 'com.openminis.app.provider.QuotaErrorDetectionTest' \
             --tests 'com.openminis.app.provider.AnthropicProviderTest' \
             --tests 'com.openminis.app.provider.ContentFilterDetectionTest' \
+            --tests 'com.openminis.app.provider.openai.SseNativeTest' \
             --tests 'com.openminis.app.tools.AgentSystemPromptStoreTest' \
             --tests 'com.openminis.app.tools.AgentWorkerPromptTest' \
             --tests 'com.openminis.app.tools.AgentSystemPromptStandaloneTest' \

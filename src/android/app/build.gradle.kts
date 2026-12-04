@@ -95,7 +95,16 @@ android {
         // proot pairs) + PRootGate (worker shells capped at 2, SEVERE → 1,
         // main/vault bypass). Reviewed line-by-line in the worktree, PASS.
         // b974a142..f3138495, Unit Tests 43263144138.
-        versionCode = 167
+        // vc168: W3 — miniscore SSE fast path: a Rust strict scanner mirrors
+        // the consumed subtree into a binary tree-record and Kotlin rebuilds
+        // it without org.json. Gated by files/sse_native (off|shadow|on;
+        // default off, reset on upgrade): this build only SHIPS it — while
+        // the flag is off the .so is never loaded and the stream loop
+        // behaves exactly as before.
+        // First build with Phase C — libminiscore.so packed for both ABIs.
+        // d675720c..8879c4e1 (28 commits incl. W0-W2 debt pass), Unit Tests
+        // 47390966724.
+        versionCode = 168
         // vc69: 97 commits — kotlincheck infra + strict preflight (types/enums,
         // parallel-batch gate) + atomic tool budget + budget footer + symmetric
         // supermemory lifecycle (FPS guard) + thermal telemetry + review fixes
