@@ -130,19 +130,29 @@ jobs:
       # meet it — a lib that builds is not yet a lib that binds:
       #   - NEEDED must be bionic only: the glue reaches Java through the
       #     JNIEnv vtable, there is nothing else to link;
-      #   - LOAD alignment is printed for the record (the 16 KB-page number);
+      #   - every LOAD segment is 16 KB aligned (asserted, see the flag below);
       #   - exactly the two entry points MinisCore.kt declares are exported —
       #     loadLibrary succeeds on a lib missing them and the failure would
       #     only surface at the first call;
       #   - the debug-only panic hook is absent (the JNI smoke's guard in
       #     tests.yml, on the artifact that ships).
+      #
+      # The ELF facts come from the NDK's own llvm-readelf / llvm-nm. Its
+      # program headers print as a GNU table (Type … Flags Align), so the
+      # alignment is the last column of each LOAD line.
       - name: Build miniscore core (arm64 + x86_64)
         run: |
           NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/28.2.13676358}"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for T in aarch64-linux-android x86_64-linux-android; do
             test -f "$TOOLCHAIN/${T}26-clang"
-            export RUSTFLAGS="-C linker=$TOOLCHAIN/${T}26-clang"
+            # 16 KB page alignment is passed by hand: cargo driving the clang
+            # driver is a custom build system, which no NDK build-system
+            # default covers (the vc168 run linked this crate with 4 KB
+            # LOADs on the NDK 28 toolchain), and a 4 KB-aligned .so does
+            # not load on a 16 KB-page device. The other way round is free:
+            # 16 KB loads on a 4 KB device too.
+            export RUSTFLAGS="-C linker=$TOOLCHAIN/${T}26-clang -C link-arg=-Wl,-z,max-page-size=16384"
             cd src/native/miniscore
             cargo build --release --features jni --target "$T"
             cd ../../..
@@ -160,7 +170,14 @@ jobs:
             SO="$OUT/libminiscore.so"
             file "$SO"
             "$TOOLCHAIN/llvm-readelf" -d "$SO" | grep NEEDED
-            "$TOOLCHAIN/llvm-readelf" -lW "$SO" | awk '/^  LOAD/ { print "LOAD alignment", $NF }'
+            ALIGN=$("$TOOLCHAIN/llvm-readelf" -lW "$SO" | awk '/^  LOAD / { print $NF }' | sort -u)
+            echo "LOAD alignment: $(echo $ALIGN)"
+            BAD=$(echo "$ALIGN" | while read -r A; do if [ "$((A))" -lt 16384 ]; then echo "$A"; fi; done)
+            # No LOAD line read at all fails as well: the check must not pass on silence.
+            if [ -z "$ALIGN" ] || [ -n "$BAD" ]; then
+              echo "libminiscore.so for $T has a LOAD segment that is not 16 KB aligned"
+              exit 1
+            fi
             if "$TOOLCHAIN/llvm-nm" -D --defined-only "$SO" | grep -q nativePanicForTest; then
               echo "the debug-only panic hook leaked into the APK build for $T"
               exit 1
