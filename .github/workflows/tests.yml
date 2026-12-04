@@ -130,6 +130,31 @@ jobs:
           cd src/native/miniscore
           cargo test --features jni
 
+      # [W3-D1] The boundary ITSELF: the host .so behind the real symbol names,
+      # driven from a plain JVM. cargo test cannot cross JNI, and the Android
+      # unit tests run without the .so — nothing else ever EXECUTES
+      # jni_glue.rs. The vectors come from SseNativeTest.kt, the stored copy
+      # the Kotlin test and cargo test are pinned to: three proofs, one file.
+      # Also proves a Rust panic comes back as null and leaves the JVM alive.
+      - name: Setup Java (JNI smoke)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: JNI smoke (host JVM — nativeParseSse / nativeRenderBody / panic → null)
+        run: |
+          cd src/native/miniscore
+          cargo build --features jni
+          # the deliberate-panic hook is debug-only: it must never reach an APK's .so
+          cargo build --release --features jni
+          if nm -D target/release/libminiscore.so | grep -q nativePanicForTest; then
+            echo "panic hook leaked into the release .so"; exit 1
+          fi
+          mkdir -p target/jni-smoke
+          javac -d target/jni-smoke tools/jni_smoke/MinisCore.java tools/jni_smoke/JniSmoke.java
+          java -Djava.library.path=target/debug -cp target/jni-smoke JniSmoke ../../android/app/src/test/java/com/openminis/app/provider/openai/SseNativeTest.kt
+
   rust:
     name: Rust daemon tests (minisd)
     runs-on: ubuntu-latest

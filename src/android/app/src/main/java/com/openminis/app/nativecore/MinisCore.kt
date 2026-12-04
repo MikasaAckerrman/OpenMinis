@@ -47,9 +47,12 @@ object MinisCore {
     }
 
     /**
-     * SSE event payload (UTF-8 bytes of the text after `data:`) → compact JSON
-     * of the consumed fields, or null when the shape is unrecognized
-     * (fallback_needed), input is not valid UTF-8, or the native side failed.
+     * SSE event payload (UTF-8 bytes of the text after `data:`) → the binary
+     * tree-record of the consumed subtree (layout in sse.rs `record`), or
+     * null when the payload is not mirrorable (not strict JSON in the
+     * consumed shape, nothing the loop reads, a Responses-API event), the
+     * input is not valid UTF-8, or the native side failed. Null always
+     * means: org.json parses it.
      */
     external fun nativeParseSse(payload: ByteArray): ByteArray?
 

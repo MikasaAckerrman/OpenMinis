@@ -16,7 +16,7 @@ fn field(s: &str) -> Vec<u8> {
 
 #[test]
 fn empty_messages() {
-    let mut rec = u32le(0);
+    let rec = u32le(0);
     assert_eq!(render_messages_openai(&rec).unwrap(), b"[]");
 }
 

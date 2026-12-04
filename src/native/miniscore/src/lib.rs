@@ -13,4 +13,6 @@ mod jni_glue;
 #[cfg(test)]
 mod body_tests;
 #[cfg(test)]
+mod sse_vectors;
+#[cfg(test)]
 mod tests;

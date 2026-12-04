@@ -2,8 +2,9 @@
 //!
 //! Compiles ONLY under the `jni` cargo feature: CI `cargo test` (default
 //! features) never builds it, a dedicated CI step runs `cargo test
-//! --features jni` on the host so this glue cannot rot, and the APK build
-//! (build.yml Phase C) enables it for both Android ABIs.
+//! --features jni` on the host so this glue cannot rot, the APK build
+//! (build.yml Phase C) enables it for both Android ABIs, and CI's JNI smoke
+//! (tools/jni_smoke) drives the host .so behind these very symbol names.
 //!
 //! Contracts:
 //! - Pure ByteArray in/out — standard UTF-8 both ways; JNI String crossing
@@ -23,32 +24,24 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 type Outcome = Result<Option<Vec<u8>>, jni::errors::Error>;
 
-/// SSE event payload (UTF-8 bytes of the text after `data:`) → compact JSON
-/// of the consumed fields (see sse::SseEvent::to_compact_json), or null when
-/// the shape is unrecognized (fallback_needed) or anything fails.
+/// SSE event payload (UTF-8 bytes of the text after `data:`) → the binary
+/// tree-record of the consumed subtree (see sse::SseEvent::to_record), or
+/// null when the payload is not mirrorable (fallback, nothing the loop
+/// reads, not a chat delta) or anything fails.
 #[no_mangle]
 pub extern "system" fn Java_com_openminis_app_nativecore_MinisCore_nativeParseSse(
     mut env: JNIEnv<'_>,
     _thiz: JObject,
     payload: JByteArray,
 ) -> jbyteArray {
-    let result: Outcome = catch_unwind(AssertUnwindSafe(|| {
+    guarded(&mut env, |env| {
         let bytes = env.convert_byte_array(payload)?;
+        // Not valid UTF-8 → Kotlin's org.json path decides.
         match std::str::from_utf8(&bytes) {
-            Ok(s) => {
-                let event = crate::sse::parse_event(s);
-                if event.fallback_needed {
-                    Ok(None)
-                } else {
-                    Ok(Some(event.to_compact_json().into_bytes()))
-                }
-            }
-            // Not valid UTF-8 → Kotlin's org.json path decides.
+            Ok(s) => Ok(crate::sse::parse_event(s).record_for_bridge()),
             Err(_) => Ok(None),
         }
-    }))
-    .unwrap_or(Err(jni::errors::Error::JavaException));
-    into_array(&mut env, result)
+    })
 }
 
 /// Header + messages record streams → the full openai-chat wire body
@@ -60,13 +53,32 @@ pub extern "system" fn Java_com_openminis_app_nativecore_MinisCore_nativeRenderB
     header: JByteArray,
     messages: JByteArray,
 ) -> jbyteArray {
-    let result: Outcome = catch_unwind(AssertUnwindSafe(|| {
+    guarded(&mut env, |env| {
         let header = env.convert_byte_array(header)?;
         let messages = env.convert_byte_array(messages)?;
         Ok(crate::body::render_body_openai(&header, &messages).ok())
-    }))
-    .unwrap_or(Err(jni::errors::Error::JavaException));
-    into_array(&mut env, result)
+    })
+}
+
+/// Test hook (debug builds only — never in the APK): a deliberate panic
+/// behind the same [guarded] wrapper. tools/jni_smoke proves it comes back
+/// as null and leaves the JVM alive.
+#[cfg(debug_assertions)]
+#[no_mangle]
+pub extern "system" fn Java_com_openminis_app_nativecore_MinisCore_nativePanicForTest(
+    mut env: JNIEnv<'_>,
+    _thiz: JObject,
+) -> jbyteArray {
+    guarded(&mut env, |_| -> Outcome { panic!("miniscore: deliberate panic (JNI smoke test)") })
+}
+
+/// The one way in: every entry point runs its body under catch_unwind. A
+/// Rust panic — or a pending JNI exception — ends as a null return, exactly
+/// like an ordinary failure; nothing here can abort the app.
+fn guarded(env: &mut JNIEnv, body: impl FnOnce(&mut JNIEnv) -> Outcome) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| body(env)))
+        .unwrap_or(Err(jni::errors::Error::JavaException));
+    into_array(env, result)
 }
 
 fn into_array(env: &mut JNIEnv, result: Outcome) -> jbyteArray {

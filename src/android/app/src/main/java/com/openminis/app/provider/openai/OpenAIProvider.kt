@@ -840,6 +840,11 @@ class OpenAIProvider private constructor(
         // ("COMPLETE with one phrase" subagent failures — see network journal:
         // zero transport errors for those spawns).
         var sawCompletionMarker = false
+        // [W3-D1] Native SSE fast path — gated by files/sse_native
+        // (off | shadow | on, default off). Null = off, and the loop below
+        // runs the org.json parse it always has. Responses API stays out:
+        // its events are typed, the scanner reasons about chat deltas only.
+        val sseStats = if (usesChatCompletionsAPI) SseNative.newStats() else null
 
         try {
             send(LLMStreamChunk.Started)
@@ -880,13 +885,22 @@ class OpenAIProvider private constructor(
                     break
                 }
 
-                val event = try { JSONObject(payload) } catch (e: Exception) {
+                // [W3-D1] Rust mirrors the ~12 keys the chat branch reads and
+                // Kotlin rebuilds the tree without parsing (on), or org.json
+                // still drives and the native tree is held against it
+                // (shadow). Null = off / delegated: the plain org.json parse.
+                val native = SseNative.parse(payload, sseStats)
+                val event = try {
+                    native?.event ?: SseNative.legacy(payload, sseStats)
+                } catch (e: Exception) {
                     com.openminis.app.logging.AppLogger.warning(
                         "OpenAIProvider",
                         "[T321] SSE JSON parse failed: ${e.message} payload=${payload.take(300)}"
                     )
+                    native?.dropped(sseStats)
                     continue
                 }
+                native?.verify(event, sseStats)
                 // [T-perf-raw-sse-gate] RAW payload logging was unconditional —
                 // hundreds of full-JSON log lines per streamed second eat
                 // CPU+IO on slow devices and flood logcat. Keep the raw
@@ -1335,6 +1349,10 @@ class OpenAIProvider private constructor(
         } finally {
             reader.close()
             response.close()
+            // [W3-D1] One line per stream while the SSE gate is armed — the
+            // shadow/on numbers the default has to be earned on. Nothing is
+            // logged while the gate is off.
+            sseStats?.let { SseNative.logSummary(it, model.id) }
         }
         channel.close()
         // T171: when the coroutine is cancelled (user tapped stop), the
