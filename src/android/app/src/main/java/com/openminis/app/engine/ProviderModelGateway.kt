@@ -168,7 +168,12 @@ class ProviderModelGateway(
                 argsJson = chunk.args.toString(),
             ),
         )
-        is Usage -> StreamEvent.Usage(chunk.usage.inputTokens, chunk.usage.outputTokens)
+        is Usage -> StreamEvent.Usage(
+            chunk.usage.inputTokens,
+            chunk.usage.outputTokens,
+            chunk.usage.cacheReadInputTokens ?: 0,
+            chunk.usage.cacheCreationInputTokens ?: 0,
+        )
         is Finished -> StreamEvent.Done
         is ReasoningContent, is MediaAttachment, is Started -> null
     }

@@ -58,8 +58,14 @@ sealed interface AgentEvent {
      * engine-driven turns persisted token_usage = NULL: cost accounting
      * blind, context-pressure gates blind, dynamicMaxTokens guessing.
      * Emitted once per gateway round; the driver accumulates the turn.
+     * [T-wire-stats] The cache split rides along (0 when unreported).
      */
-    data class Usage(val inputTokens: Int, val outputTokens: Int) : AgentEvent
+    data class Usage(
+        val inputTokens: Int,
+        val outputTokens: Int,
+        val cacheReadTokens: Int = 0,
+        val cacheWriteTokens: Int = 0,
+    ) : AgentEvent
 
     /** PLAN mode: the agent finished exploring and presents its plan. */
     data class PlanProposed(val markdown: String) : AgentEvent

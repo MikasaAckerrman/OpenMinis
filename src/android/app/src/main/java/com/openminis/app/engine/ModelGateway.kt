@@ -53,7 +53,19 @@ sealed interface StreamEvent {
     /** A tool call has been announced (id+name known, args not yet complete). */
     data class ToolUseStarted(val callId: String, val toolName: String) : StreamEvent
     data class ToolCall(val call: EngineToolCall) : StreamEvent
-    data class Usage(val inputTokens: Int, val outputTokens: Int) : StreamEvent
+
+    /**
+     * [T-wire-stats] The cache split rides along so the round's log line can
+     * say how much of the input was a cache read: the providers parse it
+     * (`cached_tokens`, `cache_read_input_tokens`) and the adapter maps it
+     * through. 0 when the provider reports none.
+     */
+    data class Usage(
+        val inputTokens: Int,
+        val outputTokens: Int,
+        val cacheReadTokens: Int = 0,
+        val cacheWriteTokens: Int = 0,
+    ) : StreamEvent
 
     /**
      * [B42-network-retry] The stream died. [transient] is the gateway's

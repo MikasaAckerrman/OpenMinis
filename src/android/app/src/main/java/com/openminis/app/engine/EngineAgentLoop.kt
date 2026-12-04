@@ -163,6 +163,11 @@ class EngineAgentLoop(
             // RoundRetrying event (revert + transient status).
             var streamFailure: StreamEvent.Failure? = null
             var attempt = 0
+            // [T-wire-stats] What this round puts on the wire, measured before
+            // the request leaves: the diet is a turn-start thing, inside the
+            // turn the history only grows (TurnWireStats). The history does
+            // not change across the attempts below, so once per round.
+            onEngineEvent("[Wire] round=$round ${TurnWireStats.measure(workingHistory).describe()}")
             attemptLoop@ while (true) {
                 streamFailure = null
                 // [T-engine-maxtokens-parity] production budget from the driver
@@ -274,12 +279,26 @@ class EngineAgentLoop(
                                 )
                                 dispatcher.dispatch(scope, event.call)
                             }
-                            is StreamEvent.Usage ->
+                            is StreamEvent.Usage -> {
                                 // [B29-engine-usage] "Accounting is the caller's
-                                // seam" — but the raw StreamEvents END here, so the
-                                // seam went nowhere and engine turns persisted
+                                // seam" — but the raw StreamEvents END here, so
+                                // the seam went nowhere and engine turns persisted
                                 // token_usage = NULL. Bridge it out instead.
-                                send(AgentEvent.Usage(event.inputTokens, event.outputTokens))
+                                // [T-wire-stats] The usage lands next to the
+                                // round's sizes: how much of the input was a
+                                // cache read, per attempt.
+                                onEngineEvent(
+                                    "[Wire] round=$round usage attempt=$attempt " +
+                                        "in=${event.inputTokens} out=${event.outputTokens} " +
+                                        "cacheRead=${event.cacheReadTokens} cacheWrite=${event.cacheWriteTokens}",
+                                )
+                                send(
+                                    AgentEvent.Usage(
+                                        event.inputTokens, event.outputTokens,
+                                        event.cacheReadTokens, event.cacheWriteTokens,
+                                    ),
+                                )
+                            }
                             is StreamEvent.Failure ->
                                 // [B42-network-retry] The gateway completes the
                                 // flow right after this event, so the collect
