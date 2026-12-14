@@ -67,6 +67,18 @@ class ProviderModelGateway(
     /** [Pressure] The provider's model carries the window (models.dev/override). */
     override val contextWindowTokens: Int get() = provider.model.contextWindowTokens
 
+    /**
+     * [W2-39] Evict the shared LLM pool before a retry whose failure means the
+     * pooled socket is dead (stale TTFB / stream reset / GOAWAY). This is the
+     * wiring the policy was written for: [StaleConnectionPolicy] had no
+     * production caller, so the pre-retry eviction never ran.
+     */
+    override fun onTransientRetry(errorMessage: String) {
+        if (com.openminis.app.data.StaleConnectionPolicy.shouldEvictBeforeRetry(errorMessage)) {
+            com.openminis.app.network.NetworkMonitor.evictLLMConnectionsNow()
+        }
+    }
+
     override fun stream(
         messages: List<EngineMessage>,
         tools: List<AgentToolDefinition>,

@@ -354,6 +354,10 @@ class EngineAgentLoop(
                         toolsDispatched = dispatcher.callsInOrder.isNotEmpty(),
                     )
                 ) {
+                    // [W2-39] A retry after a connection-level failure must
+                    // not reuse the dead pooled socket; the gateway decides
+                    // (production evicts the shared pool, fakes no-op).
+                    gateway.onTransientRetry(sf.message ?: "")
                     attempt++
                     val waitMs = NetworkRetryPolicy.waitMsForAttempt(attempt)
                     onEngineEvent(

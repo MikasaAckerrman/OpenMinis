@@ -93,6 +93,18 @@ interface ModelGateway {
     val contextWindowTokens: Int get() = 0
 
     /**
+     * [W2-39] Called right before the loop retries a transient failure.
+     *
+     * The production gateway evicts the shared connection pool when the
+     * failure text says the SOCKET itself is suspect (stale TTFB hang,
+     * RST_STREAM, GOAWAY). Retrying without that hands the next attempt the
+     * same dead pooled tunnel, which hangs again — the exact failure the
+     * providers' TTFB watchdog reports as "no response from server".
+     * Default: no-op (headless callers and fake gateways own no pool).
+     */
+    fun onTransientRetry(errorMessage: String) {}
+
+    /**
      * Stream one completion. The flow is cold: collection starts the
      * request, cancellation aborts it. Emits TextDelta/ToolCall deltas and
      * terminates with exactly one of Done / Failure.
