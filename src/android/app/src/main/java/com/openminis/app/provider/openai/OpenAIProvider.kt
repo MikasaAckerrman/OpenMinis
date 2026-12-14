@@ -683,14 +683,13 @@ class OpenAIProvider private constructor(
             val toolsLen = body.optJSONArray("tools")?.length() ?: 0
             val temp = if (body.has("temperature")) body.optDouble("temperature") else null
             val maxTok = body.optInt("max_completion_tokens", body.optInt("max_tokens", -1))
-            val hasSystem = body.has("instructions") ||
-                (body.optJSONArray("messages")?.let { arr ->
-                    var found = false
-                    for (i in 0 until arr.length()) {
-                        if (arr.optJSONObject(i)?.optString("role") == "system") { found = true; break }
-                    }
-                    found
-                } ?: false)
+            // [W2-29] The system-message answer is known at build time:
+            // buildRequestBody emits a role:"system" row iff systemPrompt !=
+            // null, and the Responses body carries it as `instructions`. The
+            // old scan walked EVERY message and wrapped each in a JSONObject
+            // (1 000-message histories → 1 000 allocations per request) to
+            // answer it for one log line.
+            val hasSystem = body.has("instructions") || systemPrompt != null
             com.openminis.app.logging.AppLogger.info(
                 "OpenAIProvider",
                 "[T321] → REQ url=${request.url} model=${model.id} stream=${body.optBoolean("stream", false)} " +
