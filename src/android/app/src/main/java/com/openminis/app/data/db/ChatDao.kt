@@ -200,13 +200,12 @@ interface ChatDao {
         deleteSession(sessionId)
     }
 
-    // Full-text search across session titles and message content
-    @Query("""
-        SELECT DISTINCT s.* FROM sessions s
-        LEFT JOIN messages m ON m.session_id = s.id
-        WHERE s.title LIKE :pattern OR m.parts_json LIKE :pattern
-        ORDER BY s.updated_at DESC
-    """)
+    // Full-text search across session titles and message content.
+    // [W2-47] EXISTS instead of DISTINCT-over-LEFT-JOIN: the join produced one
+    // row per message (deduped over every session column, parts_json blobs
+    // included) just to answer "does ANY message match"; EXISTS short-circuits
+    // at the first hit and cannot duplicate the session.
+    @Query(SQL_SEARCH_SESSIONS)
     suspend fun searchSessions(pattern: String): List<ChatSessionEntity>
 
     // Messages
@@ -788,6 +787,19 @@ interface ChatDao {
         const val SQL_SHOWCASE_FOR_RUN =
             "SELECT id FROM sessions WHERE agent_run_id = :runId " +
                 "AND is_agent_showcase = 1 ORDER BY created_at DESC LIMIT 1"
+
+        /**
+         * [W2-47] Session search: title hit OR any message hit. EXISTS keeps
+         * the result set identical to the old DISTINCT/LEFT JOIN while
+         * avoiding one joined row per message and the DISTINCT sort over
+         * session columns (parts_json can be 500 KB per row).
+         */
+        const val SQL_SEARCH_SESSIONS =
+            "SELECT s.* FROM sessions s " +
+                "WHERE s.title LIKE :pattern OR EXISTS (" +
+                "SELECT 1 FROM messages m WHERE m.session_id = s.id " +
+                "AND m.parts_json LIKE :pattern) " +
+                "ORDER BY s.updated_at DESC"
     }
 }
 
