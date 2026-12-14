@@ -42,6 +42,16 @@ class EnvVarRepository(private val context: Context) {
     private val _entries = MutableStateFlow<List<EnvVarEntry>>(emptyList())
     val entries: StateFlow<List<EnvVarEntry>> = _entries.asStateFlow()
 
+    /**
+     * [W2-14] Monotonic change counter for consumers that mirror the
+     * encrypted values (the sandbox injects them into every shell). Reading
+     * every value decrypts it, so the injector caches a snapshot and re-reads
+     * only when this number moved.
+     */
+    @Volatile
+    private var _revision = 0
+    val revision: Int get() = _revision
+
     private val encryptedPrefs: SharedPreferences by lazy {
         // T-android-keystore-aead-fail: self-healing wrapper.
         com.openminis.app.util.EncryptedPrefsFactory.safeCreate(context, ENCRYPTED_PREFS_NAME)
@@ -80,6 +90,7 @@ class EnvVarRepository(private val context: Context) {
         _entries.value = _entries.value + entry
         encryptedPrefs.edit().putString(normalizedKey, sanitizeValue(value)).apply()
         saveMetadata()
+        _revision++
         Log.i(TAG, "Added env var: $normalizedKey")
         return true
     }
@@ -106,6 +117,7 @@ class EnvVarRepository(private val context: Context) {
         // Save new value
         encryptedPrefs.edit().putString(normalizedKey, sanitizeValue(newValue)).apply()
         saveMetadata()
+        _revision++
         Log.i(TAG, "Updated env var: ${current.key} → $normalizedKey")
         return true
     }
@@ -115,6 +127,7 @@ class EnvVarRepository(private val context: Context) {
         encryptedPrefs.edit().remove(entry.key).apply()
         _entries.value = _entries.value.filter { it.id != id }
         saveMetadata()
+        _revision++
         Log.i(TAG, "Deleted env var: ${entry.key}")
     }
 

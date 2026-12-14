@@ -81,6 +81,21 @@ object ExecutionCoordinator {
     private val lastInjectedKeys = ConcurrentHashMap<String, Set<String>>()
 
     /**
+     * [W2-14] What was already applied to a session's shell: the shell
+     * INSTANCE (a recreated shell starts empty, so it needs the env again)
+     * and the EnvVarRepository revision. `allAsDict()` decrypts every value
+     * on EncryptedSharedPreferences, and the injector used to pay that on
+     * EVERY shell call and re-apply an unchanged environment each time.
+     */
+    private class AppliedEnv(val shell: PersistentShell, val revision: Int)
+
+    private val lastAppliedEnv = ConcurrentHashMap<String, AppliedEnv>()
+    @Volatile
+    private var envCacheRevision = Int.MIN_VALUE
+    @Volatile
+    private var envCacheValues: Map<String, String> = emptyMap()
+
+    /**
      * Global lock used only for shell creation to prevent duplicate shells
      * when the same session's first command arrives concurrently.
      */
@@ -128,8 +143,12 @@ object ExecutionCoordinator {
             }
 
             // [diag] trace the sessionId that shell_execute is dispatched with —
-            // suspected source of the Chinese-emoji filename vanishing bug
-            Log.w(TAG, "[diag] execute sessionId=$sessionId cmd=${command.take(120).replace('\n', ' ')}")
+            // suspected source of the Chinese-emoji filename vanishing bug.
+            // [W2-19] Debug-only: it built a 120-char preview and wrote a WARN
+            // line on EVERY shell call in release builds.
+            if (com.openminis.app.BuildConfig.DEBUG) {
+                Log.w(TAG, "[diag] execute sessionId=$sessionId cmd=${command.take(120).replace('\n', ' ')}")
+            }
 
             // [self-update-guard] A `pm install` of our own package makes
             // PackageManager kill THIS process one second into the shell
@@ -149,11 +168,29 @@ object ExecutionCoordinator {
             // (T124a). Pass the previously-injected key set so applyEnvironment
             // can `unset` anything the user has since removed from settings;
             // otherwise the long-lived shell would keep stale values.
-            val envVars = envVarRepository?.allAsDict() ?: emptyMap()
-            val previousKeys = lastInjectedKeys[sessionId] ?: emptySet()
-            if (envVars.isNotEmpty() || previousKeys.isNotEmpty()) {
-                shell.applyEnvironment(envVars, previousKeys = previousKeys)
-                lastInjectedKeys[sessionId] = envVars.keys.toSet()
+            // [W2-14] Read once per repository revision, not once per call:
+            // with unchanged env this path now costs no decryption and no
+            // shell round-trip at all.
+            val envRepo = envVarRepository
+            if (envRepo != null) {
+                val revision = envRepo.revision
+                val applied = lastAppliedEnv[sessionId]
+                if (applied == null || applied.shell !== shell || applied.revision != revision) {
+                    val envVars = if (envCacheRevision == revision) {
+                        envCacheValues
+                    } else {
+                        envRepo.allAsDict().also {
+                            envCacheValues = it
+                            envCacheRevision = revision
+                        }
+                    }
+                    val previousKeys = lastInjectedKeys[sessionId] ?: emptySet()
+                    if (envVars.isNotEmpty() || previousKeys.isNotEmpty()) {
+                        shell.applyEnvironment(envVars, previousKeys = previousKeys)
+                        lastInjectedKeys[sessionId] = envVars.keys.toSet()
+                    }
+                    lastAppliedEnv[sessionId] = AppliedEnv(shell, revision)
+                }
             }
 
             val (rawOutput, exitCode) = shell.executeCommand(
@@ -184,7 +221,11 @@ object ExecutionCoordinator {
         // Fast path: existing alive shell
         val existing = shells[sessionId]
         if (existing != null && existing.isAlive) {
-            Log.w(TAG, "[diag] reuse existing shell for sessionId=$sessionId attachmentsMount=${existing.debugBindMount("/var/minis/attachments")}")
+            // [W2-19] Debug-only: this WARN line (with a mount dump) was
+            // written on EVERY shell call's reuse fast path.
+            if (com.openminis.app.BuildConfig.DEBUG) {
+                Log.w(TAG, "[diag] reuse existing shell for sessionId=$sessionId attachmentsMount=${existing.debugBindMount("/var/minis/attachments")}")
+            }
             return existing
         }
 
@@ -193,7 +234,9 @@ object ExecutionCoordinator {
             // Double-check after acquiring lock
             val recheck = shells[sessionId]
             if (recheck != null && recheck.isAlive) {
-                Log.w(TAG, "[diag] reuse existing shell (post-lock) for sessionId=$sessionId attachmentsMount=${recheck.debugBindMount("/var/minis/attachments")}")
+                if (com.openminis.app.BuildConfig.DEBUG) {
+                    Log.w(TAG, "[diag] reuse existing shell (post-lock) for sessionId=$sessionId attachmentsMount=${recheck.debugBindMount("/var/minis/attachments")}")
+                }
                 return@withLock recheck
             }
 
@@ -317,6 +360,7 @@ object ExecutionCoordinator {
         // restarts from a clean baseline, so the next applyEnvironment
         // shouldn't try to `unset` keys that don't exist in the new shell.
         lastInjectedKeys.remove(sessionId)
+        lastAppliedEnv.remove(sessionId)
         shell?.stop()
         if (shell != null) Log.i(TAG, "[$sessionId] Shell terminated")
     }
@@ -330,6 +374,7 @@ object ExecutionCoordinator {
             val shell = shells.remove(sessionId)
             // T124a: snapshot belongs to the now-dead shell.
             lastInjectedKeys.remove(sessionId)
+            lastAppliedEnv.remove(sessionId)
             shell?.stop()
             Log.i(TAG, "[$sessionId] Shell stopped by user")
         } else {
@@ -337,6 +382,7 @@ object ExecutionCoordinator {
             shells.values.forEach { it.stop() }
             shells.clear()
             lastInjectedKeys.clear()
+            lastAppliedEnv.clear()
             // [W0-dead-weight] The process-per-command ShellExecutor is gone:
             // every live shell lives in `shells` and is stopped above.
         }
