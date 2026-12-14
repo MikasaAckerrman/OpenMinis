@@ -1088,7 +1088,12 @@ class OpenAIProvider private constructor(
                                 val argsStr = item.optString("arguments", acc.args.toString())
                                 val args = try { JSONObject(argsStr) } catch (_: Exception) { JSONObject() }
                                 val combined = combineResponsesAPIIds(acc.callId, itemId)
-                                android.util.Log.d("ToolChain[Provider]", "→ ToolCallComplete (Responses) id=$combined name=${acc.name} args=${args.toString().take(300)}")
+                                // [W2-32] Log the already-materialised args
+                                // string (300 chars), not a second full
+                                // serialization of the parsed object.
+                                if (android.util.Log.isLoggable("ToolChain[Provider]", android.util.Log.DEBUG)) {
+                                    android.util.Log.d("ToolChain[Provider]", "→ ToolCallComplete (Responses) id=$combined name=${acc.name} args=${com.openminis.app.provider.toolArgsLogPreview(argsStr)}")
+                                }
                                 send(LLMStreamChunk.ToolCallComplete(combined, acc.name, args))
                             }
                         }
@@ -1317,7 +1322,12 @@ class OpenAIProvider private constructor(
             for ((_, acc) in toolCallAccumulators) {
                 if (acc.id.isNotEmpty() && acc.name.isNotEmpty()) {
                     val args = try { JSONObject(acc.args.toString()) } catch (_: Exception) { JSONObject() }
-                    android.util.Log.d("ToolChain[Provider]", "→ ToolCallComplete id=${acc.id} name=${acc.name} args=${args.toString().take(300)}")
+                    // [W2-32] Preview the streamed buffer prefix; serializing
+                    // the parsed JSONObject re-copied the whole arguments blob
+                    // for a 300-char debug line.
+                    if (android.util.Log.isLoggable("ToolChain[Provider]", android.util.Log.DEBUG)) {
+                        android.util.Log.d("ToolChain[Provider]", "→ ToolCallComplete id=${acc.id} name=${acc.name} args=${com.openminis.app.provider.toolArgsLogPreview(acc.args)}")
+                    }
                     send(LLMStreamChunk.ToolCallComplete(acc.id, acc.name, args))
                 }
             }

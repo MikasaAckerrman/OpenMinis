@@ -368,7 +368,12 @@ class AnthropicProvider(
                             } catch (_: Exception) {
                                 JSONObject()
                             }
-                            android.util.Log.d("ToolChain[Provider]", "→ ToolCallComplete id=$currentToolId name=$currentToolName args=${args.toString().take(300)}")
+                            // [W2-32] The buffer prefix is the wire payload; a
+                            // full JSONObject.toString() here copied the whole
+                            // arguments blob for a 300-char debug line.
+                            if (android.util.Log.isLoggable("ToolChain[Provider]", android.util.Log.DEBUG)) {
+                                android.util.Log.d("ToolChain[Provider]", "→ ToolCallComplete id=$currentToolId name=$currentToolName args=${com.openminis.app.provider.toolArgsLogPreview(toolInputBuffer)}")
+                            }
                             send(LLMStreamChunk.ToolCallComplete(currentToolId!!, currentToolName!!, args))
                             currentToolId = null
                             currentToolName = null
