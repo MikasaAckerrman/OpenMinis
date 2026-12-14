@@ -53,6 +53,27 @@ object PRootKernel {
      */
     private lateinit var appContext: Context
 
+    /**
+     * [W2-15] Canonical session bases. The path is derived from filesDir +
+     * sessionId + subdir and never changes while the process lives; the old
+     * code called `canonicalFile` on it for EVERY file operation — a realpath
+     * syscall per read/write/edit on top of the target's own canonicalization.
+     * Keyed with filesDir so a test host cannot leak a base across roots.
+     */
+    private val canonicalSessionBases =
+        java.util.concurrent.ConcurrentHashMap<String, java.io.File>()
+
+    private fun canonicalSessionBase(context: Context, sessionId: String, subdir: String): java.io.File =
+        canonicalSessionBases.getOrPut("${context.filesDir.path}\u0000$sessionId\u0000$subdir") {
+            java.io.File(context.filesDir, "minis-sessions/$sessionId/$subdir").canonicalFile
+        }
+
+    /** [W2-15] Drop the cached bases of a deleted session (bounded growth). */
+    fun forgetSession(sessionId: String) {
+        val suffix = "\u0000$sessionId\u0000"
+        canonicalSessionBases.keys.removeIf { it.contains(suffix) }
+    }
+
     /** Custom environment variables injected into every proot command. */
     val customEnvironment: MutableMap<String, String> = mutableMapOf()
 
@@ -775,9 +796,7 @@ object PRootKernel {
             Log.w(TAG, "resolveSessionHostPath rejected sessionId: ${sessionId.take(64)}")
             return null
         }
-        val sessionBase = File(context.filesDir, "minis-sessions/$sessionId/$subdir")
         val tail = if (slash < 0) "" else rest.substring(slash + 1)
-        val target = if (tail.isEmpty()) sessionBase else File(sessionBase, tail)
         // [T-sandbox-path-traversal] Night wave-3 security finding: the tail
         // is model-controlled and reaches File() verbatim —
         // "/var/minis/workspace/../../minis-sessions/<other>/workspace/x"
@@ -789,8 +808,10 @@ object PRootKernel {
         // anything else is unresolvable, and the caller reports exactly
         // that. Symlinks planted inside the workspace that point out are
         // followed and rejected the same way.
-        val canonicalBase = sessionBase.canonicalFile
-        val canonicalTarget = target.canonicalFile
+        // [W2-15] The base is cached (stable by construction); only the
+        // model-controlled target needs a realpath call per operation.
+        val canonicalBase = canonicalSessionBase(context, sessionId, subdir)
+        val canonicalTarget = if (tail.isEmpty()) canonicalBase else File(canonicalBase, tail).canonicalFile
         val inside = canonicalTarget == canonicalBase ||
             canonicalTarget.absolutePath.startsWith(canonicalBase.absolutePath + File.separator)
         if (!inside) {

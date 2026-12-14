@@ -54,6 +54,9 @@ object SessionPurge {
         // the persisted entry, or the next session with the same id inherits
         // a stranger's plan.
         runCatching { com.openminis.app.engine.TodoStore.shared.clear(sessionId) }
+        // [W2-15] Drop the session's canonical-base cache entry so the map
+        // does not grow with every deleted session.
+        runCatching { com.openminis.app.sandbox.PRootKernel.forgetSession(sessionId) }
 
         // Durable per-session text: draft, last-sent, queue, pre-edit backup.
         runCatching { DraftStore.clearSession(context, sessionId) }
