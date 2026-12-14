@@ -313,8 +313,17 @@ class EngineAgentLoop(
                                 // the history it was measured on: every later
                                 // round adds the delta between that estimate and
                                 // the history at request time.
-                                pressureUsage = event.inputTokens
-                                pressureUsageEstimate = TurnPressure.estimateTokens(workingHistory)
+                                // [review-F3] A provider may emit Usage more than
+                                // once per stream: Anthropic sends message_start
+                                // (input_tokens) and then message_delta (output
+                                // only — input parsed as 0). Overwriting with that
+                                // zero erased the measured input and made the next
+                                // line read `usage=0 tokens=<delta>`. Only a
+                                // NON-ZERO input is a measurement.
+                                if (event.inputTokens > 0) {
+                                    pressureUsage = event.inputTokens
+                                    pressureUsageEstimate = TurnPressure.estimateTokens(workingHistory)
+                                }
                                 onEngineEvent(
                                     "[Wire] round=$round usage attempt=$attempt " +
                                         "in=${event.inputTokens} out=${event.outputTokens} " +

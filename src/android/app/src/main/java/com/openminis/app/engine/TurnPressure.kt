@@ -13,8 +13,15 @@ import com.openminis.app.data.ContextPolicy
  *  - `usage+delta` — the provider told us the exact input size of the last
  *    round ([StreamEvent.Usage]); what was appended since (assistant text,
  *    tool calls, tool results) has not been billed yet, so it is estimated.
+ *    The measured number is the WHOLE request, system prompt and tool schema
+ *    included.
  *  - `estimate` — no usage has arrived in this turn yet (first round, or a
  *    provider that sends none): the whole working history is estimated.
+ *    [review-F4] History ONLY — the system prompt (~5 500 tokens of tool
+ *    documentation here) and the tool schema are not part of
+ *    [EngineMessage], so the first line of a turn reads much lower than the
+ *    real request. Compare lines of one source across rounds; do not read an
+ *    `estimate` line as the request's absolute size.
  *
  * The estimate is the same cheap one the wire line uses: characters / 4, ceil.
  * [threshold] is the production line for the window

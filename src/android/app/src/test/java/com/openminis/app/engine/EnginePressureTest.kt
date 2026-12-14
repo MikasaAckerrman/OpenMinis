@@ -197,6 +197,46 @@ class EnginePressureTest {
     }
 
     @Test
+    fun `a second usage event without input does not erase the measured input`() = runBlocking {
+        // [review-F3] Anthropic emits Usage twice: message_start carries
+        // input_tokens, message_delta carries output only (input parses as 0).
+        // The zero must not overwrite the measurement.
+        val gateway = ScriptedGateway(
+            script = listOf(
+                listOf(
+                    StreamEvent.ToolCall(EngineToolCall("c1", "file_read", args)),
+                    StreamEvent.Usage(1_000, 10),
+                    StreamEvent.Usage(0, 5),
+                    StreamEvent.Done,
+                ),
+                listOf(
+                    StreamEvent.Usage(2_000, 7),
+                    StreamEvent.Done,
+                ),
+            ),
+            contextWindowTokens = 200_000,
+        )
+        val lines = mutableListOf<String>()
+        EngineAgentLoop(gateway, registryWithFileRead(), onEngineEvent = { lines += it }) { _, _ ->
+            EngineAgentLoop.ToolOutcome("x".repeat(3000), true)
+        }.runTurn(
+            TurnInput(
+                sessionId = "s1",
+                userText = "",
+                history = listOf(EngineMessage(EngineRole.USER, text = "do it")),
+                mode = PermissionMode.AUTO,
+            ),
+        ).toList()
+
+        val pressure = lines.filter { it.startsWith("[Pressure]") }
+        assertEquals(
+            "[Pressure] round=2 tokens=1753 threshold=180000 source=usage+delta " +
+                "usage=1000 delta=753 window=200000",
+            pressure.last(),
+        )
+    }
+
+    @Test
     fun `an unknown window logs threshold zero instead of inventing one`() = runBlocking {
         val gateway = ScriptedGateway(
             script = listOf(listOf(StreamEvent.Usage(10, 1), StreamEvent.Done)),
