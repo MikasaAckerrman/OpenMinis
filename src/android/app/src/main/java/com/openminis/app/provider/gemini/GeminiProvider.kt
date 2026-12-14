@@ -196,14 +196,14 @@ class GeminiProvider(
                     cont.invokeOnCancellation {
                         try { call.cancel() } catch (_: Exception) {}
                     }
-                    Thread({
+                    com.openminis.app.provider.BlockingCallExecutor.execute {
                         try {
                             val r = call.execute()
                             if (cont.isActive) cont.resumeWith(Result.success(r))
                         } catch (e: Throwable) {
                             if (cont.isActive) cont.resumeWith(Result.failure(e))
                         }
-                    }, "gemini-stream-call").apply { isDaemon = true }.start()
+                    }
                 }
             } catch (e: java.io.IOException) {
                 if (ttfbTimedOut.get()) {

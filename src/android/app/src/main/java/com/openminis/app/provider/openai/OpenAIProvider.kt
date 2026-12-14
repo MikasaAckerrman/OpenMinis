@@ -742,14 +742,14 @@ class OpenAIProvider private constructor(
                 cont.invokeOnCancellation {
                     try { call.cancel() } catch (_: Exception) {}
                 }
-                Thread({
+                com.openminis.app.provider.BlockingCallExecutor.execute {
                     try {
                         val r = call.execute()
                         if (cont.isActive) cont.resumeWith(Result.success(r))
                     } catch (e: Throwable) {
                         if (cont.isActive) cont.resumeWith(Result.failure(e))
                     }
-                }, "openai-stream-call").apply { isDaemon = true }.start()
+                }
             }
         } catch (e: IOException) {
             if (ttfbTimedOut.get()) {
