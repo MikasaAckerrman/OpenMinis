@@ -16,7 +16,6 @@ import java.io.File
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -97,7 +96,12 @@ class PersistentShell(
         get() = driver.stdinWriter
         set(value) { driver.stdinWriter = value }
 
-    private val isStarting = AtomicBoolean(false)
+    /**
+     * [W2-16] Serializes concurrent starts. The old path polled an
+     * AtomicBoolean every 50 ms (20 Hz) for the whole proot boot; waiters now
+     * queue on this mutex and re-check [isAlive] once the winner is done.
+     */
+    private val startMutex = Mutex()
 
     /**
      * [WIRING, D-1..D-3/D-10] THE single protocol state owner. Marker parsing,
@@ -240,18 +244,11 @@ class PersistentShell(
      */
     suspend fun ensureStarted() {
         if (isAlive) return
-        if (!isStarting.compareAndSet(false, true)) {
-            // Another coroutine is already starting — wait for it
-            while (isStarting.get() && !isAlive) {
-                kotlinx.coroutines.delay(50)
-            }
-            return
-        }
-
-        try {
+        startMutex.withLock {
+            // A waiter admitted after the winner already booted the shell
+            // sees it alive here and returns without starting a second one.
+            if (isAlive) return
             withContext(Dispatchers.IO) { startProcess() }
-        } finally {
-            isStarting.set(false)
         }
     }
 

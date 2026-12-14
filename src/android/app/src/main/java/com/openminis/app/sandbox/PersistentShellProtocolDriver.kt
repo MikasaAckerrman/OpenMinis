@@ -43,7 +43,7 @@ internal class PersistentShellProtocolDriver(
 
     // ---------------------------------------------------------------------------
     // Process fields (moved from PersistentShell; same visibility semantics:
-    // writers are startProcess (PS) under isStarting CAS, stop() on caller
+    // writers are startProcess (PS) under PersistentShell.startMutex, stop() on caller
     // thread, EOF teardown under the W-3 guard below).
     // ---------------------------------------------------------------------------
     @Volatile var process: Process? = null
