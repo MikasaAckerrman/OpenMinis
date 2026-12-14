@@ -58,38 +58,27 @@ object FileEditTool {
 
             val content = file.readText()
 
-            // Count occurrences
-            var count = 0
-            var searchFrom = 0
-            while (true) {
-                val idx = content.indexOf(oldString, searchFrom)
-                if (idx < 0) break
-                count++
-                searchFrom = idx + oldString.length
-            }
+            // [W2-20] One pass: the occurrence scan and the rebuild happen
+            // together (the old code scanned to count, then String.replace
+            // scanned again — two full passes for a one-line edit).
+            val edit = replaceWithCount(content, oldString, newString, replaceAll)
 
-            if (count == 0) {
+            if (edit.occurrences == 0) {
                 return ToolExecutionResult("Error: old_string not found in $path", false, toolTitle = toolTitle)
             }
 
-            if (count > 1 && !replaceAll) {
+            if (edit.occurrences > 1 && !replaceAll) {
                 return ToolExecutionResult(
-                    "Error: old_string found $count times in $path. Use replace_all=true to replace all occurrences, " +
+                    "Error: old_string found ${edit.occurrences} times in $path. Use replace_all=true to replace all occurrences, " +
                         "or provide a more specific old_string that matches exactly once.",
                     false, toolTitle = toolTitle
                 )
             }
 
-            val newContent = if (replaceAll) {
-                content.replace(oldString, newString)
-            } else {
-                content.replaceFirst(oldString, newString)
-            }
-
-            file.writeText(newContent)
-            val replacements = if (replaceAll) count else 1
+            file.writeText(edit.text)
+            val replacements = if (replaceAll) edit.occurrences else 1
             ToolExecutionResult(
-                "Edited $path ($replacements replacement(s), ${newContent.length} bytes)",
+                "Edited $path ($replacements replacement(s), ${edit.text.length} bytes)",
                 true, toolTitle = toolTitle
             )
         } catch (e: Exception) {
