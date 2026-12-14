@@ -109,10 +109,13 @@ internal object BodyNative {
         storedArmedAt != currentVersionCode
 
     private fun currentVersionCode(context: Context): Int = try {
-        context.packageManager
-            .getPackageInfo(context.packageName, 0)
-            .longVersionCode
-            .toInt()
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        // [review-F2] longVersionCode is API 28, minSdk is 26: calling it on
+        // Android 8.0/8.1 throws NoSuchMethodError — an Error, so the
+        // catch (Exception) in init would not save the app. versionCode is an
+        // Int and covers every supported API (same pattern as SseNative).
+        @Suppress("DEPRECATION")
+        info.versionCode
     } catch (_: PackageManager.NameNotFoundException) {
         Int.MIN_VALUE
     }
@@ -141,6 +144,8 @@ internal object BodyNative {
         var equal = 0
         var mismatched = 0
         var unsupported = 0
+        /** [review-F6] Passthrough requests the native path is not allowed to touch. */
+        var skipped = 0
         var nativeNs = 0L
         var legacyNs = 0L
     }
@@ -387,13 +392,25 @@ internal object BodyNative {
         }
     }
 
+    /**
+     * [review-F6] A request the native path is DELIBERATELY not run on
+     * (passthrough merge would rewrite the body after the header snapshot).
+     * Counted apart from [Stats.unsupported], which must mean "the renderer
+     * could not represent this shape" — the SHADOW acceptance reads it.
+     */
+    fun skip(stats: Stats?) {
+        if (stats == null) return
+        stats.skipped += 1
+    }
+
     fun logSummary(stats: Stats?, model: String) {
         if (stats == null) return
         Log.i(
             TAG,
             "bodyNative mode=${stats.mode} model=$model requests=${stats.requests} " +
                 "rendered=${stats.rendered} equal=${stats.equal} mismatched=${stats.mismatched} " +
-                "unsupported=${stats.unsupported} nativeUs=${stats.nativeNs / 1000} legacyUs=${stats.legacyNs / 1000}",
+                "unsupported=${stats.unsupported} skipped=${stats.skipped} " +
+                "nativeUs=${stats.nativeNs / 1000} legacyUs=${stats.legacyNs / 1000}",
         )
     }
 

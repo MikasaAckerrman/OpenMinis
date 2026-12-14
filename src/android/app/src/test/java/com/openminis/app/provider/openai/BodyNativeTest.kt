@@ -381,4 +381,18 @@ class BodyNativeTest {
         // native branch in the provider must be skipped by null
         assertNull(BodyNative.newStats())
     }
+
+    @Test
+    fun `a deliberate passthrough skip is counted apart from unsupported`() {
+        // [review-F6] SHADOW acceptance reads `unsupported` as "the renderer
+        // could not represent this shape". A passthrough request never reached
+        // the renderer on purpose and must not inflate that number.
+        val stats = BodyNative.Stats(BodyNative.Mode.SHADOW)
+        BodyNative.skip(stats)
+        assertEquals(1, stats.skipped)
+        assertEquals(0, stats.unsupported)
+
+        BodyNative.compare(stats, native = null, legacy = ByteArray(0), legacyNs = 0)
+        assertEquals(1, stats.unsupported)
+    }
 }

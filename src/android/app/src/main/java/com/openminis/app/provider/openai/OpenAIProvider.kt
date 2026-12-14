@@ -643,12 +643,24 @@ class OpenAIProvider private constructor(
         }
         if (bodyStats != null) {
             if (bodyStats.mode == BodyNative.Mode.SHADOW) {
-                BodyNative.compare(
-                    bodyStats,
-                    nativeBytes,
-                    legacyBodyStr.toByteArray(Charsets.UTF_8),
-                    toStringMs * 1_000_000L,
-                )
+                // [review-F6] Passthrough requests are not a renderer failure:
+                // the native path was skipped on purpose (the merge rewrites
+                // the body after the header snapshot), so count them apart —
+                // `unsupported` must mean "the renderer could not represent
+                // this shape", which is what the SHADOW acceptance reads.
+                if (nativeEncoded == null && BodyNative.passthroughApplies(
+                        chatExtraBody, isOAuth, forceChatCompletions,
+                    )
+                ) {
+                    BodyNative.skip(bodyStats)
+                } else {
+                    BodyNative.compare(
+                        bodyStats,
+                        nativeBytes,
+                        legacyBodyStr.toByteArray(Charsets.UTF_8),
+                        toStringMs * 1_000_000L,
+                    )
+                }
             }
             BodyNative.logSummary(bodyStats, model.id)
         }
