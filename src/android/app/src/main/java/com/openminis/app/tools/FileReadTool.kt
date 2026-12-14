@@ -136,24 +136,19 @@ object FileReadTool {
                 )
             }
 
-            val allLines = file.readLines()
-            val totalLines = allLines.size
-
+            // [W2-2] One streaming pass: the requested window + the line
+            // count + the whole-file fingerprint. The old shape called
+            // readLines() and then joinToString("\n") — two full copies of
+            // the file — to hash it for the unchanged-read cache.
             val requestedLines = if (args.has("lines")) args.optInt("lines") else null
-
-            val selectedLines = if (direction == "tail") {
-                val count = requestedLines ?: totalLines
-                val start = (totalLines - count).coerceAtLeast(0)
-                allLines.subList(start, totalLines)
-            } else {
-                val start = (offset - 1).coerceIn(0, totalLines)
-                val end = if (requestedLines != null) {
-                    (start + requestedLines).coerceAtMost(totalLines)
-                } else {
-                    totalLines
-                }
-                allLines.subList(start, end)
-            }
+            val slice = readSlice(
+                file = file,
+                offset = offset,
+                requestedLines = requestedLines,
+                direction = direction,
+            )
+            val totalLines = slice.totalLines
+            val selectedLines = slice.lines
 
             val showStart = if (direction == "tail") {
                 (totalLines - selectedLines.size) + 1
@@ -175,7 +170,7 @@ object FileReadTool {
             // the key covers the exact request shape (a new offset is a new
             // question). The model keeps its earlier content and learns the
             // one fact it asked for: nothing changed.
-            val contentSha = FileReadCache.sha256(allLines.joinToString("\n"))
+            val contentSha = slice.sha256
             val requestShape = "o=$offset;l=${requestedLines ?: -1};d=$direction;m=$maxLength"
             val cacheKey = FileReadCache.key(sessionId, path, requestShape)
             val forceRead = args.optBoolean("force_read", false)

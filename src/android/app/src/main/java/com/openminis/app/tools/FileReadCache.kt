@@ -47,9 +47,12 @@ object FileReadCache {
 
     /** SHA-256 of the content, hex; deterministic for line-normalized text. */
     fun sha256(content: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(content.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        hex(MessageDigest.getInstance("SHA-256")
+            .digest(content.toByteArray(Charsets.UTF_8)))
+
+    /** [W2-2] Hex form of a digest (shared by the streaming fingerprint). */
+    fun hex(digest: ByteArray): String =
+        digest.joinToString("") { "%02x".format(it) }
 
     /**
      * A cache hit requires BOTH the stored fingerprint and the passed one
