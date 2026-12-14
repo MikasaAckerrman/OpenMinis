@@ -606,6 +606,9 @@ class MinisApp : Application(), ImageLoaderFactory {
         // [W3-D1] Native SSE fast-path gate (files/sse_native: off | shadow |
         // on, default off) — see SseNative.
         com.openminis.app.provider.openai.SseNative.init(this)
+        // [W3-D1-body] Native request-body renderer gate (files/body_native:
+        // off | shadow | on, default off) — see BodyNative.
+        com.openminis.app.provider.openai.BodyNative.init(this)
         // [T-m13-fts-memory] In-process FTS5 associative store: init the
         // engine + prefs (default ON — the Node server's boot/RAM/timeouts
         // are measured; see FtsMemoryIndex).

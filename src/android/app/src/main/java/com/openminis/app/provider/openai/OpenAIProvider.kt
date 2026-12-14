@@ -577,6 +577,10 @@ class OpenAIProvider private constructor(
     ): Flow<LLMStreamChunk> = callbackFlow {
         // [Э4-round-cost] The window starts here: budget+plan+message-tree.
         val bodyBuildStart = System.currentTimeMillis()
+        // [W3-D1-body] Only the chat/completions path has a native renderer;
+        // the other two leave both null (no `body_native` work done).
+        var bodyStats: BodyNative.Stats? = null
+        var nativeEncoded: BodyNative.Encoded? = null
         val body = if (isCodexImageModel) {
             // [T-gpt-image2-codex-backend-route-android] gpt-image-2 on an
             // OpenAI OAuth (Codex) instance is driven through the Codex backend
@@ -602,7 +606,10 @@ class OpenAIProvider private constructor(
             )
             buildCodexImageBody(messages)
         } else if (usesChatCompletionsAPI) {
-            buildRequestBody(messages, systemPrompt, maxTokens, stream = true, temperature = temperature, imageParts = imageParts, tools = tools, thinkingLevel = thinkingLevel)
+            val built = buildRequestBody(messages, systemPrompt, maxTokens, stream = true, temperature = temperature, imageParts = imageParts, tools = tools, thinkingLevel = thinkingLevel)
+            bodyStats = built.stats
+            nativeEncoded = built.encoded
+            built.json
         } else {
             buildResponsesAPIBody(messages, systemPrompt, maxTokens, stream = true, tools = tools, thinkingLevel = thinkingLevel)
         }
@@ -617,8 +624,34 @@ class OpenAIProvider private constructor(
         // string for long agent loops with heavy tool outputs. Stacked, that
         // pushed memory-tight devices (HONOR PTP-AN00) past the OOM line.
         val toStringStart = System.currentTimeMillis()
-        val bodyStr = body.toString()
+        val legacyBodyStr = body.toString()
         val toStringMs = System.currentTimeMillis() - toStringStart
+        // [W3-D1-body] Render this request from the record streams (one JNI
+        // call, messages only). SHADOW: legacy still drives; the native bytes
+        // are compared against the legacy string byte-for-byte and counted in
+        // the single `bodyNative` summary line. ON: the native bytes ARE the
+        // body. A null render (unsupported shape) keeps legacy untouched.
+        val nativeBytes = if (bodyStats != null && nativeEncoded != null) {
+            BodyNative.render(bodyStats, nativeEncoded)
+        } else {
+            null
+        }
+        val bodyStr: String = if (nativeBytes != null && bodyStats?.mode == BodyNative.Mode.ON) {
+            String(nativeBytes, Charsets.UTF_8)
+        } else {
+            legacyBodyStr
+        }
+        if (bodyStats != null) {
+            if (bodyStats.mode == BodyNative.Mode.SHADOW) {
+                BodyNative.compare(
+                    bodyStats,
+                    nativeBytes,
+                    legacyBodyStr.toByteArray(Charsets.UTF_8),
+                    toStringMs * 1_000_000L,
+                )
+            }
+            BodyNative.logSummary(bodyStats, model.id)
+        }
         val request = buildRequest(bodyStr)
         // [W1-headermap-lazy] The map's only consumers (LLMRequestLog entries)
         // live inside BuildConfig.DEBUG blocks — build on demand instead of
@@ -1641,6 +1674,18 @@ class OpenAIProvider private constructor(
         return LLMResponse(text, "end_turn", null, attachments)
     }
 
+    /**
+     * [W3-D1-body] The chat/completions body plus this request's native-render
+     * inputs. [stats] is null when the `body_native` gate is off (or the native
+     * library is absent) — then [encoded] is null too and the caller must not
+     * touch the native path at all.
+     */
+    private class BuiltRequestBody(
+        val json: JSONObject,
+        val stats: BodyNative.Stats?,
+        val encoded: BodyNative.Encoded?,
+    )
+
     private fun buildRequestBody(
         messages: List<LLMMessage>,
         systemPrompt: String?,
@@ -1650,7 +1695,10 @@ class OpenAIProvider private constructor(
         imageParts: List<LLMMessage.ImagePart>,
         tools: List<AgentToolDefinition> = emptyList(),
         thinkingLevel: ThinkingLevel = ThinkingLevel.OFF,
-    ): JSONObject {
+    ): BuiltRequestBody {
+        // [W3-D1-body] Null unless files/body_native says shadow|on and
+        // libminiscore is loaded — every native branch below is skipped then.
+        val bodyStats = BodyNative.newStats()
         // [T-request-byte-budget] Final size gate at the provider boundary.
         // A tool-heavy session accumulates large file_read / grep / shell
         // tool_results in history; ImageBudget already caps image bytes here,
@@ -1990,6 +2038,38 @@ class OpenAIProvider private constructor(
         // "Duplicate value for tool_call_id ... in message[N]" whenever
         // any id repeats across the full messages array.
         globallyDedupeToolCallIds(messagesArray)
+        // [W3-D1-body] Snapshot the header as org.json would serialize it —
+        // WITHOUT `messages` — and hand the record writer the same inputs the
+        // loop above used. The snapshot is what makes the native body
+        // `{header + native messages}` byte-comparable with `body.toString()`:
+        // org.json emits members in insertion order and `messages` is last.
+        // Passthrough merge (below) can append keys after `messages`, so it
+        // (and only it) disables the native path for the request.
+        var bodyEncoded: BodyNative.Encoded? = null
+        if (bodyStats != null &&
+            !BodyNative.passthroughApplies(chatExtraBody, isOAuth, forceChatCompletions)
+        ) {
+            val headerJson = body.toString()
+            val headerMembers = if (headerJson.length >= 2) {
+                headerJson.substring(1, headerJson.length - 1)
+            } else {
+                ""
+            }
+            bodyEncoded = BodyNative.encode(
+                messages = budgetedMessages,
+                systemPrompt = systemPrompt,
+                headerMembers = headerMembers,
+                echoReasoning = echoReasoning,
+                placeholderAllowed = placeholderAllowed,
+                supportsImages = supportsImages,
+                legacyImagePartsNonEmpty = imageParts.isNotEmpty(),
+                capId = ::capChatToolCallId,
+                wireImage = { data, mime ->
+                    val wire = com.openminis.app.provider.ImageBudget.wire(data, mime)
+                    wire.mime to wire.base64
+                },
+            )
+        }
         body.put("messages", messagesArray)
 
         // [T-android-model-use-passthrough-mode GH#72] Merge user-supplied extra
@@ -1998,7 +2078,7 @@ class OpenAIProvider private constructor(
         // stray override can't misroute. Mirrors generateImage's merge + iOS.
         mergeChatExtraBody(body)
 
-        return body
+        return BuiltRequestBody(body, bodyStats, bodyEncoded)
     }
 
     /**

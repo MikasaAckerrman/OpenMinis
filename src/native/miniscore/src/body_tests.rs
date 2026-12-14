@@ -326,3 +326,145 @@ fn body_errors_never_garbage() {
         RenderError::BadHeaderKind(7)
     );
 }
+
+// ---- [W3-D1-body] cross-language vectors: the Kotlin writer (BodyNativeTest)
+// must emit EXACTLY these streams, and each must render to the wire JSON
+// pinned here. The Kotlin side stores the same streams as hex constants; this
+// test fails if the Rust renderer's bytes drift from what Kotlin writes, and
+// the Kotlin test fails if the writer drifts from these vectors. Regenerate
+// the Kotlin hex block with:
+//
+//   cargo test regenerate_body_kotlin_vectors -- --ignored --nocapture
+
+/// (name, header stream, messages stream, expected body JSON)
+fn kotlin_vectors() -> Vec<(&'static str, Vec<u8>, Vec<u8>, &'static str)> {
+    // Every Kotlin `encode()` call writes the same header stream: one kind-10
+    // verbatim record carrying `body.toString()` without braces. Here the
+    // header is empty, so each expectation is `{"messages":…}`.
+    let empty_header = || {
+        let mut h = u32le(1);
+        h.push(10);
+        h.extend(field(""));
+        h
+    };
+
+    // 1. no system prompt, no history
+    let v1 = (u32le(0), r#"{"messages":[]}"#);
+
+    // 2. system prompt is a plain string (escapes owned by the renderer)
+    let text = "line1\nline2 \"q\" \\path\t\u{1}end";
+    let mut v2 = u32le(1);
+    v2.push(0);
+    v2.extend(field(text));
+    let v2 = (
+        v2,
+        r#"{"messages":[{"role":"system","content":"line1\nline2 \"q\" \\path\t\u0001end"}]}"#,
+    );
+
+    // 3. user content parts keep SOURCE order: text, then image_url
+    let mut v3 = u32le(1);
+    v3.push(1);
+    v3.push(1); // parts mode
+    v3.extend(u16le(2));
+    v3.push(0);
+    v3.extend(field("look"));
+    v3.push(1);
+    v3.extend(field("data:image/jpeg;base64,QkFTRTY0"));
+    let v3 = (
+        v3,
+        concat!(
+            r#"{"messages":[{"role":"user","content":["#,
+            r#"{"type":"text","text":"look"},"#,
+            r#"{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,QkFTRTY0"}}"#,
+            "]}]}",
+        ),
+    );
+
+    // 4. assistant echo: reasoning_content, content, tool_calls (args escaped)
+    let mut v4 = u32le(1);
+    v4.push(2);
+    v4.push(7);
+    v4.extend(field("why \"x\""));
+    v4.extend(field("done"));
+    v4.extend(u16le(1));
+    v4.extend(field("c1"));
+    v4.extend(field("file_read"));
+    v4.extend(field("{\"path\":\"/a\"}"));
+    let v4 = (
+        v4,
+        concat!(
+            r#"{"messages":[{"role":"assistant","reasoning_content":"why \"x\"","#,
+            r#""content":"done","tool_calls":[{"id":"c1","type":"function","function":{"#,
+            r#""name":"file_read","arguments":"{\"path\":\"/a\"}"}}]}]}"#,
+        ),
+    );
+
+    // 5. tool rows: name optional; no user content row when nothing to say
+    let mut v5 = u32le(2);
+    v5.push(3);
+    v5.extend(field("c1"));
+    v5.push(0);
+    v5.extend(field("ok"));
+    v5.push(3);
+    v5.extend(field("c2"));
+    v5.push(1);
+    v5.extend(field("shell_execute"));
+    v5.extend(field("out\n"));
+    let v5 = (
+        v5,
+        concat!(
+            r#"{"messages":[{"role":"tool","tool_call_id":"c1","content":"ok"},"#,
+            r#"{"role":"tool","tool_call_id":"c2","name":"shell_execute","content":"out\n"}]}"#,
+        ),
+    );
+
+    // 6. the legacy plain-text assistant row carries an EMPTY content string
+    //    (Kotlin writes flags=content + ""), plus system and a tool row.
+    let mut v6 = u32le(3);
+    v6.push(0);
+    v6.extend(field("You are Minis."));
+    v6.push(2);
+    v6.push(1);
+    v6.extend(field(""));
+    v6.push(3);
+    v6.extend(field("c1"));
+    v6.push(0);
+    v6.extend(field("r"));
+    let v6 = (
+        v6,
+        concat!(
+            r#"{"messages":[{"role":"system","content":"You are Minis."},"#,
+            r#"{"role":"assistant","content":""},"#,
+            r#"{"role":"tool","tool_call_id":"c1","content":"r"}]}"#,
+        ),
+    );
+
+    vec![
+        ("empty", empty_header(), v1.0, v1.1),
+        ("system_text", empty_header(), v2.0, v2.1),
+        ("user_parts", empty_header(), v3.0, v3.1),
+        ("assistant_tool_calls", empty_header(), v4.0, v4.1),
+        ("tool_rows", empty_header(), v5.0, v5.1),
+        ("mixed_legacy_assistant", empty_header(), v6.0, v6.1),
+    ]
+}
+
+#[test]
+fn kotlin_vectors_render_to_the_pinned_wire_json() {
+    for (name, header, messages, expected) in kotlin_vectors() {
+        let out = render_body_openai(&header, &messages)
+            .unwrap_or_else(|e| panic!("{name}: renderer refused the vector: {e:?}"));
+        assert_eq!(String::from_utf8(out).unwrap(), expected, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "prints the Kotlin BodyNativeTest hex block on demand"]
+fn regenerate_body_kotlin_vectors() {
+    println!("// ---- generated from kotlin_vectors() in body_tests.rs ----");
+    for (name, header, messages, expected) in kotlin_vectors() {
+        let h: String = header.iter().map(|b| format!("{b:02x}")).collect();
+        let m: String = messages.iter().map(|b| format!("{b:02x}")).collect();
+        println!("// {name}\n// expected: {expected}\n// header: {h}\n// messages: {m}\n");
+    }
+}
