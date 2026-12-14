@@ -66,7 +66,7 @@ fn user_text_and_parts() {
     let expected = concat!(
         "[{\"role\":\"user\",\"content\":[",
         "{\"type\":\"text\",\"text\":\"look\"},",
-        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,QkFTRTY0\"}}",
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image\\/jpeg;base64,QkFTRTY0\"}}",
         "]}]",
     );
     assert_eq!(String::from_utf8(out).unwrap(), expected);
@@ -90,7 +90,7 @@ fn assistant_reasoning_content_and_tool_calls() {
         "\"reasoning_content\":\"why \\\"x\\\"\",",
         "\"content\":\"done\",",
         "\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":",
-        "{\"name\":\"file_read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\"}\"}}]}]",
+        "{\"name\":\"file_read\",\"arguments\":\"{\\\"path\\\":\\\"\\/a\\\"}\"}}]}]",
     );
     assert_eq!(String::from_utf8(out).unwrap(), expected);
 
@@ -183,6 +183,67 @@ fn message_errors_never_garbage() {
     rec.push(1);
     rec.extend(field("data:x;base64,\""));
     assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(1));
+}
+
+#[test]
+fn slash_is_escaped_like_android_org_json() {
+    // [review-F1] Android's JSONStringer sends '/', '"' and '\' through one
+    // branch: every slash in the legacy body's strings is "\/" on the wire.
+    let mut rec = u32le(1);
+    rec.push(0);
+    rec.extend(field("a/b"));
+    assert_eq!(
+        String::from_utf8(render_messages_openai(&rec).unwrap()).unwrap(),
+        "[{\"role\":\"system\",\"content\":\"a\\/b\"}]"
+    );
+
+    // The image data URI is spliced from the record stream: the mime
+    // separator AND every base64 slash must be escaped, '=' stays plain.
+    let mut rec = u32le(1);
+    rec.push(1);
+    rec.push(1);
+    rec.extend(u16le(1));
+    rec.push(1);
+    rec.extend(field("data:image/png;base64,ab/cd=="));
+    assert_eq!(
+        String::from_utf8(render_messages_openai(&rec).unwrap()).unwrap(),
+        concat!(
+            "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":",
+            "{\"url\":\"data:image\\/png;base64,ab\\/cd==\"}}]}]",
+        )
+    );
+
+    // The record carries `input.toString()`; on Android that JSON already
+    // escaped its slashes, so escaping it as a STRING value doubles the
+    // backslash: "\/" → "\\\/" — exactly what JSONObject.put("arguments",
+    // args.toString()) emits on the legacy path.
+    let mut rec = u32le(1);
+    rec.push(2);
+    rec.push(4); // assistant, tool_calls only
+    rec.extend(u16le(1));
+    rec.extend(field("c1"));
+    rec.extend(field("t"));
+    rec.extend(field(r#"{"path":"\/a"}"#));
+    assert_eq!(
+        String::from_utf8(render_messages_openai(&rec).unwrap()).unwrap(),
+        concat!(
+            r#"[{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"t","arguments":"#,
+            r#""{\"path\":\"\\\/a\"}"}}]}]"#,
+        )
+    );
+}
+
+#[test]
+fn extra_records_after_the_declared_count_are_refused() {
+    // [review-F5] msg_count says one, a second record follows. Rendering the
+    // first and dropping the tail would emit a VALID but truncated body; ON
+    // has no shadow compare to catch it, so the renderer refuses instead.
+    let mut rec = u32le(1);
+    rec.push(0);
+    rec.extend(field("one"));
+    rec.push(0);
+    rec.extend(field("two"));
+    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::Truncated);
 }
 
 // ---- [W3-A2b/A2c] full-body goldens ----
@@ -375,7 +436,7 @@ fn kotlin_vectors() -> Vec<(&'static str, Vec<u8>, Vec<u8>, &'static str)> {
         concat!(
             r#"{"messages":[{"role":"user","content":["#,
             r#"{"type":"text","text":"look"},"#,
-            r#"{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,QkFTRTY0"}}"#,
+            r#"{"type":"image_url","image_url":{"url":"data:image\/jpeg;base64,QkFTRTY0"}}"#,
             "]}]}",
         ),
     );
@@ -395,7 +456,7 @@ fn kotlin_vectors() -> Vec<(&'static str, Vec<u8>, Vec<u8>, &'static str)> {
         concat!(
             r#"{"messages":[{"role":"assistant","reasoning_content":"why \"x\"","#,
             r#""content":"done","tool_calls":[{"id":"c1","type":"function","function":{"#,
-            r#""name":"file_read","arguments":"{\"path\":\"/a\"}"}}]}]}"#,
+            r#""name":"file_read","arguments":"{\"path\":\"\/a\"}"}}]}]}"#,
         ),
     );
 

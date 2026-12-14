@@ -74,11 +74,21 @@ pub enum RenderError {
 /// Escape a UTF-8 string into JSON string CONTENT (no surrounding quotes),
 /// single pass, \uXXXX for control chars — byte-for-byte compatible with
 /// org.json's escaping for the inputs the app sends (see golden tests).
+///
+/// [review-F1] Android's org.json is NOT the RFC-minimal writer: libcore
+/// `JSONStringer.string` sends '"' (34), '/' (47) and '\' (92) through one
+/// branch that emits a backslash before the character. The legacy body under
+/// comparison is produced by `JSONObject.toString()`, so every '/' — paths in
+/// tool arguments, `data:image/jpeg;base64,...` URLs, base64 payloads — must
+/// be escaped here too, or the wire bytes differ from the legacy strings on
+/// every real request. RFC 8259 makes this optional; Android's choice is the
+/// reference.
 pub fn json_escape_into(out: &mut Vec<u8>, s: &str) {
     for c in s.chars() {
         match c {
             '"' => out.extend_from_slice(b"\\\""),
             '\\' => out.extend_from_slice(b"\\\\"),
+            '/' => out.extend_from_slice(b"\\/"),
             '\n' => out.extend_from_slice(b"\\n"),
             '\r' => out.extend_from_slice(b"\\r"),
             '\t' => out.extend_from_slice(b"\\t"),
@@ -193,6 +203,13 @@ fn write_messages_array(out: &mut Vec<u8>, records: &[u8]) -> Result<(), RenderE
             r => return Err(RenderError::BadRole(r)),
         }
     }
+    // [review-F5] The record stream must end exactly here: a Kotlin counter
+    // bug that emits MORE records than msg_count would otherwise render a
+    // valid but silently truncated body — and ON has no shadow compare to
+    // catch it.
+    if c.i != records.len() {
+        return Err(RenderError::Truncated);
+    }
     out.push(b']');
     Ok(())
 }
@@ -227,7 +244,16 @@ fn write_user(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Result<(), RenderError> 
                             return Err(RenderError::BadPartKind(kind));
                         }
                         out.extend_from_slice(b"{\"type\":\"image_url\",\"image_url\":{\"url\":\"");
-                        out.extend_from_slice(url);
+                        // [review-F1] Data URIs are ASCII by contract, but
+                        // org.json escapes every '/' (the mime separator AND
+                        // base64 slashes) — splice them escaped, not raw.
+                        for &b in url {
+                            if b == b'/' {
+                                out.extend_from_slice(b"\\/");
+                            } else {
+                                out.push(b);
+                            }
+                        }
                         out.extend_from_slice(b"\"}}");
                     }
                     k => return Err(RenderError::BadPartKind(k)),
