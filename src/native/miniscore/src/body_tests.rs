@@ -1,11 +1,16 @@
-//! [W3-A2] Golden pins: the renderer's output must be byte-compatible with
-//! the org.json tree the Kotlin loop builds (verified against real shapes
-//! from the app's wire: text parts, tool_use with wire-cache args, tool
-//! results with images, user attachments, escaped text).
+//! [W3-A2c] Golden pins: the renderer's output must match the openai-chat JSON
+//! that `buildRequestBody` serializes today (OpenAIProvider.kt:1644–2002) —
+//! string contents, role-specific records, verbatim header splice, escapes.
 
 use super::body::*;
 
+fn u16le(v: u16) -> Vec<u8> {
+    v.to_le_bytes().to_vec()
+}
 fn u32le(v: u32) -> Vec<u8> {
+    v.to_le_bytes().to_vec()
+}
+fn i64le(v: i64) -> Vec<u8> {
     v.to_le_bytes().to_vec()
 }
 fn field(s: &str) -> Vec<u8> {
@@ -16,115 +21,171 @@ fn field(s: &str) -> Vec<u8> {
 
 #[test]
 fn empty_messages() {
-    let rec = u32le(0);
-    assert_eq!(render_messages_openai(&rec).unwrap(), b"[]");
+    assert_eq!(render_messages_openai(&u32le(0)).unwrap(), b"[]");
+    // empty stream is not a valid record stream: count itself is truncated
+    assert_eq!(render_messages_openai(&[]).unwrap_err(), RenderError::Truncated);
 }
 
 #[test]
-fn user_text_message_with_escapes() {
-    // content carries newline, quote, backslash, tab, control char
+fn system_text_is_a_plain_string() {
     let text = "line1\nline2 \"q\" \\path\t\u{1}end";
     let mut rec = u32le(1);
-    rec.push(1); // user
-    rec.push(1); // one part
-    rec.push(0); // text
+    rec.push(0); // system
     rec.extend(field(text));
     let out = render_messages_openai(&rec).unwrap();
     let expected = concat!(
-        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"",
-        "line1\\nline2 \\\"q\\\" \\\\path\\t\\u0001end\"}]}]",
+        "[{\"role\":\"system\",\"content\":\"",
+        "line1\\nline2 \\\"q\\\" \\\\path\\t\\u0001end\"}]",
     );
     assert_eq!(String::from_utf8(out).unwrap(), expected);
 }
 
 #[test]
-fn assistant_tool_use_args_verbatim() {
-    // args come from the wire cache ALREADY-ESCAPED: {"path":"/a"} must be
-    // emitted verbatim (no double-escaping).
-    let args = "{\"path\":\"/a\"}";
+fn user_text_and_parts() {
+    // string content
+    let mut rec = u32le(1);
+    rec.push(1);
+    rec.push(0); // mode string
+    rec.extend(field("hi \"there\""));
+    let out = render_messages_openai(&rec).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "[{\"role\":\"user\",\"content\":\"hi \\\"there\\\"\"}]"
+    );
+
+    // content parts keep SOURCE order: text, then image_url
+    let mut rec = u32le(1);
+    rec.push(1);
+    rec.push(1); // mode parts
+    rec.extend(u16le(2));
+    rec.push(0); // text part
+    rec.extend(field("look"));
+    rec.push(1); // image part
+    rec.extend(field("data:image/jpeg;base64,QkFTRTY0"));
+    let out = render_messages_openai(&rec).unwrap();
+    let expected = concat!(
+        "[{\"role\":\"user\",\"content\":[",
+        "{\"type\":\"text\",\"text\":\"look\"},",
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,QkFTRTY0\"}}",
+        "]}]",
+    );
+    assert_eq!(String::from_utf8(out).unwrap(), expected);
+}
+
+#[test]
+fn assistant_reasoning_content_and_tool_calls() {
+    // args is JSON TEXT and rides as an escaped STRING (wire contract).
     let mut rec = u32le(1);
     rec.push(2); // assistant
-    rec.push(1);
-    rec.push(1); // tool_use
-    let mut payload = field("call_9");
-    payload.extend(field("file_read"));
-    payload.extend(field(args));
-    rec.extend(u32le(payload.len() as u32));
-    rec.extend(payload);
+    rec.push(7); // content | reasoning | tool_calls
+    rec.extend(field("why \"x\""));
+    rec.extend(field("done"));
+    rec.extend(u16le(1));
+    rec.extend(field("c1"));
+    rec.extend(field("file_read"));
+    rec.extend(field("{\"path\":\"/a\"}"));
     let out = render_messages_openai(&rec).unwrap();
-    let expected = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"function\",\"id\":\"call_9\",\"function\":{\"name\":\"file_read\",\"arguments\":{\"path\":\"/a\"}}}]}]";
+    let expected = concat!(
+        "[{\"role\":\"assistant\",",
+        "\"reasoning_content\":\"why \\\"x\\\"\",",
+        "\"content\":\"done\",",
+        "\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":",
+        "{\"name\":\"file_read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\"}\"}}]}]",
+    );
     assert_eq!(String::from_utf8(out).unwrap(), expected);
+
+    // no flags → bare assistant row, still valid JSON
+    let mut rec = u32le(1);
+    rec.push(2);
+    rec.push(0);
+    assert_eq!(
+        String::from_utf8(render_messages_openai(&rec).unwrap()).unwrap(),
+        "[{\"role\":\"assistant\"}]"
+    );
 }
 
 #[test]
-fn tool_result_with_image_attachment() {
-    let mut rec = u32le(1);
-    rec.push(1); // user role carries tool results in this app's history
-    rec.push(1);
-    rec.push(2); // tool_result_text
-    let mut payload = field("call_9");
-    payload.extend(field("done, 3 matches"));
-    payload.push(1); // image attached
-    payload.extend(field("image/jpeg"));
-    payload.extend(field("QkFTRTY0")); // "BASE64"
-    rec.extend(u32le(payload.len() as u32));
-    rec.extend(payload);
-    let out = render_messages_openai(&rec).unwrap();
-    let expected = "[{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_9\",\"content\":[{\"type\":\"text\",\"text\":\"done, 3 matches\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,QkFTRTY0\"}}]}]}]";
-    assert_eq!(String::from_utf8(out).unwrap(), expected);
-}
-
-#[test]
-fn bare_image_and_truncated_records() {
-    // bare image part
-    let mut rec = u32le(1);
-    rec.push(1);
-    rec.push(1);
+fn tool_message_name_optional() {
+    let mut rec = u32le(2);
     rec.push(3);
-    let mut img_payload = field("image/png");
-    img_payload.extend(field("aGk="));
-    rec.extend(u32le(img_payload.len() as u32));
-    rec.extend(img_payload);
+    rec.extend(field("c1"));
+    rec.push(0); // no name
+    rec.extend(field("ok"));
+    rec.push(3);
+    rec.extend(field("c2"));
+    rec.push(1);
+    rec.extend(field("shell_execute"));
+    rec.extend(field("out\n"));
     let out = render_messages_openai(&rec).unwrap();
-    assert!(String::from_utf8(out).unwrap().contains("\"url\":\"data:image/png;base64,aGk=\""));
-
-    // truncated record stream → error, never garbage
-    let err = render_messages_openai(&rec[..4]).unwrap_err();
-    assert_eq!(err, RenderError::Truncated);
-    // unknown role → error
-    let mut bad = u32le(1);
-    bad.push(9);
-    bad.push(0);
-    assert_eq!(render_messages_openai(&bad).unwrap_err(), RenderError::BadRole(9));
+    let expected = concat!(
+        "[{\"role\":\"tool\",\"tool_call_id\":\"c1\",\"content\":\"ok\"},",
+        "{\"role\":\"tool\",\"tool_call_id\":\"c2\",\"name\":\"shell_execute\",",
+        "\"content\":\"out\\n\"}]",
+    );
+    assert_eq!(String::from_utf8(out).unwrap(), expected);
 }
 
 #[test]
 fn multi_message_mixed() {
-    let mut rec = u32le(2);
-    // system, text
-    rec.push(0);
-    rec.push(1);
+    let mut rec = u32le(3);
     rec.push(0);
     rec.extend(field("You are Minis."));
-    // assistant, tool_use
+    rec.push(2); // assistant, no flags
+    rec.push(0);
+    rec.push(3); // tool
+    rec.extend(field("c1"));
+    rec.push(0);
+    rec.extend(field("r"));
+    assert_eq!(
+        String::from_utf8(render_messages_openai(&rec).unwrap()).unwrap(),
+        "[{\"role\":\"system\",\"content\":\"You are Minis.\"},{\"role\":\"assistant\"},\
+         {\"role\":\"tool\",\"tool_call_id\":\"c1\",\"content\":\"r\"}]"
+    );
+}
+
+#[test]
+fn message_errors_never_garbage() {
+    // truncated right after msg_count
+    let mut rec = u32le(1);
+    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::Truncated);
+    // unknown role
+    rec.push(9);
+    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadRole(9));
+    // unknown user mode
+    let mut rec = u32le(1);
+    rec.push(1);
     rec.push(2);
+    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(2));
+    // unknown part kind (record carries the length field, then the kind is refused)
+    let mut rec = u32le(1);
     rec.push(1);
     rec.push(1);
-    let mut payload = field("c1");
-    payload.extend(field("shell_execute"));
-    payload.extend(field("{}"));
-    rec.extend(u32le(payload.len() as u32));
-    rec.extend(payload);
-    let out = render_messages_openai(&rec).unwrap();
-    let expected = "[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are Minis.\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"function\",\"id\":\"c1\",\"function\":{\"name\":\"shell_execute\",\"arguments\":{}}}]}]";
-    assert_eq!(String::from_utf8(out).unwrap(), expected);
+    rec.extend(u16le(1));
+    rec.push(7);
+    rec.extend(u32le(0));
+    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(7));
+    // unknown assistant flag bit
+    let mut rec = u32le(1);
+    rec.push(2);
+    rec.push(8);
+    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(8));
+    // tool has_name must be 0/1
+    let mut rec = u32le(1);
+    rec.push(3);
+    rec.extend(field("c1"));
+    rec.push(2);
+    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(2));
+    // a raw image payload that could break JSON is refused, never spliced
+    let mut rec = u32le(1);
+    rec.push(1);
+    rec.push(1);
+    rec.extend(u16le(1));
+    rec.push(1);
+    rec.extend(field("data:x;base64,\""));
+    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(1));
 }
 
-// ---- [W3-A2b] full-body goldens: byte-compat with the org.json body ----
-
-fn i64le(v: i64) -> Vec<u8> {
-    v.to_le_bytes().to_vec()
-}
+// ---- [W3-A2b/A2c] full-body goldens ----
 
 #[test]
 fn full_body_golden_params_in_insertion_order() {
@@ -150,8 +211,6 @@ fn full_body_golden_params_in_insertion_order() {
     hdr.extend(field("auto")); // tool_choice
     let mut msg = u32le(1);
     msg.push(0);
-    msg.push(1);
-    msg.push(0);
     msg.extend(field("You are Minis."));
     let out = render_body_openai(&hdr, &msg).unwrap();
     let expected = concat!(
@@ -160,9 +219,50 @@ fn full_body_golden_params_in_insertion_order() {
         "\"thinking\":{\"type\":\"enabled\",\"reasoning_effort\":\"high\"},",
         "\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"file_read\"}}],",
         "\"tool_choice\":\"auto\",",
-        "\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are Minis.\"}]}]}",
+        "\"messages\":[{\"role\":\"system\",\"content\":\"You are Minis.\"}]}",
     );
     assert_eq!(String::from_utf8(out).unwrap(), expected);
+}
+
+#[test]
+fn header_verbatim_kind_splices_members() {
+    // One verbatim member block (the org.json header before `messages`).
+    let mut hdr = u32le(1);
+    hdr.push(10);
+    hdr.extend(field("\"model\":\"m\",\"stream\":true"));
+    assert_eq!(
+        String::from_utf8(render_body_openai(&hdr, &u32le(0)).unwrap()).unwrap(),
+        "{\"model\":\"m\",\"stream\":true,\"messages\":[]}"
+    );
+
+    // Mixed with structured params: order preserved, commas exact.
+    let mut hdr = u32le(3);
+    hdr.push(0);
+    hdr.extend(field("a"));
+    hdr.push(10);
+    hdr.extend(field("\"temperature\":0.2"));
+    hdr.push(3);
+    hdr.push(1);
+    assert_eq!(
+        String::from_utf8(render_body_openai(&hdr, &u32le(0)).unwrap()).unwrap(),
+        "{\"model\":\"a\",\"temperature\":0.2,\"stream\":true,\"messages\":[]}"
+    );
+
+    // Empty verbatim block is a no-op — no stray comma.
+    let mut hdr = u32le(1);
+    hdr.push(10);
+    hdr.extend(field(""));
+    assert_eq!(
+        String::from_utf8(render_body_openai(&hdr, &u32le(0)).unwrap()).unwrap(),
+        "{\"messages\":[]}"
+    );
+
+    // Declared length longer than the payload → truncated, never partial JSON.
+    let mut hdr = u32le(1);
+    hdr.push(10);
+    hdr.extend(u32le(5));
+    hdr.extend_from_slice(b"ab");
+    assert_eq!(render_body_openai(&hdr, &u32le(0)).unwrap_err(), RenderError::Truncated);
 }
 
 #[test]

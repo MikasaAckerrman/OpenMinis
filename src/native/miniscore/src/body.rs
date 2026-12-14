@@ -1,37 +1,72 @@
-//! [W3-A2] R1 phase one: one-pass wire rendering of the OpenAI chat-completions
-//! `messages` array from a COMPACT RECORD STREAM.
+//! [W3-A2c] One-pass rendering of the OpenAI chat-completions request body from
+//! a COMPACT RECORD STREAM — the shapes match what the production
+//! `buildRequestBody` emits today (OpenAIProvider.kt:1644–2002).
 //!
 //! Kotlin builds the record stream with plain byte writes (no JSON tree, no
 //! escapes — this module owns ALL JSON escaping), then a single call renders
-//! the array. The full-body render (model/tools/params + straight-to-bytes,
-//! eliminating body.toString()) is A2b; this slice replaces the per-round
-//! JSONObject tree of the history alone — the dominant allocation.
+//! the body. The header rides as ONE VERBATIM member block (kind 10): Kotlin
+//! serializes the org.json header before `messages` is added and hands the
+//! member list over already-escaped, so thinking params / extra body / tools
+//! keep one source of truth and cannot diverge between languages.
 //!
-//! Record format (little-endian, length-prefixed):
+//! Record format (little-endian, length-prefixed) — v2, role-specific:
+//!
+//! Header stream:
+//!   u32 param_count
+//!   per param:
+//!     u8 kind:
+//!       0 model                 u32 len, utf8  → "model":"<escaped>"
+//!       1 max_tokens            i64 LE        → "max_tokens":N
+//!       2 max_completion_tokens i64 LE        → "max_completion_tokens":N
+//!       3 stream                u8 0/1        → "stream":true|false
+//!       4 temperature           u32 len, VERBATIM number token (charset-checked)
+//!       5 stream_options_include_usage u8 0/1 → "stream_options":{"include_usage":…}
+//!       6 tools                 u32 len, VERBATIM JSON (wire cache)
+//!       7 tool_choice           u32 len, utf8  → "tool_choice":"<escaped>"
+//!       8 custom_json           u32 klen, key, u32 vlen, VERBATIM value
+//!       9 custom_str            u32 klen, key, u32 vlen, utf8 (escaped here)
+//!      10 header_verbatim       u32 len, raw member bytes:
+//!                               Kotlin's `body.toString()` WITHOUT the outer
+//!                               braces (comma-separated members, already
+//!                               escaped). len 0 is a no-op. Spliced verbatim.
+//!
+//! Messages stream:
 //!   u32 msg_count
 //!   per message:
 //!     u8 role: 0=system 1=user 2=assistant 3=tool
-//!     u8 part_count
-//!     per part:
-//!       u8 kind: 0=text 1=tool_use 2=tool_result_text 3=image
-//!       u32 len, payload bytes:
-//!         text:            raw UTF-8
-//!         tool_use:        u8 separate: id_len u32, id, name_len u32, name,
-//!                          args_len u32, args_raw (already-escaped JSON text
-//!                          from the wire cache — emitted verbatim)
-//!         tool_result_text: u8 separate: tool_use_id_len u32, tool_use_id,
-//!                          text raw UTF-8
-//!         image:            mime_len u32, mime, data_len u32, BASE64 payload
-//!                           (Kotlin sends the memoized b64 string verbatim)
+//!     role 0 system:    u32 len, text → {"role":"system","content":"<esc>"}
+//!     role 1 user:      u8 mode
+//!                         0: u32 len, text → {"role":"user","content":"<esc>"}
+//!                         1: u16 n, parts (content array, SOURCE ORDER):
+//!                              u8 kind 0 text:      u32 len, text
+//!                              u8 kind 1 image_url: u32 len, full data URI
+//!                                ("data:<mime>;base64,<b64>" — raw-safe ASCII,
+//!                                 emitted verbatim; quotes/backslashes refuse)
+//!     role 2 assistant: u8 flags (bit0 content, bit1 reasoning_content,
+//!                                bit2 tool_calls; other bits refuse)
+//!                         bit1: u32 len, text  → ,"reasoning_content":"<esc>"
+//!                         bit0: u32 len, text  → ,"content":"<esc>"
+//!                         bit2: u16 n, calls:
+//!                               u32 id_len, id, u32 name_len, name,
+//!                               u32 args_len, args (JSON text → escaped string)
+//!                               → ,"tool_calls":[{"id":"…","type":"function",
+//!                                  "function":{"name":"…","arguments":"<esc>"}}]
+//!     role 3 tool:      u32 id_len, id; u8 has_name; [u32 name_len, name];
+//!                       u32 content_len, content
+//!                       → {"role":"tool","tool_call_id":"…"[,"name":"…"],
+//!                          "content":"<esc>"}
 
 #[derive(Debug, PartialEq)]
 pub enum RenderError {
     Truncated,
     BadRole(u8),
+    /// Message-scoped kind byte is not one this module knows (user mode, part
+    /// kind, assistant flags, tool has_name). Also refuses raw image payloads
+    /// that could break JSON.
     BadPartKind(u8),
-    /// Header record stream (A2b): unknown param kind or bad boolean value.
+    /// Header record stream: unknown param kind or bad boolean value.
     BadHeaderKind(u8),
-    /// Header record stream (A2b): the verbatim temperature token contains
+    /// Header record stream: the verbatim temperature token contains
     /// characters that cannot appear in a JSON number — refuse, never emit.
     BadNumberToken,
 }
@@ -60,6 +95,12 @@ pub fn json_escape_into(out: &mut Vec<u8>, s: &str) {
     }
 }
 
+/// Raw (already-escaped) payload safety: printable ASCII without `"` or `\`.
+/// Data URIs (`data:<mime>;base64,<b64>`) are made of these by construction.
+fn raw_json_safe(b: &[u8]) -> bool {
+    b.iter().all(|&x| x >= 0x20 && x != b'"' && x != b'\\')
+}
+
 struct Cursor<'a> {
     b: &'a [u8],
     i: usize,
@@ -72,6 +113,14 @@ impl<'a> Cursor<'a> {
         }
         let v = self.b[self.i];
         self.i += 1;
+        Ok(v)
+    }
+    fn u16(&mut self) -> Result<u16, RenderError> {
+        if self.i + 2 > self.b.len() {
+            return Err(RenderError::Truncated);
+        }
+        let v = u16::from_le_bytes([self.b[self.i], self.b[self.i + 1]]);
+        self.i += 2;
         Ok(v)
     }
     fn u32(&mut self) -> Result<u32, RenderError> {
@@ -106,17 +155,24 @@ impl<'a> Cursor<'a> {
 }
 
 /// Render the `messages` array (openai-chat dialect). Output is a complete
-/// JSON array literal, byte-compatible with the org.json tree Kotlin builds
-/// (golden tests pin this).
+/// JSON array literal; golden tests pin the exact bytes.
 pub fn render_messages_openai(records: &[u8]) -> Result<Vec<u8>, RenderError> {
     let mut out = Vec::with_capacity(records.len() * 2 + 16);
     write_messages_array(&mut out, records)?;
     Ok(out)
 }
 
+/// Length-prefixed UTF-8 payload, escaped into the output (no quotes added).
+fn write_escaped_payload(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Result<(), RenderError> {
+    let n = c.u32()? as usize;
+    let s = c.take_str(n)?;
+    json_escape_into(out, s);
+    Ok(())
+}
+
 /// Shared `messages` array writer — the standalone messages render and the
-/// full-body render (A2b) emit the same bytes from the same record stream.
-fn write_messages_array(mut out: &mut Vec<u8>, records: &[u8]) -> Result<(), RenderError> {
+/// full-body render emit the same bytes from the same record stream.
+fn write_messages_array(out: &mut Vec<u8>, records: &[u8]) -> Result<(), RenderError> {
     let mut c = Cursor { b: records, i: 0 };
     let msg_count = c.u32()? as usize;
     out.push(b'[');
@@ -125,150 +181,167 @@ fn write_messages_array(mut out: &mut Vec<u8>, records: &[u8]) -> Result<(), Ren
             out.push(b',');
         }
         let role = c.u8()?;
-        let role_s = match role {
-            0 => "system",
-            1 => "user",
-            2 => "assistant",
-            3 => "tool",
-            _ => return Err(RenderError::BadRole(role)),
-        };
-        let part_count = c.u8()? as usize;
-        out.extend_from_slice(b"{\"role\":\"");
-        out.extend_from_slice(role_s.as_bytes());
-        out.extend_from_slice(b"\"");
-        if part_count == 0 {
-            out.extend_from_slice(b",\"content\":\"\"}");
-            continue;
-        }
-        // any parts → content is an array of typed parts (openai multimodal)
-        out.extend_from_slice(b",\"content\":[");
-        for p in 0..part_count {
-            if p > 0 {
-                out.push(b',');
+        match role {
+            0 => {
+                out.extend_from_slice(b"{\"role\":\"system\",\"content\":\"");
+                write_escaped_payload(&mut c, out)?;
+                out.extend_from_slice(b"\"}");
             }
-            let kind = c.u8()?;
-            let len = c.u32()? as usize;
-            match kind {
-                0 => {
-                    let text = c.take_str(len)?;
-                    out.extend_from_slice(b"{\"type\":\"text\",\"text\":\"");
-                    json_escape_into(&mut out, text);
-                    out.push(b'"');
-                    out.push(b'}');
-                }
-                1 => {
-                    // tool_use
-                    let id_len = c.u32()? as usize;
-                    let id = c.take_str(id_len)?;
-                    let name_len = c.u32()? as usize;
-                    let name = c.take_str(name_len)?;
-                    let args_len = c.u32()? as usize;
-                    let args = c.take_str(args_len)?;
-                    out.extend_from_slice(b"{\"type\":\"function\",\"id\":\"");
-                    json_escape_into(&mut out, id);
-                    out.extend_from_slice(b"\",\"function\":{\"name\":\"");
-                    json_escape_into(&mut out, name);
-                    out.extend_from_slice(b"\",\"arguments\":");
-                    // args is ALREADY-ESCAPED JSON text from the wire cache:
-                    // emit verbatim, no re-escaping (single source of truth).
-                    out.extend_from_slice(args.as_bytes());
-                    out.extend_from_slice(b"}}");
-                }
-                2 => {
-                    // tool result: content text + optional base64 image tail
-                    let tid_len = c.u32()? as usize;
-                    let tid = c.take_str(tid_len)?;
-                    let text_len = c.u32()? as usize;
-                    let text = c.take_str(text_len)?;
-                    out.extend_from_slice(b"{\"type\":\"tool_result\",\"tool_use_id\":\"");
-                    json_escape_into(&mut out, tid);
-                    out.extend_from_slice(b"\",\"content\":[{\"type\":\"text\",\"text\":\"");
-                    json_escape_into(&mut out, text);
-                    out.extend_from_slice(b"\"}");
-                    // optional attached image inside the SAME record payload:
-                    // u8 flag 0/1, then mime_len u32, mime, b64_len u32, b64
-                    let has_img = c.u8()?;
-                    if has_img == 1 {
-                        let mime_len = c.u32()? as usize;
-                        let mime = c.take_str(mime_len)?;
-                        let b64_len = c.u32()? as usize;
-                        let b64 = c.take_str(b64_len)?;
-                        out.extend_from_slice(b",{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:");
-                        json_escape_into(&mut out, mime);
-                        out.extend_from_slice(b";base64,");
-                        out.extend_from_slice(b64.as_bytes());
-                        out.extend_from_slice(b"\"}}");
-                    }
-                    out.push(b']');
-                    out.push(b'}');
-                }
-                3 => {
-                    // bare image part (user attachments)
-                    let mime_len = c.u32()? as usize;
-                    let mime = c.take_str(mime_len)?;
-                    let b64_len = c.u32()? as usize;
-                    let b64 = c.take_str(b64_len)?;
-                    out.extend_from_slice(b"{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:");
-                    json_escape_into(&mut out, mime);
-                    out.extend_from_slice(b";base64,");
-                    out.extend_from_slice(b64.as_bytes());
-                    out.extend_from_slice(b"\"}}");
-                }
-                k => return Err(RenderError::BadPartKind(k)),
-            }
+            1 => write_user(&mut c, out)?,
+            2 => write_assistant(&mut c, out)?,
+            3 => write_tool(&mut c, out)?,
+            r => return Err(RenderError::BadRole(r)),
         }
-        out.extend_from_slice(b"]}");
     }
     out.push(b']');
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// [W3-A2b] Full-body render: header params + tools + messages in ONE pass —
-// the remaining JSONObject tree in buildRequestBody (body.toString()) goes
-// away entirely.
-//
-// Kotlin emits the header as a record stream too, with params IN INSERTION
-// ORDER (org.json JSONObject preserves insertion order, so feeding records in
-// body.put order keeps the bytes identical — golden pins this). Values the
-// JVM already owns byte-exactly ride VERBATIM: temperature comes from
-// JSONObject.numberToString (Java owns float formatting; Rust never formats a
-// float), tools JSON from the wire cache (serialized once per distinct list).
-//
-// Header record stream (little-endian):
-//   u32 param_count
-//   per param:
-//     u8 kind:
-//       0 model         u32 len, utf8   → "model":"…"
-//       1 max_tokens    i64 LE          → "max_tokens":N
-//       2 max_completion_tokens i64 LE  → "max_completion_tokens":N
-//       3 stream        u8 0/1          → "stream":true|false
-//       4 temperature   u32 len, VERBATIM number token (numberToString)
-//       5 stream_options_include_usage u8 → "stream_options":{"include_usage":…}
-//       6 tools         u32 len, VERBATIM pre-serialized JSON
-//       7 tool_choice   u32 len, utf8   → "tool_choice":"…"
-//       8 custom_json   u32 klen, key, u32 vlen, VERBATIM value
-//                       (provider thinking/reasoning param objects)
-//       9 custom_str    u32 klen, key, u32 vlen, utf8 (escaped here)
-//                       → "<key>":"<escaped>"
-//   then: u32 msg_count… — the SAME record stream render_messages_openai eats.
+fn write_user(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Result<(), RenderError> {
+    out.extend_from_slice(b"{\"role\":\"user\",\"content\":");
+    match c.u8()? {
+        0 => {
+            out.push(b'"');
+            write_escaped_payload(c, out)?;
+            out.push(b'"');
+        }
+        1 => {
+            let n = c.u16()? as usize;
+            out.push(b'[');
+            for p in 0..n {
+                if p > 0 {
+                    out.push(b',');
+                }
+                let kind = c.u8()?;
+                let len = c.u32()? as usize;
+                match kind {
+                    0 => {
+                        let text = c.take_str(len)?;
+                        out.extend_from_slice(b"{\"type\":\"text\",\"text\":\"");
+                        json_escape_into(out, text);
+                        out.extend_from_slice(b"\"}");
+                    }
+                    1 => {
+                        let url = c.bytes(len)?;
+                        if !raw_json_safe(url) {
+                            return Err(RenderError::BadPartKind(kind));
+                        }
+                        out.extend_from_slice(b"{\"type\":\"image_url\",\"image_url\":{\"url\":\"");
+                        out.extend_from_slice(url);
+                        out.extend_from_slice(b"\"}}");
+                    }
+                    k => return Err(RenderError::BadPartKind(k)),
+                }
+            }
+            out.push(b']');
+        }
+        mode => return Err(RenderError::BadPartKind(mode)),
+    }
+    out.push(b'}');
+    Ok(())
+}
 
-/// Render the full openai-chat request body: `{"<params in insertion order>,
-/// "messages":[…]}` — byte-compatible with the org.json body Kotlin builds
-/// today (golden pins), without any JSONObject tree.
+const AS_CONTENT: u8 = 1;
+const AS_REASONING: u8 = 2;
+const AS_TOOL_CALLS: u8 = 4;
+
+fn write_assistant(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Result<(), RenderError> {
+    out.extend_from_slice(b"{\"role\":\"assistant\"");
+    let flags = c.u8()?;
+    if flags & !(AS_CONTENT | AS_REASONING | AS_TOOL_CALLS) != 0 {
+        return Err(RenderError::BadPartKind(flags));
+    }
+    // Key order mirrors buildRequestBody: reasoning_content, content, tool_calls.
+    if flags & AS_REASONING != 0 {
+        out.extend_from_slice(b",\"reasoning_content\":\"");
+        write_escaped_payload(c, out)?;
+        out.push(b'"');
+    }
+    if flags & AS_CONTENT != 0 {
+        out.extend_from_slice(b",\"content\":\"");
+        write_escaped_payload(c, out)?;
+        out.push(b'"');
+    }
+    if flags & AS_TOOL_CALLS != 0 {
+        let n = c.u16()? as usize;
+        out.extend_from_slice(b",\"tool_calls\":[");
+        for k in 0..n {
+            if k > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(b"{\"id\":\"");
+            write_escaped_payload(c, out)?;
+            out.extend_from_slice(b"\",\"type\":\"function\",\"function\":{\"name\":\"");
+            write_escaped_payload(c, out)?;
+            out.extend_from_slice(b"\",\"arguments\":\"");
+            write_escaped_payload(c, out)?;
+            out.extend_from_slice(b"\"}}");
+        }
+        out.push(b']');
+    }
+    out.push(b'}');
+    Ok(())
+}
+
+fn write_tool(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Result<(), RenderError> {
+    out.extend_from_slice(b"{\"role\":\"tool\",\"tool_call_id\":\"");
+    write_escaped_payload(c, out)?;
+    out.push(b'"');
+    match c.u8()? {
+        0 => {}
+        1 => {
+            out.extend_from_slice(b",\"name\":\"");
+            write_escaped_payload(c, out)?;
+            out.push(b'"');
+        }
+        v => return Err(RenderError::BadPartKind(v)),
+    }
+    out.extend_from_slice(b",\"content\":\"");
+    write_escaped_payload(c, out)?;
+    out.extend_from_slice(b"\"}");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// [W3-A2b/A2c] Full-body render: header params (or ONE verbatim member block)
+// plus messages in one pass — no JSONObject tree on the wire path.
+//
+// Kotlin emits the header with params IN INSERTION ORDER. Values the JVM owns
+// byte-exactly ride VERBATIM: temperature from numberToString (Java owns float
+// formatting), tools JSON from the wire cache, and kind 10 — the org.json
+// header serialized before `messages` was added. Golden tests pin the bytes.
+
+/// Render the full openai-chat request body:
+/// `{"<members in insertion order>,"messages":[…]}`.
 pub fn render_body_openai(header: &[u8], messages_records: &[u8]) -> Result<Vec<u8>, RenderError> {
     let mut c = Cursor { b: header, i: 0 };
     let count = c.u32()? as usize;
     let mut out = Vec::with_capacity(header.len() * 2 + messages_records.len() + 64);
     out.push(b'{');
-    for p in 0..count {
-        if p > 0 {
+    let mut wrote = false;
+    for _ in 0..count {
+        let kind = c.u8()?;
+        if kind == 10 {
+            let n = c.u32()? as usize;
+            let raw = c.bytes(n)?;
+            if raw.is_empty() {
+                continue;
+            }
+            if wrote {
+                out.push(b',');
+            }
+            out.extend_from_slice(raw);
+            wrote = true;
+            continue;
+        }
+        if wrote {
             out.push(b',');
         }
-        match c.u8()? {
+        wrote = true;
+        match kind {
             0 => {
                 out.extend_from_slice(b"\"model\":\"");
-                write_escaped_str(&mut c, &mut out)?;
+                write_escaped_payload(&mut c, &mut out)?;
                 out.push(b'"');
             }
             1 => {
@@ -316,7 +389,7 @@ pub fn render_body_openai(header: &[u8], messages_records: &[u8]) -> Result<Vec<
             }
             7 => {
                 out.extend_from_slice(b"\"tool_choice\":\"");
-                write_escaped_str(&mut c, &mut out)?;
+                write_escaped_payload(&mut c, &mut out)?;
                 out.push(b'"');
             }
             8 => {
@@ -343,19 +416,11 @@ pub fn render_body_openai(header: &[u8], messages_records: &[u8]) -> Result<Vec<
             v => return Err(RenderError::BadHeaderKind(v)),
         }
     }
-    if count > 0 {
+    if wrote {
         out.push(b',');
     }
     out.extend_from_slice(b"\"messages\":");
     write_messages_array(&mut out, messages_records)?;
     out.push(b'}');
     Ok(out)
-}
-
-/// Read a length-prefixed UTF-8 string and escape it into the output.
-fn write_escaped_str(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Result<(), RenderError> {
-    let n = c.u32()? as usize;
-    let s = c.take_str(n)?;
-    json_escape_into(out, s);
-    Ok(())
 }
