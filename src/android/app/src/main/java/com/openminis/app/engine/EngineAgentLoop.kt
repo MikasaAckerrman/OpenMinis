@@ -94,6 +94,16 @@ class EngineAgentLoop(
             ),
         )
         var round = 0
+        // [Pressure] Context fullness per round: the provider's last measured
+        // input tokens + an estimate of what the turn appended since. Log-only
+        // (TurnPressure), nothing here reads it.
+        val pressureWindow = gateway.contextWindowTokens
+        var pressureUsage: Int? = null
+        var pressureUsageEstimate = 0
+        onEngineEvent(
+            "[Pressure] round=0 " +
+                TurnPressure.of(workingHistory, null, 0, pressureWindow).describe(),
+        )
         while (true) {
             round++
             // [T-m12-cancel-semantics] Cooperative cancellation at the round
@@ -168,6 +178,18 @@ class EngineAgentLoop(
             // turn the history only grows (TurnWireStats). The history does
             // not change across the attempts below, so once per round.
             onEngineEvent("[Wire] round=$round ${TurnWireStats.measure(workingHistory).describe()}")
+            // [Pressure] Before the request leaves: measured usage of the last
+            // round + estimated additions, or a whole-history estimate until
+            // the first usage of the turn arrives.
+            onEngineEvent(
+                "[Pressure] round=$round " +
+                    TurnPressure.of(
+                        workingHistory,
+                        pressureUsage,
+                        pressureUsageEstimate,
+                        pressureWindow,
+                    ).describe(),
+            )
             attemptLoop@ while (true) {
                 streamFailure = null
                 // [T-engine-maxtokens-parity] production budget from the driver
@@ -287,6 +309,12 @@ class EngineAgentLoop(
                                 // [T-wire-stats] The usage lands next to the
                                 // round's sizes: how much of the input was a
                                 // cache read, per attempt.
+                                // [Pressure] The request's exact input size and
+                                // the history it was measured on: every later
+                                // round adds the delta between that estimate and
+                                // the history at request time.
+                                pressureUsage = event.inputTokens
+                                pressureUsageEstimate = TurnPressure.estimateTokens(workingHistory)
                                 onEngineEvent(
                                     "[Wire] round=$round usage attempt=$attempt " +
                                         "in=${event.inputTokens} out=${event.outputTokens} " +

@@ -64,6 +64,9 @@ class ProviderModelGateway(
 
     override val modelId: String get() = provider.name
 
+    /** [Pressure] The provider's model carries the window (models.dev/override). */
+    override val contextWindowTokens: Int get() = provider.model.contextWindowTokens
+
     override fun stream(
         messages: List<EngineMessage>,
         tools: List<AgentToolDefinition>,

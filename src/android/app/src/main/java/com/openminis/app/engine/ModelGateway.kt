@@ -86,6 +86,13 @@ interface ModelGateway {
     val modelId: String
 
     /**
+     * [Pressure] The target model's context window in tokens; 0 = unknown
+     * (headless callers and fake gateways). The loop only reads it for the
+     * `[Pressure]` log line — nothing gates on it.
+     */
+    val contextWindowTokens: Int get() = 0
+
+    /**
      * Stream one completion. The flow is cold: collection starts the
      * request, cancellation aborts it. Emits TextDelta/ToolCall deltas and
      * terminates with exactly one of Done / Failure.
