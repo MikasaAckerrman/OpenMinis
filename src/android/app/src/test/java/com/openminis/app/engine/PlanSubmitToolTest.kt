@@ -106,4 +106,41 @@ class PlanSubmitToolTest {
         assertTrue(r.output.startsWith("PLAN NOT APPROVED"))
         assertTrue(r.output.contains("add a migration step"))
     }
+
+    // ── [W3-plan-state] The approval is session state ────────────────────
+
+    private fun runWith(store: TodoStore, answer: String, json: String = args): ToolExecutionResult =
+        runBlocking {
+            PlanSubmitTool.execute(json, "s1", tool(answer), store = store) {}
+        }
+
+    @Test
+    fun `approval saves the plan and its summary as session state`() {
+        val store = TodoStore()
+        runWith(store, PlanSubmitTool.APPROVE)
+        assertEquals("## Step 1\nread files\n## Step 2\nwrite fix", store.approvedPlan("s1"))
+        assertEquals("the fix", store.approvedSummary("s1"))
+    }
+
+    @Test
+    fun `cancel and edit feedback store nothing`() {
+        val store = TodoStore()
+        runWith(store, PlanSubmitTool.CANCEL)
+        runWith(store, "change step 2")
+        runWith(store, "")
+        assertEquals("", store.approvedPlan("s1"))
+    }
+
+    @Test
+    fun `a second approval replaces the first plan`() {
+        val store = TodoStore()
+        runWith(store, PlanSubmitTool.APPROVE)
+        runWith(
+            store,
+            PlanSubmitTool.APPROVE,
+            """{"plan":"## Revised\nnew steps","summary":"revised"}""",
+        )
+        assertEquals("## Revised\nnew steps", store.approvedPlan("s1"))
+        assertEquals("revised", store.approvedSummary("s1"))
+    }
 }

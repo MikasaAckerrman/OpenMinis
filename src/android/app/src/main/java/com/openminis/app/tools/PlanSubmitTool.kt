@@ -2,6 +2,7 @@ package com.openminis.app.tools
 
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
+import com.openminis.app.engine.TodoStore
 import org.json.JSONObject
 
 /**
@@ -20,6 +21,12 @@ import org.json.JSONObject
  * always allowed, including in plan mode itself (it is the mode's exit).
  * The user's verdict reaches the model verbatim as the tool result; the
  * approval flip is handled by the caller's [onApproved].
+ *
+ * [W3-plan-state] An approval also SAVES the plan as session state
+ * ([TodoStore.saveApprovedPlan]): the tool result lives in the transcript
+ * and `/compact` eats it, while the session state survives and the host
+ * re-injects it on every request. Cancel/feedback store nothing; a second
+ * approval replaces the previous plan.
  */
 object PlanSubmitTool {
 
@@ -64,6 +71,8 @@ object PlanSubmitTool {
         argsJson: String,
         sessionId: String,
         confirm: Confirm,
+        /** [W3-plan-state] Session-state sink; tests inject a private instance. */
+        store: TodoStore = TodoStore.shared,
         onApproved: () -> Unit,
     ): ToolExecutionResult {
         val args = runCatching { JSONObject(argsJson) }.getOrElse {
@@ -100,6 +109,10 @@ object PlanSubmitTool {
 
         return when {
             verdict.equals(APPROVE, ignoreCase = true) -> {
+                // [W3-plan-state] Session state FIRST: the transcript copy
+                // below is what /compact removes; this one survives it (and
+                // a restart) and is re-injected into every request.
+                store.saveApprovedPlan(sessionId, boundedPlan, summary)
                 onApproved()
                 ToolExecutionResult(
                     "PLAN APPROVED. Plan mode is OFF — write/execute tools are available again " +

@@ -448,6 +448,12 @@ class MinisApp : Application(), ImageLoaderFactory {
         // file location (filesDir/memory/core_blocks.json).
         com.openminis.app.data.CoreMemoryPrefs.prime(this)
         com.openminis.app.data.CoreMemoryStore.prime(this)
+        // [W3-plan-state] Todo checklist + approved plan are SESSION STATE:
+        // persisted per session so they survive /compact and process death;
+        // the host re-injects the ready block on every request.
+        com.openminis.app.engine.TodoStore.shared.attach(
+            com.openminis.app.data.SessionPlanStore.persistence(this),
+        )
         // [T-root-shell] Master gate for the kernel-root tool (default OFF —
         // the tool leaves the schema until the user arms it in Settings).
         com.openminis.app.data.RootShellPrefs.prime(this)

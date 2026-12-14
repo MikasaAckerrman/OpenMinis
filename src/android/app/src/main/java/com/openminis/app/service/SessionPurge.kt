@@ -20,7 +20,8 @@ import com.openminis.app.ui.chat.ChatViewModelStore
  *   - the edit marks for that session's messages,
  *   - the offload permissions the user granted or denied for it,
  *   - the skill and MCP overrides chosen for it,
- *   - the media folder.
+ *   - the media folder,
+ *   - [W3-plan-state] the todo checklist and the approved plan.
  *
  * The cleanup functions for most of these already existed. None of them was
  * ever called from the delete path, so they accumulated for as long as the
@@ -48,6 +49,11 @@ object SessionPurge {
         runCatching { SessionBadgeStore.clear(sessionId) }
         runCatching { MessageEditStore.clearSession(sessionId) }
         runCatching { OffloadPermissionManager.clearSessionGrants(sessionId) }
+        // [W3-plan-state] The checklist and the approved plan are durable
+        // session state now — one delete must take both the memory copy and
+        // the persisted entry, or the next session with the same id inherits
+        // a stranger's plan.
+        runCatching { com.openminis.app.engine.TodoStore.shared.clear(sessionId) }
 
         // Durable per-session text: draft, last-sent, queue, pre-edit backup.
         runCatching { DraftStore.clearSession(context, sessionId) }
@@ -74,5 +80,8 @@ object SessionPurge {
     fun sweepOrphans(context: Context, liveSessionIds: Set<String>) {
         if (liveSessionIds.isEmpty()) return
         runCatching { DraftStore.removeOrphans(context, liveSessionIds) }
+        // [W3-plan-state] Same leak profile as the drafts: durable plan state
+        // outlives a session row it belongs to unless something sweeps it.
+        runCatching { com.openminis.app.data.SessionPlanStore.removeOrphans(context, liveSessionIds) }
     }
 }
