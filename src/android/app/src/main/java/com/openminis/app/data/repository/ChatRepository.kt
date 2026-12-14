@@ -702,22 +702,15 @@ class ChatRepository(internal val dao: ChatDao) {
         return cap("🔧 ${toolName.ifBlank { "tool" }}")
     }
 
-    private fun cleanPreview(raw: String): String {
-        return stripSystemReminders(raw)
-            .replace(Regex("[\r\n]+"), " ")      // newlines → space
-            .replace(Regex("#{1,6}\\s"), "")      // headings: ## Title → Title
-            .replace(Regex("\\*{1,3}|_{1,3}"), "")// bold/italic markers
-            .replace(Regex("~~"), "")              // strikethrough
-            .replace(Regex("`{1,3}"), "")          // inline/fenced code markers
-            .replace(Regex("^\\s*[-*+]\\s", RegexOption.MULTILINE), "") // list bullets
-            .replace(Regex("^\\s*\\d+\\.\\s", RegexOption.MULTILINE), "") // ordered list
-            .replace(Regex("^>\\s?", RegexOption.MULTILINE), "")       // blockquote
-            .replace(Regex("\\[([^]]+)]\\([^)]+\\)"), "$1") // [text](url) → text
-            .replace(Regex("!\\[([^]]*)]\\([^)]+\\)"), "$1") // ![alt](url) → alt
-            .replace(Regex("\\s{2,}"), " ")        // collapse whitespace
-            .trim()
-            .take(100)
-    }
+    /**
+     * [W2-49] Preview text in one pass per rule with PRECOMPILED regexes.
+     *
+     * The list preview runs for every session row and every tool summary, and
+     * each call used to build eleven Regex objects (pattern parse + object
+     * allocation) before replacing anything. The rules and their ORDER are
+     * unchanged — same pipeline, same output.
+     */
+    internal fun cleanPreview(raw: String): String = cleanPreviewText(raw)
 
     // ───────────────── T188: minis-sessions-cli backend ─────────────────
     //
@@ -1001,6 +994,35 @@ class ChatRepository(internal val dao: ChatDao) {
 
         internal fun stripSystemReminders(raw: String): String =
             SYSTEM_REMINDER_RE.replace(raw, "").trim()
+
+        /**
+         * [W2-49] The preview pipeline, precompiled once. Order is
+         * load-bearing (newlines collapse before line-anchored bullets; the
+         * link rule runs before the image rule, which is why "![alt](url)"
+         * renders as "!alt" — kept exactly as the original inline pipeline).
+         */
+        private val PREVIEW_RULES: List<Pair<Regex, String>> = listOf(
+            Regex("[\\r\\n]+") to " ",                             // newlines → space
+            Regex("#{1,6}\\s") to "",                                // headings
+            Regex("\\*{1,3}|_{1,3}") to "",                          // bold/italic
+            Regex("~~") to "",                                       // strikethrough
+            Regex("`{1,3}") to "",                                   // code markers
+            Regex("^\\s*[-*+]\\s", RegexOption.MULTILINE) to "",     // list bullets
+            Regex("^\\s*\\d+\\.\\s", RegexOption.MULTILINE) to "",  // ordered list
+            Regex("^>\\s?", RegexOption.MULTILINE) to "",             // blockquote
+            Regex("\\[([^]]+)]\\([^)]+\\)") to "$1",              // [text](url)
+            Regex("!\\[([^]]*)]\\([^)]+\\)") to "$1",             // ![alt](url)
+            Regex("\\s{2,}") to " ",                                 // collapse spaces
+        )
+
+        /** [W2-49] The pure preview pipeline (see [cleanPreview]). */
+        internal fun cleanPreviewText(raw: String): String {
+            var s = stripSystemReminders(raw)
+            for ((pattern, replacement) in PREVIEW_RULES) {
+                s = pattern.replace(s, replacement)
+            }
+            return s.trim().take(100)
+        }
 
         // T188: snippet/length caps mirror iOS SessionsOffload.m. 600 chars
         // is a balance between giving the agent enough context to
