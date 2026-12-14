@@ -242,9 +242,7 @@ object NetworkJournal {
         }
     }
 
-    private fun timestamp(): String = java.text.SimpleDateFormat(
-        "yyyy-MM-dd'T'HH:mm:ss.SSS",
-        java.util.Locale.US,
-    ).apply { timeZone = java.util.TimeZone.getDefault() }
-        .format(java.util.Date())
+    // [W2-62] Thread-local formatter: a fresh SimpleDateFormat per record
+    // paid the constructor + pattern compile on every journal write.
+    private fun timestamp(): String = JournalTimestamp.now()
 }

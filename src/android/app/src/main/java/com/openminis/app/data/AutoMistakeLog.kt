@@ -1,9 +1,6 @@
 package com.openminis.app.data
 
 import com.openminis.app.data.repository.MemoryRepository
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * [T-auto-mistake] MNL-style automatic mistake capture (MistakeNotebookLearning
@@ -66,8 +63,8 @@ object AutoMistakeLog {
             val cutoff = now - THROTTLE_MS
             lastEmit.entries.removeIf { it.value < cutoff }
         }
-        val stamp = Date(now)
-        val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(stamp)
+        // [W2-62] Thread-local wall-clock formatter, shared with the journals.
+        val time = JournalTimestamp.clockNow()
         val line = buildString {
             append("⚠ MISTAKE $time $toolName")
             if (toolTitle.isNotBlank() && toolTitle != toolName) append(" [$toolTitle]")
