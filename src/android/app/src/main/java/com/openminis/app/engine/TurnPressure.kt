@@ -1,5 +1,6 @@
 package com.openminis.app.engine
 
+import com.openminis.app.data.ContextNative
 import com.openminis.app.data.ContextPolicy
 import com.openminis.app.data.TokenEstimator
 
@@ -65,7 +66,9 @@ data class TurnPressure(
          * no line that measures a list the provider never sees.
          */
         fun estimateTokens(stats: TurnWireStats): Int =
-            TokenEstimator.ofChars(stats.totalChars.toLong())
+            // [P5-context-native] null (gate off) → Kotlin reference unchanged.
+            ContextNative.estimateTokens(stats.totalChars.toLong())
+                ?: TokenEstimator.ofChars(stats.totalChars.toLong())
 
         /**
          * The production pressure line for [window], via [ContextPolicy].
@@ -76,7 +79,10 @@ data class TurnPressure(
          */
         fun thresholdFor(window: Int, maxOutputTokens: Int = 0): Int {
             if (window <= 0) return 0
-            val policy = ContextPolicy.forContextWindow(window, maxOutputTokens)
+            // [P5-context-native] only the tier thresholds are read here;
+            // estimatedTokens=0 keeps the canonical policy shape complete.
+            val policy = ContextNative.policy(window, maxOutputTokens, 0)
+                ?: ContextPolicy.forContextWindow(window, maxOutputTokens)
             return when {
                 policy.compactThreshold > 0 -> policy.compactThreshold
                 policy.offloadThreshold > 0 -> policy.offloadThreshold

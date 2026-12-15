@@ -43,8 +43,9 @@ import com.openminis.app.data.model.LLMMessage
  *  - a [AgentContentPart.ImageData] part becomes a [AgentContentPart.Text]
  *    placeholder in the same slot;
  *  - a [AgentContentPart.ToolResult] keeps its id/name/isError and text (the
- *    placeholder is appended to `content`), losing only `imageData` /
- *    `imageMimeType` — tool_use ↔ tool_result pairing is untouched.
+ *    placeholder is appended to `content`), losing `imageData` /
+ *    `imageMimeType` / `imageLinuxPath` — tool_use ↔ tool_result pairing is
+ *    untouched.
  *
  * ## Gate and modes
  *
@@ -182,6 +183,10 @@ object ImageCountDiet {
                         content = content,
                         imageData = null,
                         imageMimeType = null,
+                        // The path describes the imageData being removed; once
+                        // elided the part no longer carries an image, so the
+                        // field must not keep claiming one (P3 review minor).
+                        imageLinuxPath = null,
                     )
                 }
                 else -> original // unreachable: slots only reference image parts
@@ -207,6 +212,13 @@ object ImageCountDiet {
      * armed [mode]: OFF returns [messages] untouched; SHADOW logs and returns
      * the legacy list; ON returns the view. Idempotent for repeated calls
      * (placeholders contain no image bytes).
+     *
+     * [P5-context-native] The view itself comes from
+     * [ContextNative.imageCountDietView]: context_native off → null → the
+     * Kotlin `view` below; shadow → compares Kotlin vs Rust bytes and uses
+     * Kotlin; on → decodes the Rust plan (null/failure falls back to Kotlin).
+     * A context_native shadow gate alone (even with context_image_diet off)
+     * still computes and compares once per provider request.
      */
     fun gate(
         messages: List<LLMMessage>,
@@ -214,8 +226,11 @@ object ImageCountDiet {
         keepRecentImages: Int = DEFAULT_KEEP_RECENT_IMAGES,
     ): List<LLMMessage> {
         val armed = mode
-        if (armed == LiveDietMode.OFF) return messages
-        val v = view(messages, keepRecentImages, currentImageCount)
+        val nativeShadow = ContextNative.mode == ContextNativeMode.SHADOW
+        if (armed == LiveDietMode.OFF && !nativeShadow) return messages
+        val v = ContextNative.imageCountDietView(
+            messages, keepRecentImages, currentImageCount,
+        ) ?: view(messages, keepRecentImages, currentImageCount)
         report(v, armed)
         return if (armed == LiveDietMode.ON) v.messages else messages
     }

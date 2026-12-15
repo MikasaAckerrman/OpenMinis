@@ -1,0 +1,214 @@
+{
+  "vectors": [
+    {
+      "id": "estimate_zero",
+      "op": 1,
+      "input": "{\"chars\":0}",
+      "expected": "{\"tokens\":0}"
+    },
+    {
+      "id": "estimate_negative",
+      "op": 1,
+      "input": "{\"chars\":-5}",
+      "expected": "{\"tokens\":0}"
+    },
+    {
+      "id": "estimate_100",
+      "op": 1,
+      "input": "{\"chars\":100}",
+      "expected": "{\"tokens\":29}"
+    },
+    {
+      "id": "estimate_3500",
+      "op": 1,
+      "input": "{\"chars\":3500}",
+      "expected": "{\"tokens\":1000}"
+    },
+    {
+      "id": "budget_64k_default",
+      "op": 2,
+      "input": "{\"window\":64000,\"maxOutputTokens\":0}",
+      "expected": "{\"reserve\":21000,\"threshold\":30000}"
+    },
+    {
+      "id": "budget_200k_default",
+      "op": 2,
+      "input": "{\"window\":200000,\"maxOutputTokens\":0}",
+      "expected": "{\"reserve\":21000,\"threshold\":166000}"
+    },
+    {
+      "id": "budget_1m_claude128k",
+      "op": 2,
+      "input": "{\"window\":1000000,\"maxOutputTokens\":128000}",
+      "expected": "{\"reserve\":80000,\"threshold\":907000}"
+    },
+    {
+      "id": "budget_200k_output8k",
+      "op": 2,
+      "input": "{\"window\":200000,\"maxOutputTokens\":8000}",
+      "expected": "{\"reserve\":8000,\"threshold\":179000}"
+    },
+    {
+      "id": "budget_zero",
+      "op": 2,
+      "input": "{\"window\":0,\"maxOutputTokens\":0}",
+      "expected": "{\"reserve\":0,\"threshold\":0}"
+    },
+    {
+      "id": "policy_200k_at_T",
+      "op": 3,
+      "input": "{\"contextWindow\":200000,\"maxOutputTokens\":0,\"estimatedTokens\":166000}",
+      "expected": "{\"offloadThreshold\":160000,\"offloadTarget\":140000,\"compactThreshold\":166000,\"autoCompactThreshold\":180000,\"exhaustedOnly\":false,\"manualCompactAllowed\":true,\"check\":\"OK\",\"checkWarning\":\"NEEDS_COMPACT\",\"shouldOffload\":true}"
+    },
+    {
+      "id": "policy_200k_past_auto",
+      "op": 3,
+      "input": "{\"contextWindow\":200000,\"maxOutputTokens\":0,\"estimatedTokens\":180000}",
+      "expected": "{\"offloadThreshold\":160000,\"offloadTarget\":140000,\"compactThreshold\":166000,\"autoCompactThreshold\":180000,\"exhaustedOnly\":false,\"manualCompactAllowed\":true,\"check\":\"NEEDS_COMPACT\",\"checkWarning\":\"NEEDS_COMPACT\",\"shouldOffload\":true}"
+    },
+    {
+      "id": "policy_200k_offload",
+      "op": 3,
+      "input": "{\"contextWindow\":200000,\"maxOutputTokens\":0,\"estimatedTokens\":160000}",
+      "expected": "{\"offloadThreshold\":160000,\"offloadTarget\":140000,\"compactThreshold\":166000,\"autoCompactThreshold\":180000,\"exhaustedOnly\":false,\"manualCompactAllowed\":true,\"check\":\"OK\",\"checkWarning\":\"OK\",\"shouldOffload\":true}"
+    },
+    {
+      "id": "policy_64k_at_T",
+      "op": 3,
+      "input": "{\"contextWindow\":64000,\"maxOutputTokens\":0,\"estimatedTokens\":30000}",
+      "expected": "{\"offloadThreshold\":44000,\"offloadTarget\":34000,\"compactThreshold\":30000,\"autoCompactThreshold\":54000,\"exhaustedOnly\":false,\"manualCompactAllowed\":true,\"check\":\"OK\",\"checkWarning\":\"NEEDS_COMPACT\",\"shouldOffload\":false}"
+    },
+    {
+      "id": "policy_64k_auto",
+      "op": 3,
+      "input": "{\"contextWindow\":64000,\"maxOutputTokens\":0,\"estimatedTokens\":54000}",
+      "expected": "{\"offloadThreshold\":44000,\"offloadTarget\":34000,\"compactThreshold\":30000,\"autoCompactThreshold\":54000,\"exhaustedOnly\":false,\"manualCompactAllowed\":true,\"check\":\"NEEDS_COMPACT\",\"checkWarning\":\"NEEDS_COMPACT\",\"shouldOffload\":true}"
+    },
+    {
+      "id": "policy_50k_exhausted",
+      "op": 3,
+      "input": "{\"contextWindow\":50000,\"maxOutputTokens\":0,\"estimatedTokens\":40000}",
+      "expected": "{\"offloadThreshold\":40000,\"offloadTarget\":35000,\"compactThreshold\":0,\"autoCompactThreshold\":0,\"exhaustedOnly\":true,\"manualCompactAllowed\":true,\"check\":\"EXHAUSTED\",\"checkWarning\":\"EXHAUSTED\",\"shouldOffload\":true}"
+    },
+    {
+      "id": "policy_20k_exhausted",
+      "op": 3,
+      "input": "{\"contextWindow\":20000,\"maxOutputTokens\":0,\"estimatedTokens\":18000}",
+      "expected": "{\"offloadThreshold\":0,\"offloadTarget\":0,\"compactThreshold\":0,\"autoCompactThreshold\":0,\"exhaustedOnly\":true,\"manualCompactAllowed\":false,\"check\":\"EXHAUSTED\",\"checkWarning\":\"EXHAUSTED\",\"shouldOffload\":false}"
+    },
+    {
+      "id": "policy_20k_ok",
+      "op": 3,
+      "input": "{\"contextWindow\":20000,\"maxOutputTokens\":0,\"estimatedTokens\":1}",
+      "expected": "{\"offloadThreshold\":0,\"offloadTarget\":0,\"compactThreshold\":0,\"autoCompactThreshold\":0,\"exhaustedOnly\":true,\"manualCompactAllowed\":false,\"check\":\"OK\",\"checkWarning\":\"OK\",\"shouldOffload\":false}"
+    },
+    {
+      "id": "policy_1m_claude128k_at_T",
+      "op": 3,
+      "input": "{\"contextWindow\":1000000,\"maxOutputTokens\":128000,\"estimatedTokens\":907000}",
+      "expected": "{\"offloadThreshold\":960000,\"offloadTarget\":940000,\"compactThreshold\":907000,\"autoCompactThreshold\":980000,\"exhaustedOnly\":false,\"manualCompactAllowed\":true,\"check\":\"OK\",\"checkWarning\":\"NEEDS_COMPACT\",\"shouldOffload\":false}"
+    },
+    {
+      "id": "live_empty",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":1500,\"messages\":[]}",
+      "expected": "{\"groupsTotal\":0,\"groupsKept\":0,\"cleared\":0,\"keptOld\":0,\"resultCharsBefore\":0,\"resultCharsAfter\":0,\"charsSaved\":0,\"edits\":[]}"
+    },
+    {
+      "id": "live_keeps_five_with_paths",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":10,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f1.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f2.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f3.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f4.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f5.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f6.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c6\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c7\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f7.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c7\",\"toolFailed\":false}]}",
+      "expected": "{\"groupsTotal\":7,\"groupsKept\":5,\"cleared\":2,\"keptOld\":0,\"resultCharsBefore\":700,\"resultCharsAfter\":632,\"charsSaved\":68,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 100 chars; re-read /tmp/f1.txt]\"},{\"index\":4,\"text\":\"[old tool result content cleared — 100 chars; re-read /tmp/f2.txt]\"}]}"
+    },
+    {
+      "id": "live_failed_small_and_stub_kept",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":10,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f1\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f2\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"small\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f3\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"[old tool result content cleared already a stub]\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f4\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f5\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f6\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c6\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c7\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f7\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c7\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c8\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f8\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c8\",\"toolFailed\":false}]}",
+      "expected": "{\"groupsTotal\":8,\"groupsKept\":5,\"cleared\":1,\"keptOld\":2,\"resultCharsBefore\":653,\"resultCharsAfter\":611,\"charsSaved\":42,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 100 chars; re-read /f1]\"}]}"
+    },
+    {
+      "id": "live_fallback_file_path_utf16",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"file_path\\\":\\\"/z/p.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"é😀abc\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":41,\"resultCharsAfter\":96,\"charsSaved\":-55,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 6 chars; re-read /z/p.txt]\"}]}"
+    },
+    {
+      "id": "live_fallback_filePath",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"filePath\\\":\\\"/z/p.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":96,\"charsSaved\":-54,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-read /z/p.txt]\"}]}"
+    },
+    {
+      "id": "live_shell_no_path",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"command\\\":\\\"ls\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":105,\"charsSaved\":-63,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-run only if idempotent]\"}]}"
+    },
+    {
+      "id": "live_quoted_unicode_path",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/a\\\\\\\"b\\\\\\\\c/тест.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":107,\"charsSaved\":-65,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-read /tmp/a\\\"b\\\\c/тест.txt]\"}]}"
+    },
+    {
+      "id": "live_invalid_args_no_path",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"not json\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":105,\"charsSaved\":-63,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-run only if idempotent]\"}]}"
+    },
+    {
+      "id": "live_path_whitespace_and_fallback",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"path\\\":\\\"   \\\",\\\"file_path\\\":\\\"/fallback.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":101,\"charsSaved\":-59,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-read /fallback.txt]\"}]}"
+    },
+    {
+      "id": "image_keep5_7shots",
+      "op": 5,
+      "input": "{\"keepRecentImages\":5,\"currentImageCount\":0,\"messages\":[{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_1.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_2.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_3.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_4.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_5.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_6.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_7.jpg\"}]}]}",
+      "expected": "{\"imagesTotal\":7,\"imagesKept\":5,\"imagesElided\":2,\"currentImagesKept\":1,\"bytesElided\":16,\"edits\":[{\"msg\":0,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_1.jpg — re-fetch with `read_image /var/minis/browser/shot_1.jpg` if needed]\"},{\"msg\":1,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_2.jpg — re-fetch with `read_image /var/minis/browser/shot_2.jpg` if needed]\"}]}"
+    },
+    {
+      "id": "image_keep3_external2",
+      "op": 5,
+      "input": "{\"keepRecentImages\":3,\"currentImageCount\":2,\"messages\":[{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_1.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_2.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_3.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_4.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_5.jpg\"}]}]}",
+      "expected": "{\"imagesTotal\":7,\"imagesKept\":3,\"imagesElided\":4,\"currentImagesKept\":3,\"bytesElided\":32,\"edits\":[{\"msg\":0,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_1.jpg — re-fetch with `read_image /var/minis/browser/shot_1.jpg` if needed]\"},{\"msg\":1,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_2.jpg — re-fetch with `read_image /var/minis/browser/shot_2.jpg` if needed]\"},{\"msg\":2,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_3.jpg — re-fetch with `read_image /var/minis/browser/shot_3.jpg` if needed]\"},{\"msg\":3,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_4.jpg — re-fetch with `read_image /var/minis/browser/shot_4.jpg` if needed]\"}]}"
+    },
+    {
+      "id": "image_current_exceeds",
+      "op": 5,
+      "input": "{\"keepRecentImages\":3,\"currentImageCount\":0,\"messages\":[{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_1.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_2.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_3.jpg\"}]},{\"contentParts\":[{\"kind\":\"IMAGE_DATA\",\"dataLen\":10,\"linuxPath\":\"/var/minis/current_1.png\"},{\"kind\":\"IMAGE_DATA\",\"dataLen\":11,\"linuxPath\":\"/var/minis/current_2.png\"},{\"kind\":\"IMAGE_DATA\",\"dataLen\":12,\"linuxPath\":\"/var/minis/current_3.png\"},{\"kind\":\"IMAGE_DATA\",\"dataLen\":13,\"linuxPath\":\"/var/minis/current_4.png\"}]}]}",
+      "expected": "{\"imagesTotal\":7,\"imagesKept\":4,\"imagesElided\":3,\"currentImagesKept\":4,\"bytesElided\":24,\"edits\":[{\"msg\":0,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_1.jpg — re-fetch with `read_image /var/minis/browser/shot_1.jpg` if needed]\"},{\"msg\":1,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_2.jpg — re-fetch with `read_image /var/minis/browser/shot_2.jpg` if needed]\"},{\"msg\":2,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_3.jpg — re-fetch with `read_image /var/minis/browser/shot_3.jpg` if needed]\"}]}"
+    },
+    {
+      "id": "image_pathless",
+      "op": 5,
+      "input": "{\"keepRecentImages\":1,\"currentImageCount\":0,\"messages\":[{\"contentParts\":[{\"kind\":\"IMAGE_DATA\",\"dataLen\":1,\"linuxPath\":null}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":2,\"imageLinuxPath\":\"/cur.png\"}]}]}",
+      "expected": "{\"imagesTotal\":2,\"imagesKept\":1,\"imagesElided\":1,\"currentImagesKept\":1,\"bytesElided\":1,\"edits\":[{\"msg\":0,\"part\":0,\"kind\":\"IMAGE_DATA\",\"bytes\":1,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original path unknown — re-attach the image if needed]\"}]}"
+    },
+    {
+      "id": "image_fits_5",
+      "op": 5,
+      "input": "{\"keepRecentImages\":5,\"currentImageCount\":0,\"messages\":[{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_1.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_2.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_3.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_4.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_5.jpg\"}]}]}",
+      "expected": "{\"imagesTotal\":5,\"imagesKept\":5,\"imagesElided\":0,\"currentImagesKept\":1,\"bytesElided\":0,\"edits\":[]}"
+    },
+    {
+      "id": "image_empty",
+      "op": 5,
+      "input": "{\"keepRecentImages\":5,\"currentImageCount\":0,\"messages\":[]}",
+      "expected": "{\"imagesTotal\":0,\"imagesKept\":0,\"imagesElided\":0,\"currentImagesKept\":0,\"bytesElided\":0,\"edits\":[]}"
+    },
+    {
+      "id": "image_mixed_parts",
+      "op": 5,
+      "input": "{\"keepRecentImages\":1,\"currentImageCount\":0,\"messages\":[{\"contentParts\":[{\"kind\":\"TEXT\"},{\"kind\":\"IMAGE_DATA\",\"dataLen\":2048,\"linuxPath\":\"/old.png\"},{\"kind\":\"TOOL_USE\"},{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":1024,\"imageLinuxPath\":null},{\"kind\":\"TOOL_RESULT\",\"hasImage\":false}]},{\"contentParts\":[{\"kind\":\"TEXT\"},{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":5,\"imageLinuxPath\":\"/cur.png\"}]}]}",
+      "expected": "{\"imagesTotal\":3,\"imagesKept\":1,\"imagesElided\":2,\"currentImagesKept\":1,\"bytesElided\":3072,\"edits\":[{\"msg\":0,\"part\":1,\"kind\":\"IMAGE_DATA\",\"bytes\":2048,\"placeholder\":\"[old image elided to fit the wire image-count diet — 2 KB inline image removed; original at /old.png — re-fetch with `read_image /old.png` if needed]\"},{\"msg\":0,\"part\":3,\"kind\":\"TOOL_RESULT\",\"bytes\":1024,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original path unknown — re-attach the image if needed]\"}]}"
+    },
+    {
+      "id": "image_keep3_default_current",
+      "op": 5,
+      "input": "{\"keepRecentImages\":3,\"currentImageCount\":0,\"messages\":[{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_1.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_2.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_3.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_4.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_5.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_6.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_7.jpg\"}]},{\"contentParts\":[{\"kind\":\"TOOL_RESULT\",\"hasImage\":true,\"imageDataLen\":8,\"imageLinuxPath\":\"/var/minis/browser/shot_8.jpg\"}]}]}",
+      "expected": "{\"imagesTotal\":8,\"imagesKept\":3,\"imagesElided\":5,\"currentImagesKept\":1,\"bytesElided\":40,\"edits\":[{\"msg\":0,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_1.jpg — re-fetch with `read_image /var/minis/browser/shot_1.jpg` if needed]\"},{\"msg\":1,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_2.jpg — re-fetch with `read_image /var/minis/browser/shot_2.jpg` if needed]\"},{\"msg\":2,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_3.jpg — re-fetch with `read_image /var/minis/browser/shot_3.jpg` if needed]\"},{\"msg\":3,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_4.jpg — re-fetch with `read_image /var/minis/browser/shot_4.jpg` if needed]\"},{\"msg\":4,\"part\":0,\"kind\":\"TOOL_RESULT\",\"bytes\":8,\"placeholder\":\"[old image elided to fit the wire image-count diet — 1 KB inline image removed; original at /var/minis/browser/shot_5.jpg — re-fetch with `read_image /var/minis/browser/shot_5.jpg` if needed]\"}]}"
+    }
+  ]
+}

@@ -10,6 +10,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.Dispatchers
+import com.openminis.app.data.ContextNative
+import com.openminis.app.data.ContextNativeMode
 import com.openminis.app.data.ContextWindowBudget
 import com.openminis.app.data.LiveDietMode
 import com.openminis.app.logging.AppLogger
@@ -106,10 +108,14 @@ class EngineAgentLoop(
         // with the diet armed, the first request is the dieted view, not the
         // raw working history.
         val initialDietMode = ContextLiveDiet.mode
-        val initialDiet = if (initialDietMode == LiveDietMode.OFF) {
+        val initialDiet = if (initialDietMode == LiveDietMode.OFF &&
+            ContextNative.mode != ContextNativeMode.SHADOW
+        ) {
             null
         } else {
-            ContextLiveDiet.view(workingHistory)
+            // [P5-context-native] shadow compares Kotlin vs Rust bytes even
+            // with the diet flag off; ON uses the Rust view when available.
+            ContextNative.liveDietView(workingHistory) ?: ContextLiveDiet.view(workingHistory)
         }
         val initialOutbound = if (initialDietMode == LiveDietMode.ON && initialDiet != null) {
             initialDiet.messages
@@ -203,10 +209,14 @@ class EngineAgentLoop(
             // the request by >2x and could cross T while the wire was far
             // below it.
             val dietMode = ContextLiveDiet.mode
-            val dietView = if (dietMode == LiveDietMode.OFF) {
+            val dietView = if (dietMode == LiveDietMode.OFF &&
+                ContextNative.mode != ContextNativeMode.SHADOW
+            ) {
                 null
             } else {
-                ContextLiveDiet.view(workingHistory)
+                // [P5-context-native] native implementation behind the
+                // context_native gate; null → Kotlin reference fallback.
+                ContextNative.liveDietView(workingHistory) ?: ContextLiveDiet.view(workingHistory)
             }
             if (dietView != null) ContextLiveDiet.report(dietView, dietMode)
             val outboundHistory =
@@ -221,11 +231,14 @@ class EngineAgentLoop(
             val overheadTokens = gateway.contextOverheadTokens(schema)
             val contextEstimate = wireTokens + overheadTokens
             val contextMaxOutput = gateway.contextMaxOutputTokens
+            val nativeBudget = ContextNative.budget(pressureWindow, contextMaxOutput)
+            val reserveTokens = nativeBudget?.reserve
+                ?: ContextWindowBudget.reserveTokens(pressureWindow, contextMaxOutput)
+            val thresholdTokens = nativeBudget?.threshold
+                ?: ContextWindowBudget.threshold(pressureWindow, contextMaxOutput)
             onEngineEvent(
                 "[Context] est=$contextEstimate overhead=$overheadTokens " +
-                    "window=$pressureWindow " +
-                    "reserve=${ContextWindowBudget.reserveTokens(pressureWindow, contextMaxOutput)} " +
-                    "T=${ContextWindowBudget.threshold(pressureWindow, contextMaxOutput)}",
+                    "window=$pressureWindow reserve=$reserveTokens T=$thresholdTokens",
             )
             // [T-wire-stats] What this round puts on the wire, measured before
             // the request leaves; the outbound list is fixed across the

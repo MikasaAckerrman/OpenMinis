@@ -14,6 +14,9 @@ public final class MinisCore {
 
     public native byte[] nativeRenderBody(byte[] header, byte[] messages);
 
+    /** [P5-context-native] JSON protocol: op + request bytes → response bytes. */
+    public native byte[] nativeContextOp(int op, byte[] input);
+
     /** Debug builds only (jni_glue.rs {@code nativePanicForTest}). */
     public native byte[] nativePanicForTest();
 }

@@ -87,13 +87,46 @@ public final class JniSmoke {
         byte[] truncated = {4, 0, 0, 0};
         if (core.nativeRenderBody(truncated, empty) != null) failures.add("truncated header rendered");
 
+        // 5. the third entry point: the P5 context op JSON protocol
+        String estOut = context(core, 1, "{\"chars\":3500}");
+        if (!"{\"tokens\":1000}".equals(estOut)) {
+            failures.add("nativeContextOp estimate → " + estOut);
+        }
+        String budgetOut = context(core, 2, "{\"window\":200000,\"maxOutputTokens\":0}");
+        if (!"{\"reserve\":21000,\"threshold\":166000}".equals(budgetOut)) {
+            failures.add("nativeContextOp budget → " + budgetOut);
+        }
+        String policyOut = context(core, 3,
+                "{\"contextWindow\":200000,\"maxOutputTokens\":0,\"estimatedTokens\":166000}");
+        String policyExpected = "{\"offloadThreshold\":160000,\"offloadTarget\":140000,"
+                + "\"compactThreshold\":166000,\"autoCompactThreshold\":180000,"
+                + "\"exhaustedOnly\":false,\"manualCompactAllowed\":true,"
+                + "\"check\":\"OK\",\"checkWarning\":\"NEEDS_COMPACT\",\"shouldOffload\":true}";
+        if (!policyExpected.equals(policyOut)) {
+            failures.add("nativeContextOp policy → " + policyOut);
+        }
+        if (core.nativeContextOp(1, "not json".getBytes(StandardCharsets.UTF_8)) != null) {
+            failures.add("nativeContextOp accepted malformed JSON");
+        }
+        if (core.nativeContextOp(99, "{}".getBytes(StandardCharsets.UTF_8)) != null) {
+            failures.add("nativeContextOp accepted unknown op");
+        }
+        if (core.nativeContextOp(1, new byte[] {(byte) 0xFF}) != null) {
+            failures.add("nativeContextOp accepted invalid UTF-8");
+        }
+
         if (!failures.isEmpty()) {
             for (String f : failures) System.out.println("FAIL: " + f);
             System.out.println("JNI smoke: " + failures.size() + " FAILURE(S) over " + vectors.size() + " vectors");
             System.exit(1);
         }
         System.out.println("JNI smoke: " + vectors.size() + " vectors byte-exact across JNI, " + nullPayloads.length
-                + " null-cases, panic → null (lib alive), nativeRenderBody OK");
+                + " null-cases, panic → null (lib alive), nativeRenderBody OK, nativeContextOp OK");
+    }
+
+    private static String context(MinisCore core, int op, String input) {
+        byte[] out = core.nativeContextOp(op, input.getBytes(StandardCharsets.UTF_8));
+        return out == null ? null : new String(out, StandardCharsets.UTF_8);
     }
 
     private static String hex(byte[] bytes) {

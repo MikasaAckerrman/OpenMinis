@@ -4,6 +4,7 @@
 //! 32 concurrent streams by design; the JNI layer owns all state.
 
 pub mod body;
+pub mod context;
 pub mod sse;
 
 // [W3 Phase B] JNI surface — compiled only under the `jni` feature (see
@@ -12,6 +13,10 @@ mod jni_glue;
 
 #[cfg(test)]
 mod body_tests;
+#[cfg(test)]
+mod context_tests;
+#[cfg(test)]
+mod context_vectors;
 #[cfg(test)]
 mod sse_vectors;
 #[cfg(test)]

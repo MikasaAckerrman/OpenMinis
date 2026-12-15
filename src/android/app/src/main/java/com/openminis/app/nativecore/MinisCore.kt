@@ -63,6 +63,15 @@ object MinisCore {
      */
     external fun nativeRenderBody(header: ByteArray, messages: ByteArray): ByteArray?
 
+    /**
+     * [P5-context-native] One context op over the JSON protocol: UTF-8 JSON
+     * request in, canonical UTF-8 JSON out (op codes and schema in
+     * `native/miniscore/src/context/mod.rs`). Null on any malformed input,
+     * unknown op, native failure or panic → the caller keeps the Kotlin
+     * reference path.
+     */
+    external fun nativeContextOp(op: Int, input: ByteArray): ByteArray?
+
     /** Guarded bridge call: null whenever the native path is not usable. */
     fun parseSse(payload: ByteArray): ByteArray? =
         if (available) {
@@ -75,6 +84,14 @@ object MinisCore {
     fun renderBody(header: ByteArray, messages: ByteArray): ByteArray? =
         if (available) {
             runCatching { nativeRenderBody(header, messages) }.getOrNull()
+        } else {
+            null
+        }
+
+    /** Guarded bridge call: null whenever the native path is not usable. */
+    fun contextOp(op: Int, input: ByteArray): ByteArray? =
+        if (available) {
+            runCatching { nativeContextOp(op, input) }.getOrNull()
         } else {
             null
         }

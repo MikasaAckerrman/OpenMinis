@@ -18,5 +18,6 @@ class MinisCoreFallbackTest {
         assertFalse("JVM has no libminiscore.so — availability must be false", MinisCore.available)
         assertNull(MinisCore.parseSse("""{"choices":[]}""".toByteArray()))
         assertNull(MinisCore.renderBody(byteArrayOf(0, 0, 0, 0), byteArrayOf(0, 0, 0, 0)))
+        assertNull(MinisCore.contextOp(1, """{"chars":1}""".toByteArray()))
     }
 }

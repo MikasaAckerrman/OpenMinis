@@ -64,6 +64,7 @@ class ImageCountDietTest {
             val wire = view.messages[i].contentParts.single() as AgentContentPart.ToolResult
             assertNull(wire.imageData)
             assertNull(wire.imageMimeType)
+            assertNull("elided ToolResult no longer claims an attached image", wire.imageLinuxPath)
             assertEquals(orig.id, wire.id)
             assertEquals(orig.name, wire.name)
             assertTrue(wire.content.startsWith("screenshot ${i + 1}"))

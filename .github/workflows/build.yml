@@ -136,7 +136,7 @@ jobs:
       #   - NEEDED must be bionic only: the glue reaches Java through the
       #     JNIEnv vtable, there is nothing else to link;
       #   - every LOAD segment is 16 KB aligned (asserted, see the flag below);
-      #   - exactly the two entry points MinisCore.kt declares are exported —
+      #   - exactly the three entry points MinisCore.kt declares are exported —
       #     loadLibrary succeeds on a lib missing them and the failure would
       #     only surface at the first call;
       #   - the debug-only panic hook is absent (the JNI smoke's guard in
@@ -181,8 +181,8 @@ jobs:
             fi
             EXPORTS=$("$TOOLCHAIN/llvm-nm" -D --defined-only "$SO" | grep ' Java_com_openminis_app_nativecore_MinisCore_' || true)
             echo "$EXPORTS"
-            if [ "$(echo "$EXPORTS" | grep -c 'Java_com_openminis_app_nativecore_MinisCore_native')" != "2" ]; then
-              echo "libminiscore.so for $T must export exactly the two JNI entry points"
+            if [ "$(echo "$EXPORTS" | grep -c 'Java_com_openminis_app_nativecore_MinisCore_native')" != "3" ]; then
+              echo "libminiscore.so for $T must export exactly the three JNI entry points"
               exit 1
             fi
           done

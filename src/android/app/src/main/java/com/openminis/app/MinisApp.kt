@@ -625,6 +625,11 @@ class MinisApp : Application(), ImageLoaderFactory {
         // the newest images inline and replaces older ones with path stubs.
         com.openminis.app.data.ImageCountDiet.mode =
             com.openminis.app.data.ImageCountDietFlag.init(this)
+        // [P5-context-native] Native context kernel gate (files/context_native:
+        // off | shadow | on, default off) — shadow compares Kotlin vs Rust
+        // canonical bytes; on uses the Rust result (Kotlin fallback on null).
+        com.openminis.app.data.ContextNative.mode =
+            com.openminis.app.data.ContextNativeFlag.init(this)
         // [T-m13-fts-memory] In-process FTS5 associative store: init the
         // engine + prefs (default ON — the Node server's boot/RAM/timeouts
         // are measured; see FtsMemoryIndex).

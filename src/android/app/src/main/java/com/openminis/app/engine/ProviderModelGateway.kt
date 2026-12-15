@@ -99,8 +99,10 @@ class ProviderModelGateway(
         val systemChars = systemPrompt?.length ?: 0
         val schemaBytes = com.openminis.app.provider.openai.ToolWireCache.wire(tools).totalBytes
         val imageTokens = imageParts.sumOf { imageTokenCounter(it.data) }
-        return com.openminis.app.data.TokenEstimator.ofChars(systemChars.toLong() + schemaBytes) +
-            imageTokens
+        val overheadChars = systemChars.toLong() + schemaBytes
+        // [P5-context-native] null (gate off) → Kotlin reference unchanged.
+        return (com.openminis.app.data.ContextNative.estimateTokens(overheadChars)
+            ?: com.openminis.app.data.TokenEstimator.ofChars(overheadChars)) + imageTokens
     }
 
     /**

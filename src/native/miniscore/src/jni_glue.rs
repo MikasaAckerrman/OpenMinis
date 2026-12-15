@@ -60,6 +60,22 @@ pub extern "system" fn Java_com_openminis_app_nativecore_MinisCore_nativeRenderB
     })
 }
 
+/// [P5-context-native] One context op: JSON request bytes → canonical JSON
+/// response bytes (see context/mod.rs for op codes and schema). Null on bad
+/// UTF-8, malformed JSON, unknown op, bad field or any panic.
+#[no_mangle]
+pub extern "system" fn Java_com_openminis_app_nativecore_MinisCore_nativeContextOp(
+    mut env: JNIEnv<'_>,
+    _thiz: JObject,
+    op: jni::sys::jint,
+    input: JByteArray,
+) -> jbyteArray {
+    guarded(&mut env, |env| {
+        let input = env.convert_byte_array(input)?;
+        Ok(crate::context::run(op, &input).ok())
+    })
+}
+
 /// Test hook (debug builds only — never in the APK): a deliberate panic
 /// behind the same [guarded] wrapper. tools/jni_smoke proves it comes back
 /// as null and leaves the JVM alive.
