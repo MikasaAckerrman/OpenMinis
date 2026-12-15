@@ -784,6 +784,11 @@ object SubagentExecutor {
                 // Snapshot BEFORE the batch: same-batch workers are
                 // conflict-free independents — they see previous batches
                 // only, which is the correct amount of context.
+                // [W2-43] This ONE full copy per batch is intentional: the
+                // collector below appends the CURRENT batch's sections to the
+                // same builder as they arrive, so workers must hold a stable
+                // view. Only the three prompt prefixes (below) were avoidable
+                // copies and now go through boardPreview().
                 val snapshot = board.toString()
                 // [B35-early-results] Arrival feed instead of the awaitAll
                 // barrier: each member publishes its section the moment it
@@ -1073,7 +1078,7 @@ object SubagentExecutor {
                 "Synthesize ONE integrated answer from the subagent results on the board below. " +
                     "Resolve contradictions explicitly, keep verified facts, flag conflicts and " +
                     "gaps. Answer in the language of the original tasks.\n\n" +
-                    board.toString().take(9000),
+                    boardPreview(board),
             )
             sb.appendLine("### SYNTHESIS (requirements_analyst)")
             sb.appendLine(synth)
@@ -1086,7 +1091,7 @@ object SubagentExecutor {
                 "Verify the SYNTHESIS below against the findings on the board. List concrete " +
                     "mistakes, contradictions or unsupported claims with the agent number they " +
                     "come from; write CONFIRMED if the synthesis holds.\n\n" +
-                    board.toString().take(9000),
+                    boardPreview(board),
             )
             sb.appendLine("### REVIEW (code_correctness_reviewer)")
             sb.appendLine(verdict)
@@ -1105,7 +1110,7 @@ object SubagentExecutor {
                     "VERDICT: DO_NOT_SHIP - and, for any verdict other than SHIP, the blockers " +
                     "as file and line, what is wrong and what has to change. A blocker you " +
                     "cannot point at in the code is not a blocker. Do not rewrite the work.\n\n" +
-                    board.toString().take(9000),
+                    boardPreview(board),
             )
             sb.appendLine("### GATE (final_gatekeeper)")
             sb.appendLine(gateVerdict)
