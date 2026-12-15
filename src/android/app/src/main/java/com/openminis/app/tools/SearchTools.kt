@@ -74,9 +74,9 @@ object SearchTools {
 
     /**
      * [P3-grep-total-cap] The local grep result as the model sees it: the
-     * TOTAL cap is applied BEFORE the exit-code rendering. Internal so the
-     * wiring itself is testable — reverting to `finishSearch(out, ...)`
-     * turns the cap test red.
+     * TOTAL cap is applied BEFORE the exit-code rendering. This wrapper is
+     * what the cap test exercises directly; executeGrep's local branch calls
+     * it, but the test alone does not pin that call site.
      */
     internal fun renderLocalGrep(
         out: String,
@@ -122,7 +122,8 @@ object SearchTools {
             ),
             "max_results" to AgentToolParam(
                 type = "integer",
-                description = "Max matched LINES returned in total (default 200, hard max 500).",
+                description = "Max output lines returned in total (matches + context; " +
+                    "one truncation marker may follow when capped; default 200, hard max 500).",
             ),
             "files_with_matches" to AgentToolParam(
                 type = "boolean",
@@ -156,7 +157,8 @@ object SearchTools {
             ),
             "max_results" to AgentToolParam(
                 type = "integer",
-                description = "Max paths returned in total (default 200).",
+                description = "Max paths returned in total (one truncation marker may " +
+                    "follow when capped; default 200).",
             ),
         ),
         required = listOf("pattern"),

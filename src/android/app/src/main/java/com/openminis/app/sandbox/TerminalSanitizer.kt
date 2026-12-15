@@ -55,6 +55,7 @@ object TerminalSanitizer {
      * [P3-context-caps] Default lowered 50K → 30K chars: a shell dump is the
      * single biggest context producer on the wire, and 30K still holds a full
      * build log head/tail. The full text stays in the session DB.
+     * Soft cap, not hard: the returned string is maxChars plus the marker.
      */
     fun truncateIfNeeded(output: String, maxChars: Int = 30_000): String {
         if (output.length <= maxChars) return output

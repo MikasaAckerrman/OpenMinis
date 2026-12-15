@@ -66,6 +66,21 @@ class SearchToolsCapTest {
     }
 
     @Test
+    fun `grep and glob schemas tell the truth about the total cap`() {
+        val defs = SearchTools.definitions().associateBy { it.name }
+        val grepMax = defs.getValue(SearchTools.GREP_NAME)
+            .parameters.getValue("max_results").description
+        assertTrue(grepMax.contains("output lines"))
+        assertTrue(grepMax.contains("matches + context"))
+        assertTrue(grepMax.contains("truncation marker"))
+
+        val globMax = defs.getValue(SearchTools.GLOB_NAME)
+            .parameters.getValue("max_results").description
+        assertTrue(globMax.contains("paths returned in total"))
+        assertTrue(globMax.contains("truncation marker"))
+    }
+
+    @Test
     fun `local grep wiring caps before rendering`() {
         val text = hits("f1", 600) + "\n" + hits("f2", 600) + "\n"
         val result = SearchTools.renderLocalGrep(text, code = 0, maxResults = 500, filesOnly = false)
