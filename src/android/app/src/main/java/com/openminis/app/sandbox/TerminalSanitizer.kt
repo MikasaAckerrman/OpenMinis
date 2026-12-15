@@ -62,7 +62,10 @@ object TerminalSanitizer {
         val keepEach = maxChars / 2
         val head = output.substring(0, keepEach)
         val tail = output.substring(output.length - keepEach)
-        val omitted = output.length - maxChars
+        // [P3-context-caps] Count what is ACTUALLY removed. For an odd
+        // maxChars head+tail keep maxChars-1 chars, so `length - maxChars`
+        // understated the omission by one.
+        val omitted = output.length - 2 * keepEach
         return "$head\n\n[... $omitted characters omitted ...]\n\n$tail"
     }
 

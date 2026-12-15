@@ -37,6 +37,63 @@ object SearchTools {
     internal fun clampGrepMaxResults(requested: Int): Int =
         requested.coerceIn(1, GREP_HARD_MAX_RESULTS)
 
+    /**
+     * [P3-grep-total-cap] rg's `-m` is PER FILE, not a total: two files with
+     * 600 hits each under `-m 500` print 1000 lines (reproduced on rg 15.2.0,
+     * and the bundled binary has the same semantics). The tool contract is a
+     * total line cap, so the local path must slice the merged output itself.
+     * [maxResults] lines survive; the rest is replaced by an explicit marker.
+     */
+    internal fun capGrepLines(text: String, maxResults: Int, filesOnly: Boolean = false): String =
+        capTotal(
+            text, maxResults,
+            if (filesOnly) "…(grep output truncated at $maxResults paths total)"
+            else "…(grep output truncated at $maxResults lines total)",
+        )
+
+    /**
+     * [P3-grep-total-cap] Same total contract for glob: `rg --files` IGNORES
+     * `-m` (reproduced: 5 files, `-m 2` → 5 paths), so the limit is enforced
+     * on the output.
+     */
+    internal fun capGlobPaths(text: String, maxResults: Int): String =
+        capTotal(text, maxResults, "…(glob output truncated at $maxResults paths total)")
+
+    /**
+     * Keep the first [maxItems] newline-separated items. An output that
+     * already fits is returned unchanged (same instance): callers rely on
+     * that to avoid copying a big result for nothing.
+     */
+    private fun capTotal(text: String, maxItems: Int, marker: String): String {
+        if (maxItems <= 0 || text.isEmpty()) return text
+        val lines = text.split('\n')
+        val count = if (lines.last().isEmpty()) lines.size - 1 else lines.size
+        if (count <= maxItems) return text
+        return lines.take(maxItems).joinToString("\n") + "\n" + marker
+    }
+
+    /**
+     * [P3-grep-total-cap] The local grep result as the model sees it: the
+     * TOTAL cap is applied BEFORE the exit-code rendering. Internal so the
+     * wiring itself is testable — reverting to `finishSearch(out, ...)`
+     * turns the cap test red.
+     */
+    internal fun renderLocalGrep(
+        out: String,
+        code: Int,
+        maxResults: Int,
+        filesOnly: Boolean,
+    ): ToolExecutionResult =
+        finishSearch(capGrepLines(out, maxResults, filesOnly), code, "grep")
+
+    /** [P3-grep-total-cap] Same total contract for the local glob path. */
+    internal fun renderLocalGlob(
+        out: String,
+        code: Int,
+        maxResults: Int,
+    ): ToolExecutionResult =
+        finishSearch(capGlobPaths(out, maxResults), code, "glob")
+
     fun definitions(): List<AgentToolDefinition> = listOf(grepDefinition(), globDefinition())
 
     private fun grepDefinition(): AgentToolDefinition = AgentToolDefinition(
@@ -65,7 +122,7 @@ object SearchTools {
             ),
             "max_results" to AgentToolParam(
                 type = "integer",
-                description = "Max matched LINES returned (default 200).",
+                description = "Max matched LINES returned in total (default 200, hard max 500).",
             ),
             "files_with_matches" to AgentToolParam(
                 type = "boolean",
@@ -99,7 +156,7 @@ object SearchTools {
             ),
             "max_results" to AgentToolParam(
                 type = "integer",
-                description = "Max paths returned (default 200).",
+                description = "Max paths returned in total (default 200).",
             ),
         ),
         required = listOf("pattern"),
@@ -163,6 +220,9 @@ object SearchTools {
             if (!args.optBoolean("case_sensitive", false)) argv.add("-i")
             if (args.optBoolean("files_with_matches", false)) argv.add("-l")
             args.optInt("context", 0).let { if (it > 0) argv += listOf("-C", it.toString()) }
+            // [P3-grep-total-cap] `-m` is PER FILE (two files x 600 hits
+            // under -m 500 print 1000 lines). It stays as a cheap per-file
+            // bound; the tool's TOTAL cap is capGrepLines on the output.
             argv += listOf("-m", maxResults.toString())
             if (args.optBoolean("pcre", false)) argv.add("-P")
             args.optString("glob", "").takeIf { it.isNotBlank() }?.let {
@@ -172,7 +232,9 @@ object SearchTools {
 
             val (out, code) = com.openminis.app.sandbox.NativeSearch.exec(
                 context, argv)
-            finishSearch(out, code, "grep")
+            renderLocalGrep(
+                out, code, maxResults,
+                args.optBoolean("files_with_matches", false))
         }
 
     suspend fun executeGlob(
@@ -221,12 +283,13 @@ object SearchTools {
 
             val argv = mutableListOf<String>()
             argv += listOf("--files", "--glob", pattern)
-            argv += listOf("-m", maxResults.toString())
+            // [P3-grep-total-cap] `--files` ignores -m, so no per-file flag;
+            // capGlobPaths enforces the total contract on the output.
             argv += listOf("--", host.absolutePath)
 
             val (out, code) = com.openminis.app.sandbox.NativeSearch.exec(
                 context, argv)
-            finishSearch(out, code, "glob")
+            renderLocalGlob(out, code, maxResults)
         }
 
     private fun resolveHost(

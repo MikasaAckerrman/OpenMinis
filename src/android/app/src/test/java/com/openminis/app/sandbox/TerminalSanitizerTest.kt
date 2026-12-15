@@ -180,6 +180,16 @@ class TerminalSanitizerTest {
         assertTrue(result.contains("[... 100 characters omitted ...]"))
     }
 
+    @Test
+    fun `truncateIfNeeded omitted count is exact for an odd limit`() {
+        val input = "x".repeat(200)
+        // keepEach = 50, so head+tail keep 100 chars and 100 are removed;
+        // the old `length - maxChars` said 99 for maxChars = 101.
+        val result = TerminalSanitizer.truncateIfNeeded(input, 101)
+        assertTrue(result.contains("[... 100 characters omitted ...]"))
+        assertFalse(result.contains("99 characters omitted"))
+    }
+
     // ==================== Edge cases ====================
 
     @Test
