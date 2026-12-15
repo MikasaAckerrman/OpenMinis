@@ -132,6 +132,15 @@ class SearchToolsRpcTest {
     }
 
     @Test
+    fun `the grep hard cap is 500 lines`() {
+        // [P3-context-caps] the model may still ask for 2000; the tool refuses.
+        assertEquals(500, SearchTools.clampGrepMaxResults(2_000))
+        assertEquals(500, SearchTools.clampGrepMaxResults(501))
+        assertEquals(200, SearchTools.clampGrepMaxResults(200))
+        assertEquals(1, SearchTools.clampGrepMaxResults(0))
+    }
+
+    @Test
     fun `empty and malformed envelopes degrade to no matches`() {
         assertEquals("(no matches)", SearchTools.formatGrepResult(JSONObject(), 200, false))
         assertEquals(

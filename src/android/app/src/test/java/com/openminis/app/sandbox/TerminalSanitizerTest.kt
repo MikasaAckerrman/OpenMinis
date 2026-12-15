@@ -161,14 +161,16 @@ class TerminalSanitizerTest {
     }
 
     @Test
-    fun `truncateIfNeeded with default 50000 char limit`() {
-        val short = "a".repeat(49_999)
+    fun `truncateIfNeeded with default 30000 char limit`() {
+        // [P3-context-caps] shell dumps are the biggest context producer;
+        // the default cap went 50K → 30K chars.
+        val short = "a".repeat(29_999)
         assertSame(short, TerminalSanitizer.truncateIfNeeded(short))
 
-        val long = "x".repeat(60_000)
+        val long = "x".repeat(40_000)
         val result = TerminalSanitizer.truncateIfNeeded(long)
         assertTrue(result.contains("[... 10000 characters omitted ...]"))
-        assertTrue(result.length < 60_000)
+        assertTrue(result.length < 40_000)
     }
 
     @Test

@@ -25,6 +25,18 @@ object SearchTools {
 
     private const val DEFAULT_MAX_RESULTS = 200
 
+    /**
+     * [P3-context-caps] Hard ceiling for one grep: 500 matched lines.
+     * The model could request 2000; 500 lines already exceeds what fits in a
+     * useful context window, and a 2000-line match dump is re-uploaded on
+     * every later round until the in-turn diet trims it.
+     */
+    private const val GREP_HARD_MAX_RESULTS = 500
+
+    /** Clamp a requested grep `max_results`; exposed for the cap test. */
+    internal fun clampGrepMaxResults(requested: Int): Int =
+        requested.coerceIn(1, GREP_HARD_MAX_RESULTS)
+
     fun definitions(): List<AgentToolDefinition> = listOf(grepDefinition(), globDefinition())
 
     private fun grepDefinition(): AgentToolDefinition = AgentToolDefinition(
@@ -107,7 +119,7 @@ object SearchTools {
                 return@withContext ToolExecutionResult("Error: 'pattern' is required", false)
             }
             val guestPath = args.optString("path", "/var/minis").trim()
-            val maxResults = args.optInt("max_results", DEFAULT_MAX_RESULTS).coerceIn(1, 2000)
+            val maxResults = clampGrepMaxResults(args.optInt("max_results", DEFAULT_MAX_RESULTS))
 
             val host = resolveHost(sessionId, guestPath, context)
                 ?: return@withContext ToolExecutionResult(

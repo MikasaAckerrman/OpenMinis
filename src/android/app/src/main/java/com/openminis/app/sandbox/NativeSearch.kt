@@ -12,13 +12,26 @@ import java.util.concurrent.TimeUnit
  * as our proot: RootfsManager.libproot). Executing from filesDir was
  * EACCES (live-tested on device, vc83 self-check).
  */
+// [P3-context-caps] rg output cap lowered 400 KB → 100 KB chars (the code has
+// always counted UTF-16 chars, not bytes — the old name lied). A match dump
+// above 100 KB is re-uploaded every round; the full text stays on disk.
+private const val RG_MAX_OUTPUT_CHARS = 100_000
+
+/**
+ * Apply the rg tool-result cap. Top-level so the cap test does not have to
+ * load the Android-facing [NativeSearch] object.
+ */
+internal fun capRgOutput(text: String, maxChars: Int = RG_MAX_OUTPUT_CHARS): String =
+    if (text.length > maxChars) {
+        text.take(maxChars) + "\n…(rg output truncated at 100KB)"
+    } else {
+        text
+    }
+
 object NativeSearch {
 
     /** First-version output we accept (any "ripgrep <ver>" prefix). */
     private const val VERSION_PREFIX = "ripgrep"
-
-    /** Output cap — matches the tool-result conventions of other tools. */
-    private const val MAX_OUTPUT_BYTES = 400_000
 
     @Volatile
     private var verified = false
@@ -95,12 +108,7 @@ object NativeSearch {
                 }
                 reader.join(2000)
                 // [T-output-cap] Truncate to the tool budget before returning.
-                val text = if (out.length > MAX_OUTPUT_BYTES) {
-                    out.take(MAX_OUTPUT_BYTES) + "\n…(rg output truncated at 400KB)"
-                } else {
-                    out
-                }
-                text to proc.exitValue()
+                capRgOutput(out) to proc.exitValue()
             } finally {
                 proc.destroyForcibly()
             }
