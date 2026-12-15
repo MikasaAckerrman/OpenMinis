@@ -29,13 +29,19 @@ import java.io.File
  * is missing or differs. Write BOTH files, then restart the app:
  *
  *   PKG=com.openminis.app.clone
- *   V=$(adb shell dumpsys package $PKG | awk -F= '/versionCode/{print $2; exit}')
+ *   V=$(adb shell dumpsys package $PKG | sed -n 's/^.*versionCode=\([0-9][0-9]*\).*$/\1/p' | head -1)
  *   adb shell run-as $PKG sh -c 'echo on > files/context_live_diet'
  *   adb shell run-as $PKG sh -c "echo $V > files/context_live_diet.vc"
+ *   adb shell run-as $PKG cat files/context_live_diet.vc      # must be digits only
  *   adb shell am force-stop $PKG
  *
- * A bare `echo on > files/context_live_diet` is rewritten to `off` on the
- * next start by design — the same rule as sse_native/body_native.
+ * [F5-recipe] `dumpsys package` prints `versionCode=152 minSdk=26 targetSdk=35`
+ * on ONE line, so an `awk -F=` split yields `152 minSdk`, the stamp fails to
+ * parse and the gate silently starts OFF. The sed above takes only the digits;
+ * the `cat` is the acceptance check — a stamp that is not exactly [V] means
+ * the gate did not arm. A bare `echo on > files/context_live_diet` is
+ * rewritten to `off` on the next start by design — the same rule as
+ * sse_native/body_native.
  *
  * The enum and the gate live in `data/` (Android layer); the view itself
  * lives in `engine/` because it operates on EngineMessage. Splitting them
@@ -55,8 +61,7 @@ internal object ContextLiveDietFlag {
             val dir = context.filesDir
             val flag = File(dir, FLAG_FILE)
             val stamp = File(dir, STAMP_FILE)
-            val stored = runCatching { stamp.readText().trim().toInt() }
-                .getOrDefault(Int.MIN_VALUE)
+            val stored = parseStamp(if (stamp.exists()) stamp.readText() else null)
             val current = currentVersionCode(context)
             if (current == Int.MIN_VALUE || mustResetOnUpgrade(stored, current)) {
                 // Upgrade (or unknown build): never let an experiment outlive it.
@@ -84,6 +89,14 @@ internal object ContextLiveDietFlag {
 
     fun mustResetOnUpgrade(storedArmedAt: Int, currentVersionCode: Int): Boolean =
         storedArmedAt != currentVersionCode
+
+    /**
+     * The stamp must be the bare versionCode. Anything else — including the
+     * `152 minSdk=26` a naive `dumpsys` parse produces — is "not armed":
+     * folding it to Int.MIN_VALUE makes [mustResetOnUpgrade] reset the flag
+     * instead of letting a malformed experiment run.
+     */
+    fun parseStamp(raw: String?): Int = raw?.trim()?.toIntOrNull() ?: Int.MIN_VALUE
 
     private fun currentVersionCode(context: Context): Int = try {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)

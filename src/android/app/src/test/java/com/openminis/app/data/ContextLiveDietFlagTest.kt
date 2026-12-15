@@ -27,4 +27,19 @@ class ContextLiveDietFlagTest {
         // no stamp -> reset
         assertTrue(ContextLiveDietFlag.mustResetOnUpgrade(Int.MIN_VALUE, 120))
     }
+
+    @Test
+    fun `a stamp is the bare versionCode and any junk means not armed`() {
+        assertEquals(152, ContextLiveDietFlag.parseStamp("152"))
+        assertEquals(152, ContextLiveDietFlag.parseStamp(" 152\n"))
+        // [F5-recipe] the naive `dumpsys package | awk -F=` parse: must NOT arm
+        assertEquals(Int.MIN_VALUE, ContextLiveDietFlag.parseStamp("152 minSdk=26 targetSdk=35"))
+        assertEquals(Int.MIN_VALUE, ContextLiveDietFlag.parseStamp(""))
+        assertEquals(Int.MIN_VALUE, ContextLiveDietFlag.parseStamp(null))
+        assertTrue(
+            ContextLiveDietFlag.mustResetOnUpgrade(
+                ContextLiveDietFlag.parseStamp("152 minSdk=26"), 152
+            )
+        )
+    }
 }

@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  */
 // [P3-context-caps] rg output cap lowered 400K → 100K chars (the code has
 // always counted UTF-16 chars, not bytes — the old name lied). A match dump
-// above 100 KB is re-uploaded every round; the full text stays on disk.
+// above 100K chars is re-uploaded every round; the full text stays on disk.
 private const val RG_MAX_OUTPUT_CHARS = 100_000
 
 /**
