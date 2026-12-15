@@ -1,5 +1,6 @@
 package com.openminis.app.engine
 
+import com.openminis.app.data.LiveDietMode
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.LLMMessage
@@ -83,27 +84,42 @@ class ProviderModelGateway(
         messages: List<EngineMessage>,
         tools: List<AgentToolDefinition>,
         maxTokens: Int,
-    ): Flow<StreamEvent> = provider.streamMessage(
-        messages = messages.map(::toLLMMessage),
-        systemPrompt = systemPrompt,
-        maxTokens = maxTokens,
-        tools = tools,
-        thinkingLevel = thinkingLevel,
-        imageParts = imageParts,
-    )
-        .mapNotNull(::toStreamEvent)
-        .catch { cause ->
-            emit(
-                StreamEvent.Failure(
-                    message = cause.message ?: cause.javaClass.simpleName,
-                    recoverable = true,
-                    // [B42-network-retry] The loop can only retry what it can
-                    // classify — the original throwable dies in this catch,
-                    // so the transport verdict rides the event itself.
-                    transient = NetworkRetryPolicy.isTransientCause(cause),
-                ),
-            )
+    ): Flow<StreamEvent> {
+        // [P1-context-live-diet] The one seam every provider and every retry
+        // crosses. The view is built per request (the history only grows
+        // inside a turn); in SHADOW it is computed and logged while the
+        // legacy list still rides, in ON the view rides. OFF is byte-
+        // identical to the pre-slice request: no view, no log.
+        val dietMode = ContextLiveDiet.mode
+        val dietView = if (dietMode == LiveDietMode.OFF) null else ContextLiveDiet.view(messages)
+        if (dietView != null) ContextLiveDiet.report(dietView, dietMode)
+        val outbound = if (dietMode == LiveDietMode.ON && dietView != null) {
+            dietView.messages
+        } else {
+            messages
         }
+        return provider.streamMessage(
+            messages = outbound.map(::toLLMMessage),
+            systemPrompt = systemPrompt,
+            maxTokens = maxTokens,
+            tools = tools,
+            thinkingLevel = thinkingLevel,
+            imageParts = imageParts,
+        )
+            .mapNotNull(::toStreamEvent)
+            .catch { cause ->
+                emit(
+                    StreamEvent.Failure(
+                        message = cause.message ?: cause.javaClass.simpleName,
+                        recoverable = true,
+                        // [B42-network-retry] The loop can only retry what it can
+                        // classify — the original throwable dies in this catch,
+                        // so the transport verdict rides the event itself.
+                        transient = NetworkRetryPolicy.isTransientCause(cause),
+                    ),
+                )
+            }
+    }
 
     /** Engine history → the app's provider message shape. */
     internal fun toLLMMessage(msg: EngineMessage): LLMMessage = when (msg.role) {        EngineRole.USER -> LLMMessage(
@@ -267,6 +283,8 @@ class ProviderModelGateway(
                     toolCallId = r.id,
                     toolName = r.name,
                     text = r.content,
+                    // [P1-context-live-diet] Errors survive the in-turn diet.
+                    toolFailed = r.isError,
                 )
             }
         }.forEach { out += it }

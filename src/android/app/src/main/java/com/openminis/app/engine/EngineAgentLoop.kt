@@ -435,6 +435,9 @@ class EngineAgentLoop(
                         text = outcome.output,
                         toolCallId = call.id,
                         toolName = call.name,
+                        // [P1-context-live-diet] A failed body must never be
+                        // cleared by the in-turn microcompact.
+                        toolFailed = !outcome.success,
                     ),
                 )
             }

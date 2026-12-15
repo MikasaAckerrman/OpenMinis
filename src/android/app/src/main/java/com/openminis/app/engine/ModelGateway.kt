@@ -33,6 +33,16 @@ data class EngineMessage(
      */
     val toolName: String? = null,
     /**
+     * [P1-context-live-diet] For role == TOOL: the tool reported failure
+     * ([EngineAgentLoop.ToolOutcome.success] == false, or a persisted
+     * ToolResult.isError at the history boundary). The in-turn diet never
+     * clears an error body — it is exactly the context a later round needs
+     * to avoid repeating a failed approach. Diet metadata only: the
+     * provider wire mapping keeps its historical isError=false, this slice
+     * changes no protocol flag.
+     */
+    val toolFailed: Boolean = false,
+    /**
      * [T-m10-reasoning-echo] For role == ASSISTANT: the round's
      * reasoning/thinking content, captured from ReasoningDelta stream
      * events. DeepSeek-class models REJECT history where any assistant
