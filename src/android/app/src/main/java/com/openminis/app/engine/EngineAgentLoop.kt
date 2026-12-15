@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.Dispatchers
 import com.openminis.app.data.ContextWindowBudget
+import com.openminis.app.data.LiveDietMode
 import com.openminis.app.logging.AppLogger
 
 // [W1-regex-hoist] The structural-field scan compiled per speculative tool
@@ -101,9 +102,29 @@ class EngineAgentLoop(
         val pressureWindow = gateway.contextWindowTokens
         var pressureUsage: Int? = null
         var pressureUsageEstimate = 0
+        // [F1-context-wire] The turn-start line describes the OUTBOUND list:
+        // with the diet armed, the first request is the dieted view, not the
+        // raw working history.
+        val initialDietMode = ContextLiveDiet.mode
+        val initialDiet = if (initialDietMode == LiveDietMode.OFF) {
+            null
+        } else {
+            ContextLiveDiet.view(workingHistory)
+        }
+        val initialOutbound = if (initialDietMode == LiveDietMode.ON && initialDiet != null) {
+            initialDiet.messages
+        } else {
+            workingHistory
+        }
         onEngineEvent(
             "[Pressure] round=0 " +
-                TurnPressure.of(workingHistory, null, 0, pressureWindow).describe(),
+                TurnPressure.ofTokens(
+                    TurnPressure.estimateTokens(initialOutbound),
+                    null,
+                    0,
+                    pressureWindow,
+                    gateway.contextMaxOutputTokens,
+                ).describe(),
         )
         while (true) {
             round++
@@ -174,14 +195,31 @@ class EngineAgentLoop(
             // RoundRetrying event (revert + transient status).
             var streamFailure: StreamEvent.Failure? = null
             var attempt = 0
+            // [F1-context-wire] Build the diet view ONCE per round and measure
+            // exactly the list that will ride. [Context], [Wire] and
+            // [Pressure] share ONE TurnWireStats pass over the OUTBOUND list.
+            // Before this fix the three lines measured workingHistory while
+            // the gateway sent the dieted view in ON — [Context] over-reported
+            // the request by >2x and could cross T while the wire was far
+            // below it.
+            val dietMode = ContextLiveDiet.mode
+            val dietView = if (dietMode == LiveDietMode.OFF) {
+                null
+            } else {
+                ContextLiveDiet.view(workingHistory)
+            }
+            if (dietView != null) ContextLiveDiet.report(dietView, dietMode)
+            val outboundHistory =
+                if (dietMode == LiveDietMode.ON && dietView != null) dietView.messages else workingHistory
+            val wireStats = TurnWireStats.measure(outboundHistory)
+            val wireTokens = TurnPressure.estimateTokens(wireStats)
             // [P2-context-budget] The budget frame for this request: the whole
-            // request estimate (history + system prompt + tool schemas), the
-            // model's answer reserve and the zcode-parity threshold
-            // T = W − reserve − 13K. Log-only: the working diet inside the
-            // turn is ContextLiveDiet (P1), and auto-compaction stays off by
-            // the product decision of 05.12.
+            // request estimate (outbound history + system prompt + tool
+            // schemas), the model's answer reserve and the zcode-parity
+            // threshold T = W − reserve − 13K. Log-only: nothing here
+            // compacts (auto-mode is a separate product gate).
             val overheadTokens = gateway.contextOverheadTokens(schema)
-            val contextEstimate = TurnPressure.estimateTokens(workingHistory) + overheadTokens
+            val contextEstimate = wireTokens + overheadTokens
             val contextMaxOutput = gateway.contextMaxOutputTokens
             onEngineEvent(
                 "[Context] est=$contextEstimate overhead=$overheadTokens " +
@@ -190,20 +228,20 @@ class EngineAgentLoop(
                     "T=${ContextWindowBudget.threshold(pressureWindow, contextMaxOutput)}",
             )
             // [T-wire-stats] What this round puts on the wire, measured before
-            // the request leaves: the diet is a turn-start thing, inside the
-            // turn the history only grows (TurnWireStats). The history does
-            // not change across the attempts below, so once per round.
-            onEngineEvent("[Wire] round=$round ${TurnWireStats.measure(workingHistory).describe()}")
+            // the request leaves; the outbound list is fixed across the
+            // attempts below, so once per round.
+            onEngineEvent("[Wire] round=$round ${wireStats.describe()}")
             // [Pressure] Before the request leaves: measured usage of the last
-            // round + estimated additions, or a whole-history estimate until
-            // the first usage of the turn arrives.
+            // round + estimated additions on the OUTBOUND list, or a
+            // whole-outbound estimate until the first usage arrives.
             onEngineEvent(
                 "[Pressure] round=$round " +
-                    TurnPressure.of(
-                        workingHistory,
+                    TurnPressure.ofTokens(
+                        wireTokens,
                         pressureUsage,
                         pressureUsageEstimate,
                         pressureWindow,
+                        contextMaxOutput,
                     ).describe(),
             )
             attemptLoop@ while (true) {
@@ -217,7 +255,7 @@ class EngineAgentLoop(
                 // structured scope ([T-m12-cancel-semantics] preserved).
                 coroutineScope {
                     val scope = this
-                    gateway.stream(workingHistory.toList(), schema, maxTokens = input.maxTokens)
+                    gateway.stream(outboundHistory.toList(), schema, maxTokens = input.maxTokens)
                         .collect { event ->
                             when (event) {
                                 is StreamEvent.TextDelta -> {
@@ -338,7 +376,10 @@ class EngineAgentLoop(
                                 // NON-ZERO input is a measurement.
                                 if (event.inputTokens > 0) {
                                     pressureUsage = event.inputTokens
-                                    pressureUsageEstimate = TurnPressure.estimateTokens(workingHistory)
+                                    // [F1-context-wire] The request that produced
+                                    // this usage is the OUTBOUND list, not the
+                                    // working history behind the diet view.
+                                    pressureUsageEstimate = wireTokens
                                 }
                                 onEngineEvent(
                                     "[Wire] round=$round usage attempt=$attempt " +

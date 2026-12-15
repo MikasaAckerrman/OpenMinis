@@ -20,6 +20,12 @@ package com.openminis.app.data
  *   W=200K → T=166 000 (83%)   W=400K → T=355 000 (89%)
  *   W=1M   → T=955 000 (95.5%)
  *
+ * [F4-context-budget] That table assumes maxOutput = 32 000. A model that
+ * DECLARES a larger ceiling raises the reserve and lowers T: Claude's 1M
+ * ids declare 128 000 (T=907 000) or 64 000 (T=923 000). Callers that know
+ * the model must pass its ceiling — the engine does, and the UI directive
+ * does the same on the warning path.
+ *
  * This is a BUDGET, not an auto-compactor: the product decision of 05.12
  * (automatic rewriting is off) still stands. [ContextPolicy] uses [threshold]
  * so the warning fires at T instead of at 90% of the window; the actual

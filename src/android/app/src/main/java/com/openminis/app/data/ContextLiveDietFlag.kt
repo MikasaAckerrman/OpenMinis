@@ -14,7 +14,7 @@ import java.io.File
  *
  *   files/context_live_diet  ->  `off` | `shadow` | `on`   (read once per start)
  *
- *   off     default; the gateway never builds a view and behaviour is
+ *   off     default; the loop never builds a view and behaviour is
  *           byte-identical to before this slice.
  *   shadow  the view is computed and logged (`[LiveDiet] ... wire=legacy`);
  *           the legacy list still goes on the wire.
@@ -23,8 +23,22 @@ import java.io.File
  * The flag is stamped with the versionCode it was armed on and reset to OFF
  * when the app is upgraded — an experiment must not outlive its build.
  *
+ * ## [F5-gate] Arming on a device (G2)
+ *
+ * The flag ALONE does not arm: [init] rewrites a flag whose versionCode stamp
+ * is missing or differs. Write BOTH files, then restart the app:
+ *
+ *   PKG=com.openminis.app.clone
+ *   V=$(adb shell dumpsys package $PKG | awk -F= '/versionCode/{print $2; exit}')
+ *   adb shell run-as $PKG sh -c 'echo on > files/context_live_diet'
+ *   adb shell run-as $PKG sh -c "echo $V > files/context_live_diet.vc"
+ *   adb shell am force-stop $PKG
+ *
+ * A bare `echo on > files/context_live_diet` is rewritten to `off` on the
+ * next start by design — the same rule as sse_native/body_native.
+ *
  * The enum and the gate live in `data/` (Android layer); the view itself
- * lives in `engine/` because it operates on [EngineMessage]. Splitting them
+ * lives in `engine/` because it operates on EngineMessage. Splitting them
  * keeps `engine/` free of Android imports.
  */
 enum class LiveDietMode { OFF, SHADOW, ON }

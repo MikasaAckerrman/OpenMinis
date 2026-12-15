@@ -55,17 +55,28 @@ data class TurnPressure(
         const val SOURCE_USAGE = "usage+delta"
 
         /** Cheap size of a whole history in tokens (characters / 3.5, ceil). */
-        fun estimateTokens(history: List<EngineMessage>): Int {
-            val s = TurnWireStats.measure(history)
-            val chars = s.systemChars + s.userChars + s.assistantChars +
-                s.reasoningChars + s.toolCallChars + s.toolResultChars
-            return TokenEstimator.ofChars(chars.toLong())
-        }
+        fun estimateTokens(history: List<EngineMessage>): Int =
+            estimateTokens(TurnWireStats.measure(history))
 
-        /** The production pressure line for [window], via [ContextPolicy]. */
-        fun thresholdFor(window: Int): Int {
+        /**
+         * [F1-context-wire] Tokens for an ALREADY measured list. The loop
+         * measures the outbound (post-diet) history once and feeds this to
+         * `[Context]`, `[Wire]` and `[Pressure]` — no second O(n) pass, and
+         * no line that measures a list the provider never sees.
+         */
+        fun estimateTokens(stats: TurnWireStats): Int =
+            TokenEstimator.ofChars(stats.totalChars.toLong())
+
+        /**
+         * The production pressure line for [window], via [ContextPolicy].
+         * [F4-context-budget] [maxOutputTokens] is the model's DECLARED
+         * ceiling (0 = unknown): the working budget T shrinks when the model
+         * reserves more for its answer, and the engine and UI must pass the
+         * same number.
+         */
+        fun thresholdFor(window: Int, maxOutputTokens: Int = 0): Int {
             if (window <= 0) return 0
-            val policy = ContextPolicy.forContextWindow(window)
+            val policy = ContextPolicy.forContextWindow(window, maxOutputTokens)
             return when {
                 policy.compactThreshold > 0 -> policy.compactThreshold
                 policy.offloadThreshold > 0 -> policy.offloadThreshold
@@ -84,13 +95,33 @@ data class TurnPressure(
             lastUsage: Int?,
             estimateAtUsage: Int,
             window: Int,
+            maxOutputTokens: Int = 0,
+        ): TurnPressure = ofTokens(
+            estimateTokens(history),
+            lastUsage,
+            estimateAtUsage,
+            window,
+            maxOutputTokens,
+        )
+
+        /**
+         * [F1-context-wire] The same math on an already measured OUTBOUND
+         * list. The loop passes the post-diet estimate here, so the pressure
+         * line describes the request the provider receives — not the longer
+         * working history the diet view hides.
+         */
+        fun ofTokens(
+            nowTokens: Int,
+            lastUsage: Int?,
+            estimateAtUsage: Int,
+            window: Int,
+            maxOutputTokens: Int = 0,
         ): TurnPressure {
-            val now = estimateTokens(history)
-            val threshold = thresholdFor(window)
+            val threshold = thresholdFor(window, maxOutputTokens)
             return if (lastUsage == null) {
-                TurnPressure(now, threshold, SOURCE_ESTIMATE, null, 0, window)
+                TurnPressure(nowTokens, threshold, SOURCE_ESTIMATE, null, 0, window)
             } else {
-                val delta = (now - estimateAtUsage).coerceAtLeast(0)
+                val delta = (nowTokens - estimateAtUsage).coerceAtLeast(0)
                 TurnPressure(lastUsage + delta, threshold, SOURCE_USAGE, lastUsage, delta, window)
             }
         }

@@ -30,6 +30,15 @@ data class TurnWireStats(
     val toolResultChars: Int,
     val olderToolChars: Int,
 ) {
+    /**
+     * [F1-context-wire] Everything this list would put on the wire, in chars.
+     * One number for the token estimate so `[Context]`, `[Wire]` and
+     * `[Pressure]` all read the SAME pass over the SAME (dieted) list.
+     */
+    val totalChars: Int
+        get() = systemChars + userChars + assistantChars +
+            reasoningChars + toolCallChars + toolResultChars
+
     /** One grep-able line: `msgs=.. system=.. user=.. asst=.. reasoning=.. toolCall=.. toolResult=.. olderTool=..`. */
     fun describe(): String =
         "msgs=$messages system=$systemChars user=$userChars asst=$assistantChars " +

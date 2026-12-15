@@ -15,9 +15,9 @@ class NativeSearchCapTest {
     }
 
     @Test
-    fun `output above 100 KB is cut with the 100KB marker`() {
+    fun `output above 100K chars is cut with a chars marker`() {
         val out = capRgOutput("x".repeat(150_000))
-        assertTrue(out.endsWith("…(rg output truncated at 100KB)"))
-        assertEquals(100_000 + "\n…(rg output truncated at 100KB)".length, out.length)
+        assertTrue(out.endsWith("…(rg output truncated at 100K chars)"))
+        assertEquals(100_000 + "\n…(rg output truncated at 100K chars)".length, out.length)
     }
 }

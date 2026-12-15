@@ -14,7 +14,7 @@ import org.json.JSONObject
  * engine loop appends every round's full tool outputs to its working history
  * and re-sends the whole growing list each round
  * ([EngineAgentLoop.runTurn] appends the assistant round + one TOOL message
- * per result; the next `gateway.stream(workingHistory)` carries all of them).
+ * per result; the next round re-sends the whole working history).
  * Device traces of the pre-engine loop hit 1.26–1.28 MB mid-turn for exactly
  * this reason, and the engine migration carried the gap over instead of the
  * rule. This view restores the rule inside the turn.
@@ -139,7 +139,10 @@ object ContextLiveDiet {
                 after += stub.length
                 out.add(m.copy(text = stub))
             } else {
-                keptOld++
+                // [review-minor] "keptOld" means an OLD result left verbatim
+                // (small/failed/already a stub). The fresh tail is not old —
+                // counting it made the log read keptOld=10 at steady state.
+                if (idx < boundary) keptOld++
                 after += n
                 out.add(m)
             }
@@ -177,8 +180,10 @@ object ContextLiveDiet {
         return if (path != null) {
             "$MARKER_PREFIX — ${result.text.length} chars; re-read $path]"
         } else {
-            "$MARKER_PREFIX — ${result.text.length} chars; re-run " +
-                "${result.toolName ?: "the tool"} if needed]"
+            // [review-minor] Never invite a blind re-run: for shell/edit/gen
+            // tools that can be destructive. The arguments live in the paired
+            // assistant tool call, so the model knows what ran.
+            "$MARKER_PREFIX — ${result.text.length} chars; re-run only if idempotent]"
         }
     }
 

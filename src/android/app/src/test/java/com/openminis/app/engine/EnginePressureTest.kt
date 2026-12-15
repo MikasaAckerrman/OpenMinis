@@ -72,6 +72,10 @@ class EnginePressureTest {
         // ≥128K: zcode budget (200K → 166K = 83%)
         assertEquals(166_000, TurnPressure.thresholdFor(200_000))
         assertEquals(955_000, TurnPressure.thresholdFor(1_000_000))
+        // [F4] A declared output ceiling shrinks the reserve's floor: Claude
+        // 128K/64K outputs on a 1M window.
+        assertEquals(907_000, TurnPressure.thresholdFor(1_000_000, 128_000))
+        assertEquals(923_000, TurnPressure.thresholdFor(1_000_000, 64_000))
     }
 
     @Test
@@ -314,6 +318,14 @@ class EnginePressureTest {
         assertTrue(gateway.contextOverheadTokens(tools) > TokenEstimator.ofChars(700))
         // Undeclared output ceiling stays 0: ContextWindowBudget uses its default.
         assertEquals(0, gateway.contextMaxOutputTokens)
+        // [F6] Images are counted with the same grid heuristic the UI uses.
+        val withImage = ProviderModelGateway(
+            provider = provider,
+            systemPrompt = "s",
+            imageParts = listOf(LLMMessage.ImagePart(byteArrayOf(1, 2), "image/png")),
+            imageTokenCounter = { 85 },
+        )
+        assertEquals(TokenEstimator.ofChars(1) + 85, withImage.contextOverheadTokens(emptyList()))
     }
 
     @Test
@@ -336,6 +348,20 @@ class EnginePressureTest {
             ProviderModelGateway(
                 FakeProvider(LLMModel(id = "fake-model", displayName = "Fake", provider = "fake")),
             ).contextWindowTokens > 0,
+        )
+        // [F4] The declared output ceiling rides through; undeclared stays 0.
+        assertEquals(
+            128_000,
+            ProviderModelGateway(
+                FakeProvider(
+                    LLMModel(
+                        id = "fake-model",
+                        displayName = "Fake",
+                        provider = "fake",
+                        maxOutputTokens = 128_000,
+                    ),
+                ),
+            ).contextMaxOutputTokens,
         )
     }
 }

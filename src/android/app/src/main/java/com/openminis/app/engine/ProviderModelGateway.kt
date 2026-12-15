@@ -1,6 +1,5 @@
 package com.openminis.app.engine
 
-import com.openminis.app.data.LiveDietMode
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.LLMMessage
@@ -61,6 +60,15 @@ class ProviderModelGateway(
      * at the wire call where the production path passes them.
      */
     private val imageParts: List<LLMMessage.ImagePart> = emptyList(),
+    /**
+     * [F6-context-budget] Image-token seam. The production default is the same
+     * grid heuristic the UI uses ([com.openminis.app.data.BPETokenizer]), so
+     * `[Context] est` and the context bar count images identically. Tests
+     * inject a constant (BitmapFactory is not available on a plain JVM).
+     */
+    private val imageTokenCounter: (ByteArray) -> Int = {
+        com.openminis.app.data.BPETokenizer.countImageTokens(it)
+    },
 ) : ModelGateway {
 
     override val modelId: String get() = provider.name
@@ -80,13 +88,19 @@ class ProviderModelGateway(
      * [P2-context-budget] System prompt + serialized tool schemas, the part of
      * the request the engine history does not carry. The schema array is the
      * same cached one `buildRequestBody` puts on the wire ([ToolWireCache]),
-     * so this is the production byte count, not a guess. Images ride
-     * [imageParts] and are not counted here (P3 owns image budgeting).
+     * so this is the production byte count, not a guess.
+     *
+     * [F6-context-budget] The turn's images ride [imageParts] outside the
+     * history; they are counted with the UI's image-grid heuristic so a
+     * screenshot-heavy session does not show a low `[Context] est` while the
+     * context bar is high.
      */
     override fun contextOverheadTokens(tools: List<AgentToolDefinition>): Int {
         val systemChars = systemPrompt?.length ?: 0
         val schemaBytes = com.openminis.app.provider.openai.ToolWireCache.wire(tools).totalBytes
-        return com.openminis.app.data.TokenEstimator.ofChars(systemChars.toLong() + schemaBytes)
+        val imageTokens = imageParts.sumOf { imageTokenCounter(it.data) }
+        return com.openminis.app.data.TokenEstimator.ofChars(systemChars.toLong() + schemaBytes) +
+            imageTokens
     }
 
     /**
@@ -106,21 +120,13 @@ class ProviderModelGateway(
         tools: List<AgentToolDefinition>,
         maxTokens: Int,
     ): Flow<StreamEvent> {
-        // [P1-context-live-diet] The one seam every provider and every retry
-        // crosses. The view is built per request (the history only grows
-        // inside a turn); in SHADOW it is computed and logged while the
-        // legacy list still rides, in ON the view rides. OFF is byte-
-        // identical to the pre-slice request: no view, no log.
-        val dietMode = ContextLiveDiet.mode
-        val dietView = if (dietMode == LiveDietMode.OFF) null else ContextLiveDiet.view(messages)
-        if (dietView != null) ContextLiveDiet.report(dietView, dietMode)
-        val outbound = if (dietMode == LiveDietMode.ON && dietView != null) {
-            dietView.messages
-        } else {
-            messages
-        }
+        // [F1-context-wire] The diet view is built ONCE by EngineAgentLoop
+        // (ContextLiveDiet), which measures that same outbound list for
+        // [Context]/[Wire]/[Pressure] before calling here. This adapter maps
+        // exactly what it is given — applying the view again would duplicate
+        // the work and make the logs describe a different list than the wire.
         return provider.streamMessage(
-            messages = outbound.map(::toLLMMessage),
+            messages = messages.map(::toLLMMessage),
             systemPrompt = systemPrompt,
             maxTokens = maxTokens,
             tools = tools,

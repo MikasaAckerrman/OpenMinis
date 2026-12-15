@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
  * as our proot: RootfsManager.libproot). Executing from filesDir was
  * EACCES (live-tested on device, vc83 self-check).
  */
-// [P3-context-caps] rg output cap lowered 400 KB → 100 KB chars (the code has
+// [P3-context-caps] rg output cap lowered 400K → 100K chars (the code has
 // always counted UTF-16 chars, not bytes — the old name lied). A match dump
 // above 100 KB is re-uploaded every round; the full text stays on disk.
 private const val RG_MAX_OUTPUT_CHARS = 100_000
@@ -23,7 +23,8 @@ private const val RG_MAX_OUTPUT_CHARS = 100_000
  */
 internal fun capRgOutput(text: String, maxChars: Int = RG_MAX_OUTPUT_CHARS): String =
     if (text.length > maxChars) {
-        text.take(maxChars) + "\n…(rg output truncated at 100KB)"
+        // [review-minor] The cap counts UTF-16 chars, not bytes: say chars.
+        text.take(maxChars) + "\n…(rg output truncated at 100K chars)"
     } else {
         text
     }

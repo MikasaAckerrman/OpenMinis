@@ -65,6 +65,9 @@ class ContextLiveDietTest {
         assertEquals(8_000, toolMsg(view.messages, "c3").text.length)
         assertEquals(8_000, toolMsg(view.messages, "c5").text.length)
         assertEquals(8_000, toolMsg(view.messages, "c7").text.length)
+        // [review-minor] keptOld counts OLD results left verbatim, not the
+        // fresh tail: both old groups here were cleared.
+        assertEquals(0, view.keptOld)
     }
 
     @Test
@@ -97,6 +100,8 @@ class ContextLiveDietTest {
         val view = ContextLiveDiet.view(input)
         assertEquals(0, view.cleared)
         assertEquals(1_200, toolMsg(view.messages, "c1").text.length)
+        // Only the two OLD groups' results count; the fresh five do not.
+        assertEquals(2, view.keptOld)
     }
 
     @Test
@@ -135,7 +140,9 @@ class ContextLiveDietTest {
             for (i in 2..7) addAll(group(i))
         }
         val stub = toolMsg(ContextLiveDiet.view(input).messages, "c1").text
-        assertTrue(stub.contains("re-run shell_execute"))
+        // [review-minor] A shell command may be destructive; never invite a
+        // blind re-run.
+        assertTrue(stub.contains("re-run only if idempotent"))
     }
 
     @Test

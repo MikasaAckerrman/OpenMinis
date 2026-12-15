@@ -616,8 +616,8 @@ class MinisApp : Application(), ImageLoaderFactory {
         // off | shadow | on, default off) — see BodyNative.
         com.openminis.app.provider.openai.BodyNative.init(this)
         // [P1-context-live-diet] In-turn microcompact gate (files/context_live_diet:
-        // off | shadow | on, default off) — the view is applied at the
-        // ProviderModelGateway seam; the flag is read once per start here.
+        // off | shadow | on, default off) — the view is built once per round
+        // by EngineAgentLoop; the flag is read once per start here.
         com.openminis.app.engine.ContextLiveDiet.mode =
             com.openminis.app.data.ContextLiveDietFlag.init(this)
         // [T-m13-fts-memory] In-process FTS5 associative store: init the
