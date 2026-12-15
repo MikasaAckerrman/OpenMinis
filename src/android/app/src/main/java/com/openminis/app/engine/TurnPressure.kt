@@ -1,6 +1,7 @@
 package com.openminis.app.engine
 
 import com.openminis.app.data.ContextPolicy
+import com.openminis.app.data.TokenEstimator
 
 /**
  * [Pressure] How full the model's context already is BEFORE a request leaves:
@@ -23,7 +24,10 @@ import com.openminis.app.data.ContextPolicy
  *    real request. Compare lines of one source across rounds; do not read an
  *    `estimate` line as the request's absolute size.
  *
- * The estimate is the same cheap one the wire line uses: characters / 4, ceil.
+ * [P2-context-budget] The estimate is the app's single wire ratio
+ * ([TokenEstimator], characters / 3.5, ceil) — the same number the UI uses.
+ * Before P2 this line divided by 4 while the UI divided by 3.5, so the two
+ * logs disagreed about one history.
  * [threshold] is the production line for the window
  * ([ContextPolicy.forContextWindow]): the compact trigger when the tier has
  * one, the offload line when compact is disabled, and 90 % of the window for
@@ -44,18 +48,18 @@ data class TurnPressure(
             "usage=${usage ?: "-"} delta=$delta window=$window"
 
     companion object {
-        /** Characters per token for the cheap estimate. */
-        const val CHARS_PER_TOKEN = 4
+        /** Characters per token — the app's single wire ratio (see [TokenEstimator]). */
+        const val CHARS_PER_TOKEN = TokenEstimator.CHARS_PER_TOKEN
 
         const val SOURCE_ESTIMATE = "estimate"
         const val SOURCE_USAGE = "usage+delta"
 
-        /** Cheap size of a whole history in tokens (characters / 4, ceil). */
+        /** Cheap size of a whole history in tokens (characters / 3.5, ceil). */
         fun estimateTokens(history: List<EngineMessage>): Int {
             val s = TurnWireStats.measure(history)
             val chars = s.systemChars + s.userChars + s.assistantChars +
                 s.reasoningChars + s.toolCallChars + s.toolResultChars
-            return (chars + CHARS_PER_TOKEN - 1) / CHARS_PER_TOKEN
+            return TokenEstimator.ofChars(chars.toLong())
         }
 
         /** The production pressure line for [window], via [ContextPolicy]. */

@@ -986,6 +986,8 @@ class AnthropicProvider(
          */
         // [T-postanchor-preserve-live-context] 6 → 24, matching
         // ChatViewModel.COMPACT_KEEP_RECENT_USER_TURNS.
+        // [P2-context-budget] Transport valve, not the working budget — see
+        // the longer note in OpenAIProvider (P1 diet + ContextWindowBudget T).
         private const val REQUEST_BUDGET_PROTECT_TURNS = 24
 
         /**

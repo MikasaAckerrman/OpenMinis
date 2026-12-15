@@ -50,6 +50,8 @@ import com.openminis.app.provider.failOnSilentEmptyCompletion
 // false positive is recoverable via auto-resume on a fresh conn).
 private const val GEMINI_STREAM_TTFB_TIMEOUT_MS = 60_000L
 
+// [P2-context-budget] Transport valve, not the working budget — see the
+// longer note in OpenAIProvider (P1 diet + ContextWindowBudget T).
 private const val REQUEST_BUDGET_PROTECT_TURNS = 24
 
 class GeminiProvider(

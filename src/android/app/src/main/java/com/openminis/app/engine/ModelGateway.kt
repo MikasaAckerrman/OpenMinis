@@ -103,6 +103,24 @@ interface ModelGateway {
     val contextWindowTokens: Int get() = 0
 
     /**
+     * [P2-context-budget] The model's declared output ceiling, or 0 when the
+     * model does not declare one. The loop's `[Context]` line passes it to
+     * [com.openminis.app.data.ContextWindowBudget] (0 = use the default
+     * reserve). Headless callers keep 0.
+     */
+    val contextMaxOutputTokens: Int get() = 0
+
+    /**
+     * [P2-context-budget] Tokens of everything that rides the request but is
+     * NOT in the engine history: the system prompt and the tool schemas.
+     * Turn-scoped image parts are bytes, not text, and are accounted
+     * separately. Default 0 (headless/fake gateways); the production adapter
+     * measures the real prompt and schema, so `[Context] est` is the whole
+     * request rather than history alone.
+     */
+    fun contextOverheadTokens(tools: List<AgentToolDefinition>): Int = 0
+
+    /**
      * [W2-39] Called right before the loop retries a transient failure.
      *
      * The production gateway evicts the shared connection pool when the

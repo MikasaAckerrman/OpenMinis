@@ -10,8 +10,11 @@ package com.openminis.app.data
  * the actual compact + offload execution lives in the agent loop, this struct
  * only answers "what state are we in?".
  *
- * Thresholds intentionally leave headroom (10k/20k/40k below the ceiling) so
- * one more agent turn can still fit before the user sees any disruption.
+ * [P2-context-budget] The compact line is now the zcode-parity working budget
+ * [ContextWindowBudget.threshold] (`T = W − reserve − 13K`), not a fixed
+ * window − 20K headroom: on a 200K model the warning fires at 166K (83%)
+ * instead of 180K (90%), leaving room for the answer plus one more turn.
+ * The offload lines (disk spillover) stay at their own fixed headroom.
  */
 data class ContextPolicy(
     /** Above this token count, next tool result should be written to disk. 0 disables. */
@@ -54,8 +57,12 @@ data class ContextPolicy(
          * Produce the policy for a given context window size. Four tiers:
          *   - `<32K`   → offload/compact disabled; UI tells user to start a new chat.
          *   - `32K–64K` → offload only; exhaust line = ctx − 10k.
-         *   - `64K–128K` → offload + compact; headroom 10k for compact.
-         *   - `≥128K`  → generous offload + compact; headroom 20k.
+         *   - `64K–128K` → offload + compact; compact line = [ContextWindowBudget.threshold].
+         *   - `≥128K`  → generous offload + compact; compact line = [ContextWindowBudget.threshold].
+         *
+         * [P2-context-budget] The two compact tiers use the zcode-parity
+         * budget (`W − reserve − 13K`) instead of window − 10K/20K. The
+         * 32K–64K tier has no compact at all, so it keeps its offload line.
          */
         fun forContextWindow(contextWindow: Int): ContextPolicy = when {
             contextWindow < 32_000 -> ContextPolicy(
@@ -75,14 +82,14 @@ data class ContextPolicy(
             contextWindow < 128_000 -> ContextPolicy(
                 offloadThreshold = contextWindow - 20_000,
                 offloadTarget = contextWindow - 30_000,
-                compactThreshold = contextWindow - 10_000,
+                compactThreshold = ContextWindowBudget.threshold(contextWindow),
                 exhaustedOnly = false,
                 manualCompactAllowed = true,
             )
             else -> ContextPolicy(
                 offloadThreshold = contextWindow - 40_000,
                 offloadTarget = contextWindow - 60_000,
-                compactThreshold = contextWindow - 20_000,
+                compactThreshold = ContextWindowBudget.threshold(contextWindow),
                 exhaustedOnly = false,
                 manualCompactAllowed = true,
             )

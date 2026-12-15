@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.Dispatchers
+import com.openminis.app.data.ContextWindowBudget
 import com.openminis.app.logging.AppLogger
 
 // [W1-regex-hoist] The structural-field scan compiled per speculative tool
@@ -173,6 +174,21 @@ class EngineAgentLoop(
             // RoundRetrying event (revert + transient status).
             var streamFailure: StreamEvent.Failure? = null
             var attempt = 0
+            // [P2-context-budget] The budget frame for this request: the whole
+            // request estimate (history + system prompt + tool schemas), the
+            // model's answer reserve and the zcode-parity threshold
+            // T = W − reserve − 13K. Log-only: the working diet inside the
+            // turn is ContextLiveDiet (P1), and auto-compaction stays off by
+            // the product decision of 05.12.
+            val overheadTokens = gateway.contextOverheadTokens(schema)
+            val contextEstimate = TurnPressure.estimateTokens(workingHistory) + overheadTokens
+            val contextMaxOutput = gateway.contextMaxOutputTokens
+            onEngineEvent(
+                "[Context] est=$contextEstimate overhead=$overheadTokens " +
+                    "window=$pressureWindow " +
+                    "reserve=${ContextWindowBudget.reserveTokens(pressureWindow, contextMaxOutput)} " +
+                    "T=${ContextWindowBudget.threshold(pressureWindow, contextMaxOutput)}",
+            )
             // [T-wire-stats] What this round puts on the wire, measured before
             // the request leaves: the diet is a turn-start thing, inside the
             // turn the history only grows (TurnWireStats). The history does

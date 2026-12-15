@@ -1,5 +1,6 @@
 package com.openminis.app.engine
 
+import com.openminis.app.data.TokenEstimator
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.data.model.LLMMessage
@@ -29,14 +30,15 @@ class EnginePressureTest {
     // ---- the math ----
 
     @Test
-    fun `tokens are characters over four rounded up`() {
+    fun `tokens are characters over 3 point 5 rounded up`() {
+        // [P2-context-budget] one ratio for the wire log and the UI estimate.
         fun history(chars: Int) = listOf(EngineMessage(EngineRole.USER, text = "x".repeat(chars)))
         assertEquals(0, TurnPressure.estimateTokens(emptyList()))
         assertEquals(0, TurnPressure.estimateTokens(history(0)))
         assertEquals(1, TurnPressure.estimateTokens(history(1)))
-        assertEquals(1, TurnPressure.estimateTokens(history(4)))
+        assertEquals(2, TurnPressure.estimateTokens(history(4)))
         assertEquals(2, TurnPressure.estimateTokens(history(5)))
-        assertEquals(25, TurnPressure.estimateTokens(history(100)))
+        assertEquals(29, TurnPressure.estimateTokens(history(100)))
     }
 
     @Test
@@ -53,7 +55,7 @@ class EnginePressureTest {
             EngineMessage(EngineRole.TOOL, text = "result", toolCallId = "c1"),
         )
         val chars = 3 + 4 + 6 + 5 + args.length + 6
-        assertEquals((chars + 3) / 4, TurnPressure.estimateTokens(statsHistory))
+        assertEquals(11, TurnPressure.estimateTokens(statsHistory))
     }
 
     @Test
@@ -65,23 +67,23 @@ class EnginePressureTest {
         assertEquals(9_000, TurnPressure.thresholdFor(10_000))
         // 32–64K: offload line = window − 10k
         assertEquals(30_000, TurnPressure.thresholdFor(40_000))
-        // 64–128K: compact trigger = window − 10k
-        assertEquals(94_000, TurnPressure.thresholdFor(104_000))
-        // ≥128K: compact trigger = window − 20k
-        assertEquals(180_000, TurnPressure.thresholdFor(200_000))
-        assertEquals(1_000_000 - 20_000, TurnPressure.thresholdFor(1_000_000))
+        // 64–128K: zcode budget T = W − 21K − 13K (reserve floor)
+        assertEquals(70_000, TurnPressure.thresholdFor(104_000))
+        // ≥128K: zcode budget (200K → 166K = 83%)
+        assertEquals(166_000, TurnPressure.thresholdFor(200_000))
+        assertEquals(955_000, TurnPressure.thresholdFor(1_000_000))
     }
 
     @Test
     fun `without usage the whole history is estimated`() {
         val history = listOf(EngineMessage(EngineRole.USER, text = "x".repeat(100)))
         val p = TurnPressure.of(history, lastUsage = null, estimateAtUsage = 0, window = 200_000)
-        assertEquals(25, p.tokens)
+        assertEquals(29, p.tokens)
         assertEquals(0, p.delta)
         assertEquals(TurnPressure.SOURCE_ESTIMATE, p.source)
         assertEquals(null, p.usage)
         assertEquals(
-            "tokens=25 threshold=180000 source=estimate usage=- delta=0 window=200000",
+            "tokens=29 threshold=166000 source=estimate usage=- delta=0 window=200000",
             p.describe(),
         )
     }
@@ -90,13 +92,13 @@ class EnginePressureTest {
     fun `with usage the appended tail is the delta`() {
         val history = listOf(EngineMessage(EngineRole.USER, text = "x".repeat(100)))
         // the request measured 1000 input tokens when the estimated history
-        // was 6 tokens; now it estimates 25 → 19 tokens were appended
+        // was 6 tokens; now it estimates 29 → 23 tokens were appended
         val p = TurnPressure.of(history, lastUsage = 1_000, estimateAtUsage = 6, window = 200_000)
-        assertEquals(1_019, p.tokens)
-        assertEquals(19, p.delta)
+        assertEquals(1_023, p.tokens)
+        assertEquals(23, p.delta)
         assertEquals(1_000, p.usage)
         assertEquals(TurnPressure.SOURCE_USAGE, p.source)
-        assertTrue(p.describe().contains("source=usage+delta usage=1000 delta=19"))
+        assertTrue(p.describe().contains("source=usage+delta usage=1000 delta=23"))
     }
 
     @Test
@@ -181,17 +183,27 @@ class EnginePressureTest {
 
         val pressure = lines.filter { it.startsWith("[Pressure]") }
         // Round 1 request: only the 5-char user text → 2 estimated tokens.
-        // Round 2 request: user(5) + toolCall args(13) + toolResult(3000) =
-        // 3018 chars → 755 tokens; at usage time the history was 5 chars → 2,
-        // so the delta is 753 on top of the measured 1000.
+        // Round 2 request: user(5) + toolCall args(12) + toolResult(3000) =
+        // 3017 chars → 862 tokens; at usage time the history was 5 chars → 2,
+        // so the delta is 860 on top of the measured 1000.
         assertEquals(
             listOf(
-                "[Pressure] round=0 tokens=2 threshold=180000 source=estimate usage=- delta=0 window=200000",
-                "[Pressure] round=1 tokens=2 threshold=180000 source=estimate usage=- delta=0 window=200000",
-                "[Pressure] round=2 tokens=1753 threshold=180000 source=usage+delta " +
-                    "usage=1000 delta=753 window=200000",
+                "[Pressure] round=0 tokens=2 threshold=166000 source=estimate usage=- delta=0 window=200000",
+                "[Pressure] round=1 tokens=2 threshold=166000 source=estimate usage=- delta=0 window=200000",
+                "[Pressure] round=2 tokens=1860 threshold=166000 source=usage+delta " +
+                    "usage=1000 delta=860 window=200000",
             ),
             pressure,
+        )
+        // [P2-context-budget] The budget frame asks the same question with the
+        // zcode parity formula; a fake gateway carries no overhead and declares
+        // no output ceiling (0 → 21K reserve on a 200K window).
+        assertEquals(
+            listOf(
+                "[Context] est=2 overhead=0 window=200000 reserve=21000 T=166000",
+                "[Context] est=862 overhead=0 window=200000 reserve=21000 T=166000",
+            ),
+            lines.filter { it.startsWith("[Context]") },
         )
         assertEquals(listOf(1, 3), gateway.requests.map { it.size })
     }
@@ -230,8 +242,8 @@ class EnginePressureTest {
 
         val pressure = lines.filter { it.startsWith("[Pressure]") }
         assertEquals(
-            "[Pressure] round=2 tokens=1753 threshold=180000 source=usage+delta " +
-                "usage=1000 delta=753 window=200000",
+            "[Pressure] round=2 tokens=1860 threshold=166000 source=usage+delta " +
+                "usage=1000 delta=860 window=200000",
             pressure.last(),
         )
     }
@@ -282,6 +294,26 @@ class EnginePressureTest {
             tools: List<AgentToolDefinition>,
             thinkingLevel: ThinkingLevel,
         ): LLMResponse = throw UnsupportedOperationException()
+    }
+
+    @Test
+    fun `the provider gateway measures prompt and schema overhead`() {
+        // [P2-context-budget] `[Context] est` must be the whole request, so
+        // the adapter reports the system prompt + the serialized tool schemas.
+        val provider = FakeProvider(LLMModel(id = "fake-model", displayName = "Fake", provider = "fake"))
+        val gateway = ProviderModelGateway(provider, systemPrompt = "s".repeat(700))
+        assertEquals(TokenEstimator.ofChars(700), gateway.contextOverheadTokens(emptyList()))
+        val tools = listOf(
+            AgentToolDefinition(
+                name = "file_read",
+                description = "Read",
+                parameters = mapOf("path" to AgentToolParam(type = "string", description = "p")),
+                required = listOf("path"),
+            ),
+        )
+        assertTrue(gateway.contextOverheadTokens(tools) > TokenEstimator.ofChars(700))
+        // Undeclared output ceiling stays 0: ContextWindowBudget uses its default.
+        assertEquals(0, gateway.contextMaxOutputTokens)
     }
 
     @Test

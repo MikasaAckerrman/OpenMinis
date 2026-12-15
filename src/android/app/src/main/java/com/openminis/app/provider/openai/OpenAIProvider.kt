@@ -137,6 +137,12 @@ class OpenAIProvider private constructor(
          */
         // [T-postanchor-preserve-live-context] 6 → 24, matching
         // ChatViewModel.COMPACT_KEEP_RECENT_USER_TURNS.
+        // [P2-context-budget] This is a TRANSPORT valve, not the working
+        // budget: 900 KB of part bytes is ~220–250K tokens (above every
+        // 128K/200K window) and 24 protected user turns means it fires almost
+        // never. The working diet is ContextLiveDiet (P1); the working limit
+        // is ContextWindowBudget `T = W − reserve − 13K`, logged as
+        // `[Context]`. Kept deliberately as the relay-body last resort.
         private const val REQUEST_BUDGET_PROTECT_TURNS = 24
 
         /**

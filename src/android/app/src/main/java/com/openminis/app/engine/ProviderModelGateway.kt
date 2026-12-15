@@ -69,6 +69,27 @@ class ProviderModelGateway(
     override val contextWindowTokens: Int get() = provider.model.contextWindowTokens
 
     /**
+     * [P2-context-budget] The model's DECLARED output ceiling, or 0 when it
+     * declares none — the budget then uses the zcode default reserve (32K).
+     * [LLMProvider.effectiveMaxOutputTokens] is not used here on purpose: its
+     * 16K fallback would masquerade as a declared value.
+     */
+    override val contextMaxOutputTokens: Int get() = provider.model.maxOutputTokens ?: 0
+
+    /**
+     * [P2-context-budget] System prompt + serialized tool schemas, the part of
+     * the request the engine history does not carry. The schema array is the
+     * same cached one `buildRequestBody` puts on the wire ([ToolWireCache]),
+     * so this is the production byte count, not a guess. Images ride
+     * [imageParts] and are not counted here (P3 owns image budgeting).
+     */
+    override fun contextOverheadTokens(tools: List<AgentToolDefinition>): Int {
+        val systemChars = systemPrompt?.length ?: 0
+        val schemaBytes = com.openminis.app.provider.openai.ToolWireCache.wire(tools).totalBytes
+        return com.openminis.app.data.TokenEstimator.ofChars(systemChars.toLong() + schemaBytes)
+    }
+
+    /**
      * [W2-39] Evict the shared LLM pool before a retry whose failure means the
      * pooled socket is dead (stale TTFB / stream reset / GOAWAY). This is the
      * wiring the policy was written for: [StaleConnectionPolicy] had no

@@ -8,6 +8,13 @@ import com.openminis.app.data.model.LLMMessage
  * serialized request body under a byte ceiling by eliding OLD, large tool
  * results — while the freshest working context is always sent verbatim.
  *
+ * [P2-context-budget] TRANSPORT valve, not the working budget. 900 KB is
+ * ~220–250K tokens (above every 128K/200K window) and the callers protect 24
+ * user turns, so in an ordinary session it elides nothing — by design. The
+ * working diet inside a turn is ContextLiveDiet (P1); the working limit is
+ * ContextWindowBudget `T = W − reserve − 13K` (logged as `[Context]`). This
+ * gate stays as the last resort for relay body-size limits.
+ *
  * ## The failure this closes
  *
  * Measured live across parallel sessions on the SAME model + prompt: request
