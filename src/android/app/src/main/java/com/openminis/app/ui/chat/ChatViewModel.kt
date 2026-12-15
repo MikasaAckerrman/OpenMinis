@@ -1231,9 +1231,9 @@ class ChatViewModel(
         val usage = _lastTurnContextTokens.value
         val tokens = if (usage > 0) usage else estimateContextTokens()
         if (tokens <= 0) return
-        val policy = ContextPolicy.forContextWindow(window)
+        val policy = ContextPolicy.forContextWindow(window, effectiveMaxOutputTokens())
         val modelName = currentModel?.displayName?.ifBlank { currentModel?.id } ?: "модель"
-        when (policy.check(tokens, window)) {
+        when (policy.checkWarning(tokens, window)) {
             ContextPolicy.CheckResult.OK -> Unit
             ContextPolicy.CheckResult.NEEDS_COMPACT -> appendSystemInfo(
                 text = "Модель переключена на $modelName. Контекст сессии ~$tokens ток. " +
@@ -2607,6 +2607,20 @@ class ChatViewModel(
             ?: currentModel
             ?: return null
         return effectiveContextWindowFor(liveModel)
+    }
+
+    /**
+     * [F4-context-budget] The model's DECLARED output ceiling, resolved the
+     * same live way as [effectiveContextWindowTokens] so the warning line T
+     * and the window it is compared against come from ONE model. Only the
+     * pre-send / model-switch warning consumes this; [currentModelMaxOutputTokens]
+     * stays snapshot-based for TokenUsageSheet.
+     */
+    private fun effectiveMaxOutputTokens(): Int {
+        val liveModel = _activeEntryId.value
+            ?.let { providerRepository.entryById(it)?.model }
+            ?: currentModel
+        return liveModel?.maxOutputTokens ?: 0
     }
 
     val currentModelMaxOutputTokens: Int?
@@ -5483,7 +5497,7 @@ class ChatViewModel(
             }
             com.openminis.app.data.HistoryTailBudget.Candidate(
                 isCleanUserTurn = msg.role == LLMMessage.Role.USER && !hasToolResult,
-                tokens = (chars / 3.5).toInt() + 1,
+                tokens = com.openminis.app.data.TokenEstimator.ofChars(chars.toLong()),
             )
         }
         val start = com.openminis.app.data.HistoryTailBudget.startIndex(candidates, budget)
@@ -6896,7 +6910,7 @@ class ChatViewModel(
             )
         }
         val window = effectiveContextWindowTokens() ?: return true
-        val policy = ContextPolicy.forContextWindow(window)
+        val policy = ContextPolicy.forContextWindow(window, effectiveMaxOutputTokens())
         if (com.openminis.app.data.ContextPressure.isEstimated(reportedTokens, tokens)) {
             AppLogger.info(
                 TAG,
@@ -6906,7 +6920,7 @@ class ChatViewModel(
         }
 
         if (tokens <= 0) return true
-        return when (policy.check(tokens, window)) {
+        return when (policy.checkWarning(tokens, window)) {
             ContextPolicy.CheckResult.OK -> true
             ContextPolicy.CheckResult.NEEDS_COMPACT -> {
                 appendSystemInfo(
@@ -12609,7 +12623,7 @@ class ChatViewModel(
         val countedInput = if (lastContextTokens > 0) {
             inputTokens
         } else {
-            inputTokens + (overheadChars / 3.5).toInt()
+            inputTokens + com.openminis.app.data.TokenEstimator.ofChars(overheadChars.toLong())
         }
         val remaining = contextWindow - countedInput
         val clamped = maxOf(remaining, MIN_MAX_TOKENS)
@@ -12694,7 +12708,7 @@ class ChatViewModel(
                 }
             }
         }
-        return (totalChars / 3.5).toInt() + imageTokens
+        return com.openminis.app.data.TokenEstimator.ofChars(totalChars.toLong()) + imageTokens
     }
 
     /**
@@ -12722,7 +12736,7 @@ class ChatViewModel(
                 }
             }
         }
-        return (totalChars / 3.5).toInt() + imageTokens
+        return com.openminis.app.data.TokenEstimator.ofChars(totalChars.toLong()) + imageTokens
     }
 
     /**
@@ -12762,7 +12776,7 @@ class ChatViewModel(
         }
         // 4/3 b64 inflation ≈ tokens at ~3.5 chars per token for the wire.
         val imageWireTokens = (imageBytes * 4 / 3) / 3_500
-        return (totalChars / 3.5).toInt() + imageWireTokens
+        return com.openminis.app.data.TokenEstimator.ofChars(totalChars.toLong()) + imageWireTokens
     }
 
     /**
