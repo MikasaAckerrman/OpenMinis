@@ -6,7 +6,7 @@ use super::budget::{
 };
 use super::image_diet::{self, ImageRef, Part};
 use super::json::{self, Json};
-use super::live_diet::{self, Message, Role, ToolCall};
+use super::live_diet::{self, Message, Role};
 use super::{ContextError, OP_BUDGET, OP_ESTIMATE, OP_IMAGE_DIET, OP_LIVE_DIET, OP_POLICY};
 
 pub(crate) fn dispatch(op: i32, root: &Json) -> Result<Vec<u8>, ContextError> {
@@ -38,14 +38,6 @@ fn opt_i32(obj: &Json, key: &'static str, default: i32) -> Result<i32, ContextEr
     match obj.get(key) {
         None | Some(Json::Null) => Ok(default),
         Some(v) => i32_from(v).ok_or(ContextError::BadInput(key)),
-    }
-}
-
-fn opt_str_or_empty(obj: &Json, key: &'static str) -> Result<String, ContextError> {
-    match obj.get(key) {
-        None | Some(Json::Null) => Ok(String::new()),
-        Some(Json::Str(s)) => Ok(s.clone()),
-        _ => Err(ContextError::BadInput(key)),
     }
 }
 
@@ -135,35 +127,30 @@ fn op_live_diet(root: &Json) -> Result<Vec<u8>, ContextError> {
             _ => return Err(ContextError::BadInput("role")),
         };
         let role = Role::parse(role_s).ok_or(ContextError::BadInput("role"))?;
-        let mut tool_calls: Vec<ToolCall> = Vec::new();
-        if let Some(tc) = m.get("toolCalls") {
-            if !matches!(tc, Json::Null) {
-                let calls = tc.as_array().ok_or(ContextError::BadInput("toolCalls"))?;
-                for call in calls {
-                    if !matches!(call, Json::Obj(_)) {
-                        return Err(ContextError::BadInput("toolCall"));
-                    }
-                    let id = match call.get("id") {
-                        Some(Json::Str(s)) => s.clone(),
-                        _ => return Err(ContextError::BadInput("toolCall.id")),
-                    };
-                    let args_json = match call.get("argsJson") {
-                        Some(Json::Str(s)) => s.clone(),
-                        _ => return Err(ContextError::BadInput("toolCall.argsJson")),
-                    };
-                    tool_calls.push(ToolCall { id, args_json });
-                }
+        let has_tool_calls = opt_bool(m, "hasToolCalls", false)?;
+        let text_len = opt_i32(m, "textLen", 0)?;
+        if text_len < 0 {
+            return Err(ContextError::BadInput("textLen"));
+        }
+        let is_stub = opt_bool(m, "isStub", false)?;
+        let tool_failed = opt_bool(m, "toolFailed", false)?;
+        let path = opt_nullable_str(m, "path")?;
+        if let Some(p) = &path {
+            if p.is_empty()
+                || p.contains('\n')
+                || p.contains('\r')
+                || p.encode_utf16().count() > 300
+            {
+                return Err(ContextError::BadInput("path"));
             }
         }
-        let text = opt_str_or_empty(m, "text")?;
-        let tool_call_id = opt_nullable_str(m, "toolCallId")?;
-        let tool_failed = opt_bool(m, "toolFailed", false)?;
         messages.push(Message {
             role,
-            tool_calls,
-            text,
-            tool_call_id,
+            has_tool_calls,
+            text_len,
+            is_stub,
             tool_failed,
+            path,
         });
     }
     let view = live_diet::view(&messages, keep, min_chars)?;

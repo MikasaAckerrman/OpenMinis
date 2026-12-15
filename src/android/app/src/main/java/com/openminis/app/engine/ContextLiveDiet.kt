@@ -187,8 +187,14 @@ object ContextLiveDiet {
         }
     }
 
-    /** Best-effort path of the paired call; no path means "re-run", never a guess. */
-    private fun pathFrom(argsJson: String?): String? {
+    /**
+     * Best-effort path of the paired call; no path means "re-run", never a guess.
+     * [P5-context-native] Also used by `ContextCodec.liveDietInput` to resolve
+     * the candidate Kotlin-side before the native protocol: org.json's lenient
+     * parser (single quotes, unquoted keys, trailing commas) then never has to
+     * be mirrored in Rust.
+     */
+    internal fun pathFrom(argsJson: String?): String? {
         if (argsJson.isNullOrBlank()) return null
         val obj = runCatching { JSONObject(argsJson) }.getOrNull() ?: return null
         val raw = obj.optString("path").ifBlank { obj.optString("file_path") }

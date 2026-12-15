@@ -6,6 +6,7 @@ import com.openminis.app.engine.ContextLiveDiet
 import com.openminis.app.engine.EngineMessage
 import com.openminis.app.engine.EngineRole
 import com.openminis.app.engine.EngineToolCall
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -36,9 +37,12 @@ class ContextNativeVectorsTest {
     private fun nullableString(o: JSONObject, key: String): String? =
         if (!o.has(key) || o.isNull(key)) null else o.getString(key)
 
-    private fun engineMessages(o: JSONObject): List<EngineMessage> {
-        val arr = o.getJSONArray("messages")
-        return (0 until arr.length()).map { idx ->
+    /**
+     * Op-4 vectors carry the full messages under the test-only `fixture` key
+     * (the protocol `input` itself is metadata only: no tool bodies/argsJson).
+     */
+    private fun engineFixtureMessages(arr: JSONArray): List<EngineMessage> =
+        (0 until arr.length()).map { idx ->
             val m = arr.getJSONObject(idx)
             val role = EngineRole.valueOf(m.getString("role"))
             val callsArr = m.optJSONArray("toolCalls")
@@ -52,13 +56,12 @@ class ContextNativeVectorsTest {
             }
             EngineMessage(
                 role = role,
-                text = if (role == EngineRole.TOOL) m.getString("text") else "",
+                text = if (m.has("text")) m.getString("text") else "",
                 toolCalls = calls,
-                toolCallId = if (role == EngineRole.TOOL) nullableString(m, "toolCallId") else null,
-                toolFailed = role == EngineRole.TOOL && m.getBoolean("toolFailed"),
+                toolCallId = nullableString(m, "toolCallId"),
+                toolFailed = if (m.has("toolFailed")) m.getBoolean("toolFailed") else false,
             )
         }
-    }
 
     private fun llmMessages(o: JSONObject): List<LLMMessage> {
         val arr = o.getJSONArray("messages")
@@ -158,11 +161,13 @@ class ContextNativeVectorsTest {
                     val o = JSONObject(input)
                     val keep = o.getInt("keepRecentGroups")
                     val minChars = o.getInt("minCharsToClear")
-                    val messages = engineMessages(o)
+                    val messages = engineFixtureMessages(v.getJSONArray("fixture"))
                     assertEquals(id, input, ContextCodec.liveDietInput(messages, keep, minChars))
                     val view = ContextLiveDiet.view(messages, keep, minChars)
                     assertEquals(id, expected, ContextCodec.liveDietOutput(messages, view))
-                    val decoded = ContextCodec.decodeLiveDiet(bytes(expected), messages)
+                    val decoded = ContextCodec.decodeLiveDiet(
+                        bytes(expected), messages, keep, minChars,
+                    )
                     assertNotNull("$id decode", decoded)
                     assertEquals(id, view, decoded)
                 }

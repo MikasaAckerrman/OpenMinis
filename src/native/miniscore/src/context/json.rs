@@ -64,6 +64,7 @@ impl Json {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn as_array(&self) -> Option<&[Json]> {
         match self {
             Json::Arr(a) => Some(a.as_slice()),

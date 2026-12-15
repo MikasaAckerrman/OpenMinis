@@ -190,9 +190,17 @@ class ContextNativeWiringTest {
         ContextNative.sink = { lines += it }
         // Only the live-diet op is answered; the primitive ops fall back to
         // Kotlin (null) so this test isolates the loop's diet-view use.
+        // The plan carries counters that match the actual messages and edits:
+        // two old TOOL results of 8000 chars (indices 2/4) become stubs with a
+        // native-only path, so the wire proves the native plan was applied.
+        val stub1 = "${ContextLiveDiet.MARKER_PREFIX} — 8000 chars; re-read /native/f1.txt]"
+        val stub2 = "${ContextLiveDiet.MARKER_PREFIX} — 8000 chars; re-read /native/f2.txt]"
+        val before = 7 * 8_000
+        val after = 5 * 8_000 + stub1.length + stub2.length
         val nativePlan = """{"groupsTotal":7,"groupsKept":5,"cleared":2,"keptOld":0,""" +
-            """"resultCharsBefore":56000,"resultCharsAfter":55975,"charsSaved":25,""" +
-            """"edits":[{"index":2,"text":"NATIVE STUB"},{"index":4,"text":"NATIVE STUB"}]}"""
+            """"resultCharsBefore":$before,"resultCharsAfter":$after,""" +
+            """"charsSaved":${before - after},""" +
+            """"edits":[{"index":2,"text":"$stub1"},{"index":4,"text":"$stub2"}]}"""
         ContextNative.nativeCall = { op, _ ->
             calls += op
             if (op == 4) bytes(nativePlan) else null
@@ -219,8 +227,8 @@ class ContextNativeWiringTest {
         val c1 = sent.first { it.role == EngineRole.TOOL && it.toolCallId == "c1" }
         val c2 = sent.first { it.role == EngineRole.TOOL && it.toolCallId == "c2" }
         val c7 = sent.first { it.role == EngineRole.TOOL && it.toolCallId == "c7" }
-        assertEquals("NATIVE STUB", c1.text)
-        assertEquals("NATIVE STUB", c2.text)
+        assertEquals(stub1, c1.text)
+        assertEquals(stub2, c2.text)
         assertEquals(8_000, c7.text.length)
         assertEquals(1, sent.count { it.role == EngineRole.ASSISTANT && it.toolCalls.any { c -> c.id == "c1" } })
         assertTrue("ops=$calls", calls.contains(4))

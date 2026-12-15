@@ -105,6 +105,21 @@ public final class JniSmoke {
         if (!policyExpected.equals(policyOut)) {
             failures.add("nativeContextOp policy → " + policyOut);
         }
+        String liveOut = context(core, 4,
+                "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":["
+                        + "{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},"
+                        + "{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,"
+                        + "\"toolFailed\":false,\"path\":\"/x\"}]}");
+        String liveExpected = "{\"groupsTotal\":1,\"groupsKept\":1,\"cleared\":0,"
+                + "\"keptOld\":0,\"resultCharsBefore\":7,\"resultCharsAfter\":7,"
+                + "\"charsSaved\":0,\"edits\":[]}";
+        if (!liveExpected.equals(liveOut)) {
+            failures.add("nativeContextOp liveDiet → " + liveOut);
+        }
+        if (core.nativeContextOp(4, "{\"messages\":[{\"role\":\"TOOL\",\"textLen\":5,\"path\":\"/a\\nb\"}]}"
+                .getBytes(StandardCharsets.UTF_8)) != null) {
+            failures.add("nativeContextOp accepted newline path");
+        }
         if (core.nativeContextOp(1, "not json".getBytes(StandardCharsets.UTF_8)) != null) {
             failures.add("nativeContextOp accepted malformed JSON");
         }

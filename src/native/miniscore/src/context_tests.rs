@@ -181,20 +181,18 @@ fn user_msg() -> String {
     r#"{"role":"USER"}"#.to_string()
 }
 
-fn assistant_msg(id: &str, args: &str) -> String {
-    format!(
-        "{{\"role\":\"ASSISTANT\",\"toolCalls\":[{{\"id\":{},\"argsJson\":{}}}]}}",
-        q(id),
-        q(args)
-    )
+fn assistant_msg(has_tool_calls: bool) -> String {
+    if has_tool_calls {
+        r#"{"role":"ASSISTANT","hasToolCalls":true}"#.to_string()
+    } else {
+        r#"{"role":"ASSISTANT"}"#.to_string()
+    }
 }
 
-fn tool_msg(text: &str, id: &str, failed: bool) -> String {
+fn tool_msg(len: i32, path: Option<&str>, failed: bool, is_stub: bool) -> String {
     format!(
-        "{{\"role\":\"TOOL\",\"text\":{},\"toolCallId\":{},\"toolFailed\":{}}}",
-        q(text),
-        q(id),
-        failed
+        "{{\"role\":\"TOOL\",\"textLen\":{len},\"isStub\":{is_stub},\"toolFailed\":{failed},\"path\":{}}}",
+        path.map(q).unwrap_or_else(|| "null".to_string())
     )
 }
 
@@ -205,11 +203,16 @@ fn live_input(keep: i32, min_chars: i32, messages: &[String]) -> String {
     )
 }
 
-fn seven_groups(result_chars: usize) -> Vec<String> {
+fn seven_groups(result_chars: i32) -> Vec<String> {
     let mut msgs = vec![user_msg()];
     for i in 1..=7 {
-        msgs.push(assistant_msg(&format!("c{i}"), &format!("{{\"path\":\"/tmp/f{i}.txt\"}}")));
-        msgs.push(tool_msg(&"x".repeat(result_chars), &format!("c{i}"), false));
+        msgs.push(assistant_msg(true));
+        msgs.push(tool_msg(
+            result_chars,
+            Some(&format!("/tmp/f{i}.txt")),
+            false,
+            false,
+        ));
     }
     msgs
 }
@@ -245,9 +248,20 @@ fn live_diet_never_clears_failed_or_small_or_already_stub() {
     // 8 groups, keep 5 -> groups 1..3 are old.
     let mut msgs = vec![user_msg()];
     for i in 1..=8 {
-        msgs.push(assistant_msg(&format!("c{i}"), &format!("{{\"file_path\":\"/f{i}\"}}")));
-        let body = when_body(i);
-        msgs.push(tool_msg(&body, &format!("c{i}"), i == 1));
+        msgs.push(assistant_msg(true));
+        let (len, failed, is_stub) = match i {
+            1 => (100, true, false),  // failed: never cleared
+            2 => (5, false, false),   // 5 <= min 10: kept
+            3 => (
+                // already a stub (prefix + rest), length in UTF-16 units
+                (format!("{LIVE_MARKER_PREFIX} already a stub]").encode_utf16().count())
+                    as i32,
+                false,
+                true,
+            ),
+            _ => (100, false, false),
+        };
+        msgs.push(tool_msg(len, Some(&format!("/f{i}")), failed, is_stub));
     }
     let input = live_input(5, 10, &msgs);
     let out = parsed(OP_LIVE_DIET, &input);
@@ -259,33 +273,24 @@ fn live_diet_never_clears_failed_or_small_or_already_stub() {
     assert!(out.get("edits").unwrap().as_array().unwrap().is_empty());
 }
 
-fn when_body(i: usize) -> String {
-    match i {
-        1 => "x".repeat(100),                                  // failed: never cleared
-        2 => "small".to_string(),                              // 5 <= min 10: kept
-        3 => format!("{LIVE_MARKER_PREFIX} already a stub]"),  // already a stub
-        _ => "x".repeat(100),
-    }
-}
-
 #[test]
-fn live_diet_path_fallbacks_and_utf16_lengths() {
-    // filePath fallback + UTF-16 length (é = 1, emoji = 2), 6 groups keep 5:
+fn live_diet_path_metadata_and_utf16_lengths() {
+    // UTF-16 length comes as metadata (6 units for "é😀abc"), 6 groups keep 5:
     // group 1 (c1) is the only old one.
     let msgs = vec![
         user_msg(),
-        assistant_msg("c1", r#"{"filePath":"/z/p.txt"}"#),
-        tool_msg("é😀abc", "c1", false), // 6 UTF-16 units > min 5
-        assistant_msg("c2", r#"{"command":"ls"}"#),
-        tool_msg("0123456", "c2", false),
-        assistant_msg("c3", "{}"),
-        tool_msg("0123456", "c3", false),
-        assistant_msg("c4", "{}"),
-        tool_msg("0123456", "c4", false),
-        assistant_msg("c5", "{}"),
-        tool_msg("0123456", "c5", false),
-        assistant_msg("c6", "{}"),
-        tool_msg("0123456", "c6", false),
+        assistant_msg(true),
+        tool_msg(6, Some("/z/p.txt"), false, false),
+        assistant_msg(true),
+        tool_msg(7, None, false, false),
+        assistant_msg(true),
+        tool_msg(7, None, false, false),
+        assistant_msg(true),
+        tool_msg(7, None, false, false),
+        assistant_msg(true),
+        tool_msg(7, None, false, false),
+        assistant_msg(true),
+        tool_msg(7, None, false, false),
     ];
     let out = parsed(OP_LIVE_DIET, &live_input(5, 5, &msgs));
     let edits = out.get("edits").unwrap().as_array().unwrap();
@@ -296,13 +301,13 @@ fn live_diet_path_fallbacks_and_utf16_lengths() {
         "[old tool result content cleared — 6 chars; re-read /z/p.txt]"
     );
 
-    // Invalid JSON args -> no path -> idempotent re-run hint.
+    // No path metadata -> idempotent re-run hint.
     let mut msgs2 = vec![user_msg()];
-    msgs2.push(assistant_msg("c1", "not json"));
-    msgs2.push(tool_msg("0123456", "c1", false));
-    for i in 2..=6 {
-        msgs2.push(assistant_msg(&format!("c{i}"), "{}"));
-        msgs2.push(tool_msg("0123456", &format!("c{i}"), false));
+    msgs2.push(assistant_msg(true));
+    msgs2.push(tool_msg(7, None, false, false));
+    for _ in 2..=6 {
+        msgs2.push(assistant_msg(true));
+        msgs2.push(tool_msg(7, None, false, false));
     }
     let out = parsed(OP_LIVE_DIET, &live_input(5, 5, &msgs2));
     let edits = out.get("edits").unwrap().as_array().unwrap();
@@ -311,30 +316,58 @@ fn live_diet_path_fallbacks_and_utf16_lengths() {
         "[old tool result content cleared — 7 chars; re-run only if idempotent]"
     );
 
-    // Newline in the path -> rejected, no path named.
+    // Path is used verbatim (Kotlin resolved + trimmed it already); unicode
+    // survives.
     let mut msgs3 = vec![user_msg()];
-    msgs3.push(assistant_msg("c1", r#"{"path":"/a\nb"}"#));
-    msgs3.push(tool_msg("0123456", "c1", false));
-    for i in 2..=6 {
-        msgs3.push(assistant_msg(&format!("c{i}"), "{}"));
-        msgs3.push(tool_msg("0123456", &format!("c{i}"), false));
+    msgs3.push(assistant_msg(true));
+    msgs3.push(tool_msg(7, Some("/tmp/тест.txt"), false, false));
+    for _ in 2..=6 {
+        msgs3.push(assistant_msg(true));
+        msgs3.push(tool_msg(7, None, false, false));
     }
     let out = parsed(OP_LIVE_DIET, &live_input(5, 5, &msgs3));
     let edits = out.get("edits").unwrap().as_array().unwrap();
-    assert!(text(&edits[0], "text").contains("re-run only if idempotent"));
+    assert!(text(&edits[0], "text").contains("re-read /tmp/тест.txt]"));
+}
 
-    // Path longer than 300 UTF-16 units -> rejected.
-    let long = format!("/{}", "a".repeat(300));
-    let mut msgs4 = vec![user_msg()];
-    msgs4.push(assistant_msg("c1", &format!("{{\"path\":\"{long}\"}}")));
-    msgs4.push(tool_msg("0123456", "c1", false));
-    for i in 2..=6 {
-        msgs4.push(assistant_msg(&format!("c{i}"), "{}"));
-        msgs4.push(tool_msg("0123456", &format!("c{i}"), false));
+#[test]
+fn live_diet_protocol_validates_metadata_bounds_and_path_shape() {
+    // Negative text length.
+    let bad_len = live_input(5, 5, &[user_msg(), tool_msg(-1, None, false, false)]);
+    assert_eq!(
+        run(OP_LIVE_DIET, bad_len.as_bytes()).unwrap_err(),
+        ContextError::BadInput("textLen")
+    );
+
+    // Paths are already resolved Kotlin-side; the native boundary still
+    // refuses empty / newline / >300 UTF-16 unit paths instead of emitting a
+    // broken stub.
+    for bad_path in [
+        "".to_string(),
+        "/a\nb".to_string(),
+        "/a\rb".to_string(),
+        format!("/{}", "a".repeat(300)),
+    ] {
+        let input = live_input(
+            5,
+            5,
+            &[user_msg(), tool_msg(7, Some(&bad_path), false, false)],
+        );
+        assert_eq!(
+            run(OP_LIVE_DIET, input.as_bytes()).unwrap_err(),
+            ContextError::BadInput("path"),
+            "path {bad_path:?}"
+        );
     }
-    let out = parsed(OP_LIVE_DIET, &live_input(5, 5, &msgs4));
-    let edits = out.get("edits").unwrap().as_array().unwrap();
-    assert!(text(&edits[0], "text").contains("re-run only if idempotent"));
+    // Exactly 300 UTF-16 units is allowed.
+    let ok_path = format!("/{}", "a".repeat(299));
+    let input = live_input(
+        5,
+        5,
+        &[user_msg(), tool_msg(7, Some(&ok_path), false, false)],
+    );
+    let out = parsed(OP_LIVE_DIET, &input);
+    assert_eq!(int(&out, "resultCharsBefore"), 7);
 }
 
 #[test]
@@ -348,9 +381,9 @@ fn live_diet_empty_and_five_groups_and_keep_zero() {
     assert!(out.get("edits").unwrap().as_array().unwrap().is_empty());
 
     let mut msgs = vec![user_msg()];
-    for i in 1..=5 {
-        msgs.push(assistant_msg(&format!("c{i}"), "{}"));
-        msgs.push(tool_msg("01234567890", &format!("c{i}"), false));
+    for _ in 1..=5 {
+        msgs.push(assistant_msg(true));
+        msgs.push(tool_msg(11, None, false, false));
     }
     let out = parsed(OP_LIVE_DIET, &live_input(5, 10, &msgs));
     assert_eq!(int(&out, "groupsTotal"), 5);
@@ -365,8 +398,8 @@ fn live_diet_empty_and_five_groups_and_keep_zero() {
         10,
         &[
             user_msg(),
-            assistant_msg("c1", "{}"),
-            tool_msg("01234567890", "c1", false),
+            assistant_msg(true),
+            tool_msg(11, None, false, false),
         ],
     );
     assert_eq!(

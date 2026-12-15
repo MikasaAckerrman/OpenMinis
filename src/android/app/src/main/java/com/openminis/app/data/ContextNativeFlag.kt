@@ -43,6 +43,11 @@ import java.io.File
  * the diet views once per turn/round and the estimator/budget/policy on the
  * engine path).
  *
+ * For the G2 token check prefer `context_live_diet=on` with
+ * `context_native=off` (same token win, zero JNI overhead); use
+ * `context_native=shadow` first to collect `equal=true` parity lines for all
+ * five ops, and only arm `context_native=on` after that.
+ *
  * [F5-recipe] `dumpsys package` prints `versionCode=152 minSdk=26 targetSdk=35`
  * on ONE line, so an `awk -F=` split yields `152 minSdk`, the stamp fails to
  * parse and the gate silently starts OFF. The sed above takes only the digits;

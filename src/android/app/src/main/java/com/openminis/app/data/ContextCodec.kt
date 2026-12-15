@@ -26,8 +26,9 @@ import org.json.JSONObject
  *
  * The two diet results are EDIT PLANS (index/msg/part → new text or
  * placeholder) rather than full message copies: Kotlin owns the messages and
- * applies the plan to its own parts, so tool bodies and image bytes never
- * cross JNI twice and untouched instances stay untouched.
+ * applies the plan to its own parts, so fat tool bodies and image bytes never
+ * cross JNI (tool bodies stay in Kotlin entirely) and untouched instances stay
+ * untouched.
  */
 internal object ContextCodec {
 
@@ -72,11 +73,26 @@ internal object ContextCodec {
         "{\"contextWindow\":$contextWindow,\"maxOutputTokens\":$maxOutputTokens," +
             "\"estimatedTokens\":$estimatedTokens}"
 
+    /**
+     * [P5-context-native] Metadata-only live-diet request: tool-result bodies
+     * and `argsJson` never cross JNI. Each TOOL message sends only its length
+     * (`String.length` = UTF-16 units), whether it already starts with the
+     * marker, `toolFailed`, and the paired call's path candidate ALREADY
+     * resolved by [ContextLiveDiet.pathFrom] — the same org.json-lenient
+     * oracle the Kotlin reference uses, so Rust never parses arguments JSON
+     * and parity holds even for non-RFC args JSON (single quotes, trailing
+     * commas). Assistant rounds only report `hasToolCalls`.
+     */
     fun liveDietInput(
         messages: List<EngineMessage>,
         keepRecentGroups: Int,
         minCharsToClear: Int,
     ): String {
+        // Same last-call-wins pairing map as ContextLiveDiet.view.
+        val argsById = HashMap<String, String>()
+        for (m in messages) {
+            for (call in m.toolCalls) argsById[call.id] = call.argsJson
+        }
         val sb = StringBuilder()
         sb.append("{\"keepRecentGroups\":").append(keepRecentGroups)
             .append(",\"minCharsToClear\":").append(minCharsToClear)
@@ -84,24 +100,18 @@ internal object ContextCodec {
         messages.forEachIndexed { i, m ->
             if (i > 0) sb.append(',')
             sb.append("{\"role\":\"").append(m.role.name).append('"')
-            if (m.role == EngineRole.ASSISTANT || m.toolCalls.isNotEmpty()) {
-                sb.append(",\"toolCalls\":[")
-                m.toolCalls.forEachIndexed { j, call ->
-                    if (j > 0) sb.append(',')
-                    sb.append("{\"id\":")
-                    appendJsonString(sb, call.id)
-                    sb.append(",\"argsJson\":")
-                    appendJsonString(sb, call.argsJson)
-                    sb.append('}')
-                }
-                sb.append(']')
+            if (m.role == EngineRole.ASSISTANT && m.toolCalls.isNotEmpty()) {
+                sb.append(",\"hasToolCalls\":true")
             }
             if (m.role == EngineRole.TOOL) {
-                sb.append(",\"text\":")
-                appendJsonString(sb, m.text)
-                sb.append(",\"toolCallId\":")
-                appendNullableJsonString(sb, m.toolCallId)
+                sb.append(",\"textLen\":").append(m.text.length)
+                sb.append(",\"isStub\":")
+                    .append(m.text.startsWith(ContextLiveDiet.MARKER_PREFIX))
                 sb.append(",\"toolFailed\":").append(m.toolFailed)
+                val path = m.toolCallId?.let { argsById[it] }
+                    ?.let { ContextLiveDiet.pathFrom(it) }
+                sb.append(",\"path\":")
+                appendNullableJsonString(sb, path)
             }
             sb.append('}')
         }
@@ -284,9 +294,20 @@ internal object ContextCodec {
         policy
     }.getOrNull()
 
+    /**
+     * Decode and VALIDATE a native live-diet plan against the messages it
+     * applies to. The decoder refuses (→ Kotlin fallback) a plan whose
+     * counters disagree with the actual TOOL texts plus applied edits, whose
+     * group counts disagree with the assistant tool-call rounds, or whose
+     * edits target a fresh/failed/small/already-stub message or do not carry
+     * the stub marker and original length. This closes the ON path against a
+     * stale/buggy native plan silently diverging from the wire.
+     */
     fun decodeLiveDiet(
         bytes: ByteArray,
         messages: List<EngineMessage>,
+        keepRecentGroups: Int,
+        minCharsToClear: Int,
     ): ContextLiveDiet.View? = runCatching {
         val o = JSONObject(String(bytes, Charsets.UTF_8))
         val groupsTotal = o.getInt("groupsTotal")
@@ -301,16 +322,63 @@ internal object ContextCodec {
         require(saved == before - after)
         val edits = o.getJSONArray("edits")
         require(edits.length() == cleared)
-        val out = messages.toMutableList()
-        val seen = BooleanArray(messages.size)
+
+        val groupStarts = ArrayList<Int>()
+        for (i in messages.indices) {
+            val m = messages[i]
+            if (m.role == EngineRole.ASSISTANT && m.toolCalls.isNotEmpty()) groupStarts.add(i)
+        }
+        require(groupsTotal == groupStarts.size)
+        require(groupsKept == minOf(groupsTotal, keepRecentGroups))
+        val boundary = if (groupsTotal <= keepRecentGroups) {
+            0
+        } else {
+            require(keepRecentGroups > 0)
+            groupStarts[groupsTotal - keepRecentGroups]
+        }
+
+        val editByIdx = HashMap<Int, String>()
         for (i in 0 until edits.length()) {
             val e = edits.getJSONObject(i)
             val idx = e.getInt("index")
-            require(idx in messages.indices && !seen[idx])
-            require(messages[idx].role == EngineRole.TOOL)
-            seen[idx] = true
-            out[idx] = messages[idx].copy(text = e.getString("text"))
+            val newText = e.getString("text")
+            require(idx in messages.indices && !editByIdx.containsKey(idx))
+            val old = messages[idx]
+            require(old.role == EngineRole.TOOL)
+            require(idx < boundary)
+            require(!old.toolFailed)
+            require(old.text.length > minCharsToClear)
+            require(!old.text.startsWith(ContextLiveDiet.MARKER_PREFIX))
+            val head = "${ContextLiveDiet.MARKER_PREFIX} — ${old.text.length} chars; "
+            require(newText.startsWith(head) && newText.endsWith("]"))
+            editByIdx[idx] = newText
         }
+
+        var actualBefore = 0
+        var actualAfter = 0
+        var actualCleared = 0
+        var actualKeptOld = 0
+        for ((idx, m) in messages.withIndex()) {
+            if (m.role != EngineRole.TOOL) continue
+            val n = m.text.length
+            actualBefore += n
+            val newText = editByIdx[idx]
+            if (newText != null) {
+                actualCleared++
+                actualAfter += newText.length
+            } else {
+                if (idx < boundary) actualKeptOld++
+                actualAfter += n
+            }
+        }
+        require(cleared == actualCleared)
+        require(keptOld == actualKeptOld)
+        require(before == actualBefore)
+        require(after == actualAfter)
+        require(saved == before - after)
+
+        val out = messages.toMutableList()
+        for ((idx, newText) in editByIdx) out[idx] = messages[idx].copy(text = newText)
         ContextLiveDiet.View(
             messages = out,
             groupsTotal = groupsTotal,

@@ -148,7 +148,9 @@ object ContextNative {
             )
             return legacy
         }
-        val decoded = nativeOut?.let { ContextCodec.decodeLiveDiet(it, messages) }
+        val decoded = nativeOut?.let {
+            ContextCodec.decodeLiveDiet(it, messages, keepRecentGroups, minCharsToClear)
+        }
         if (decoded == null) onFailure("liveDiet", nativeOut, armed)
         return decoded
     }

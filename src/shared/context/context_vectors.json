@@ -112,55 +112,962 @@
       "id": "live_empty",
       "op": 4,
       "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":1500,\"messages\":[]}",
+      "fixture": [],
       "expected": "{\"groupsTotal\":0,\"groupsKept\":0,\"cleared\":0,\"keptOld\":0,\"resultCharsBefore\":0,\"resultCharsAfter\":0,\"charsSaved\":0,\"edits\":[]}"
     },
     {
       "id": "live_keeps_five_with_paths",
       "op": 4,
-      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":10,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f1.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f2.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f3.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f4.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f5.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f6.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c6\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c7\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/f7.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c7\",\"toolFailed\":false}]}",
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":10,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/tmp/f1.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/tmp/f2.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/tmp/f3.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/tmp/f4.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/tmp/f5.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/tmp/f6.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/tmp/f7.txt\"}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "{\"path\":\"/tmp/f1.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{\"path\":\"/tmp/f2.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{\"path\":\"/tmp/f3.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{\"path\":\"/tmp/f4.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{\"path\":\"/tmp/f5.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{\"path\":\"/tmp/f6.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c6",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c7",
+              "argsJson": "{\"path\":\"/tmp/f7.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c7",
+          "toolFailed": false
+        }
+      ],
       "expected": "{\"groupsTotal\":7,\"groupsKept\":5,\"cleared\":2,\"keptOld\":0,\"resultCharsBefore\":700,\"resultCharsAfter\":632,\"charsSaved\":68,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 100 chars; re-read /tmp/f1.txt]\"},{\"index\":4,\"text\":\"[old tool result content cleared — 100 chars; re-read /tmp/f2.txt]\"}]}"
     },
     {
       "id": "live_failed_small_and_stub_kept",
       "op": 4,
-      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":10,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f1\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f2\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"small\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f3\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"[old tool result content cleared already a stub]\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f4\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f5\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f6\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c6\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c7\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f7\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c7\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c8\",\"argsJson\":\"{\\\"file_path\\\":\\\"/f8\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"toolCallId\":\"c8\",\"toolFailed\":false}]}",
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":10,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/f1\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":5,\"isStub\":false,\"toolFailed\":false,\"path\":\"/f2\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":48,\"isStub\":true,\"toolFailed\":false,\"path\":\"/f3\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/f4\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/f5\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/f6\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/f7\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":100,\"isStub\":false,\"toolFailed\":false,\"path\":\"/f8\"}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "{\"file_path\":\"/f1\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{\"file_path\":\"/f2\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "small",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{\"file_path\":\"/f3\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "[old tool result content cleared already a stub]",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{\"file_path\":\"/f4\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{\"file_path\":\"/f5\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{\"file_path\":\"/f6\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c6",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c7",
+              "argsJson": "{\"file_path\":\"/f7\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c7",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c8",
+              "argsJson": "{\"file_path\":\"/f8\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "toolCallId": "c8",
+          "toolFailed": false
+        }
+      ],
       "expected": "{\"groupsTotal\":8,\"groupsKept\":5,\"cleared\":1,\"keptOld\":2,\"resultCharsBefore\":653,\"resultCharsAfter\":611,\"charsSaved\":42,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 100 chars; re-read /f1]\"}]}"
     },
     {
       "id": "live_fallback_file_path_utf16",
       "op": 4,
-      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"file_path\\\":\\\"/z/p.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"é😀abc\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":6,\"isStub\":false,\"toolFailed\":false,\"path\":\"/z/p.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "{\"file_path\":\"/z/p.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "é😀abc",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c6",
+          "toolFailed": false
+        }
+      ],
       "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":41,\"resultCharsAfter\":96,\"charsSaved\":-55,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 6 chars; re-read /z/p.txt]\"}]}"
     },
     {
       "id": "live_fallback_filePath",
       "op": 4,
-      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"filePath\\\":\\\"/z/p.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":\"/z/p.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "{\"filePath\":\"/z/p.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c6",
+          "toolFailed": false
+        }
+      ],
       "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":96,\"charsSaved\":-54,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-read /z/p.txt]\"}]}"
     },
     {
       "id": "live_shell_no_path",
       "op": 4,
-      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"command\\\":\\\"ls\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "{\"command\":\"ls\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c6",
+          "toolFailed": false
+        }
+      ],
       "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":105,\"charsSaved\":-63,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-run only if idempotent]\"}]}"
     },
     {
       "id": "live_quoted_unicode_path",
       "op": 4,
-      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"path\\\":\\\"/tmp/a\\\\\\\"b\\\\\\\\c/тест.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":\"/tmp/a\\\"b\\\\c/тест.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "{\"path\":\"/tmp/a\\\"b\\\\c/тест.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c6",
+          "toolFailed": false
+        }
+      ],
       "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":107,\"charsSaved\":-65,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-read /tmp/a\\\"b\\\\c/тест.txt]\"}]}"
     },
     {
       "id": "live_invalid_args_no_path",
       "op": 4,
-      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"not json\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "not json"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c6",
+          "toolFailed": false
+        }
+      ],
       "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":105,\"charsSaved\":-63,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-run only if idempotent]\"}]}"
     },
     {
       "id": "live_path_whitespace_and_fallback",
       "op": 4,
-      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c1\",\"argsJson\":\"{\\\"path\\\":\\\"   \\\",\\\"file_path\\\":\\\"/fallback.txt\\\"}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c1\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c2\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c2\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c3\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c3\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c4\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c4\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c5\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c5\",\"toolFailed\":false},{\"role\":\"ASSISTANT\",\"toolCalls\":[{\"id\":\"c6\",\"argsJson\":\"{}\"}]},{\"role\":\"TOOL\",\"text\":\"0123456\",\"toolCallId\":\"c6\",\"toolFailed\":false}]}",
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":\"/fallback.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "{\"path\":\"   \",\"file_path\":\"/fallback.txt\"}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c6",
+          "toolFailed": false
+        }
+      ],
       "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":101,\"charsSaved\":-59,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-read /fallback.txt]\"}]}"
+    },
+    {
+      "id": "live_lenient_orgjson_args",
+      "op": 4,
+      "input": "{\"keepRecentGroups\":5,\"minCharsToClear\":5,\"messages\":[{\"role\":\"USER\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":\"/lenient.txt\"},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null},{\"role\":\"ASSISTANT\",\"hasToolCalls\":true},{\"role\":\"TOOL\",\"textLen\":7,\"isStub\":false,\"toolFailed\":false,\"path\":null}]}",
+      "fixture": [
+        {
+          "role": "USER"
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "argsJson": "{'path':'/lenient.txt',}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c1",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c2",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c2",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c3",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c3",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c4",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c4",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c5",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c5",
+          "toolFailed": false
+        },
+        {
+          "role": "ASSISTANT",
+          "toolCalls": [
+            {
+              "id": "c6",
+              "argsJson": "{}"
+            }
+          ]
+        },
+        {
+          "role": "TOOL",
+          "text": "0123456",
+          "toolCallId": "c6",
+          "toolFailed": false
+        }
+      ],
+      "expected": "{\"groupsTotal\":6,\"groupsKept\":5,\"cleared\":1,\"keptOld\":0,\"resultCharsBefore\":42,\"resultCharsAfter\":100,\"charsSaved\":-58,\"edits\":[{\"index\":2,\"text\":\"[old tool result content cleared — 7 chars; re-read /lenient.txt]\"}]}"
     },
     {
       "id": "image_keep5_7shots",

@@ -37,13 +37,20 @@
 //!   LIVE_DIET  {"keepRecentGroups":i32,"minCharsToClear":i32,
 //!               "messages":[
 //!                 {"role":"SYSTEM|USER|ASSISTANT|TOOL"},
-//!                 {"role":"ASSISTANT","toolCalls":[{"id":s,"argsJson":s}]},
-//!                 {"role":"TOOL","text":s,"toolCallId":s|null,"toolFailed":bool}
+//!                 {"role":"ASSISTANT","hasToolCalls":true},
+//!                 {"role":"TOOL","textLen":i32,"isStub":bool,
+//!                  "toolFailed":bool,"path":s|null}
 //!               ]}
 //!        ->    {"groupsTotal":i32,"groupsKept":i32,"cleared":i32,
 //!               "keptOld":i32,"resultCharsBefore":i32,
 //!               "resultCharsAfter":i32,"charsSaved":i32,
 //!               "edits":[{"index":i32,"text":s}]}
+//!
+//! LIVE_DIET is METADATA ONLY: tool bodies and `argsJson` never cross JNI.
+//! `textLen`/`isStub`/`toolFailed` summarise the TOOL message; `path` is the
+//! paired call's candidate already resolved in Kotlin by the same
+//! org.json-lenient oracle the reference uses (`ContextLiveDiet.pathFrom`),
+//! so Rust does no args parsing.
 //!
 //!   IMAGE_DIET {"keepRecentImages":i32,"currentImageCount":i32,
 //!               "messages":[{"contentParts":[
@@ -60,9 +67,9 @@
 //!
 //! The two diet responses are EDIT PLANS, not full message copies: Kotlin
 //! already holds the messages and applies `text` / `placeholder` to the named
-//! slots, so fat tool bodies and image bytes never cross JNI twice. Every
-//! field the plan does not mention is preserved by construction on the Kotlin
-//! side (same instance, same id/role/position).
+//! slots, so fat tool bodies and image bytes never cross JNI in either
+//! direction. Every field the plan does not mention is preserved by
+//! construction on the Kotlin side (same instance, same id/role/position).
 //!
 //! Failure contract: malformed UTF-8, malformed JSON, unknown op or a bad
 //! field returns `Err`; the JNI glue turns that into `null` and Kotlin keeps
