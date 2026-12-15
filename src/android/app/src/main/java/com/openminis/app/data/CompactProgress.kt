@@ -268,7 +268,10 @@ object CompactMath {
     fun formatTokens(n: Int): String = when {
         n >= 1000 -> {
             val k = n / 1000.0
-            if (k >= 10) "${k.toInt()}k" else String.format("%.1fk", k)
+            // [T-compact-progress] Locale.US: a one-decimal technical readout.
+            // The default locale rendered "1,2k" on ru machines and broke the
+            // contract the progress card (and its test) is written against.
+            if (k >= 10) "${k.toInt()}k" else String.format(java.util.Locale.US, "%.1fk", k)
         }
         else -> n.toString()
     }
