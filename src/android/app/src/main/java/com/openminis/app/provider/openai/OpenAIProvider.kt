@@ -1747,8 +1747,15 @@ class OpenAIProvider private constructor(
             toolsJsonBytes = ToolWireCache.wire(tools).totalBytes,
             legacyImageParts = imageParts,
         )
+        // [P3-image-count-diet] Count view over the outbound history: newest
+        // images stay inline (default 5), older ones become path placeholders;
+        // current message + current-turn imageParts stay untouched. View only —
+        // session history is not mutated. off → same list instance.
+        val imageDietMessages = com.openminis.app.data.ImageCountDiet.gate(
+            messages, currentImageCount = imageParts.size,
+        )
         val budgeted = com.openminis.app.data.RequestBudget.plan(
-            messages = messages,
+            messages = imageDietMessages,
             protectRecentUserTextTurns = REQUEST_BUDGET_PROTECT_TURNS,
             overheadBytes = overhead,
         )
@@ -2783,8 +2790,11 @@ class OpenAIProvider private constructor(
             // [Э4-round-cost] Same cache as the chat-completions path.
             toolsJsonBytes = ToolWireCache.wire(tools).totalBytes,
         )
+        // [P3-image-count-diet] Same count view on the Responses path (no
+        // legacy imageParts here — attachments ride in contentParts).
+        val imageDietMessages = com.openminis.app.data.ImageCountDiet.gate(messages)
         val budgeted = com.openminis.app.data.RequestBudget.plan(
-            messages = messages,
+            messages = imageDietMessages,
             protectRecentUserTextTurns = REQUEST_BUDGET_PROTECT_TURNS,
             overheadBytes = overhead,
         )

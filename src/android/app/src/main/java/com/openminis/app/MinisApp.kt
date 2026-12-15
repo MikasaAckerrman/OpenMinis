@@ -620,6 +620,11 @@ class MinisApp : Application(), ImageLoaderFactory {
         // by EngineAgentLoop; the flag is read once per start here.
         com.openminis.app.engine.ContextLiveDiet.mode =
             com.openminis.app.data.ContextLiveDietFlag.init(this)
+        // [P3-image-count-diet] Request-boundary image-count gate
+        // (files/context_image_diet: off | shadow | on, default off) — keeps
+        // the newest images inline and replaces older ones with path stubs.
+        com.openminis.app.data.ImageCountDiet.mode =
+            com.openminis.app.data.ImageCountDietFlag.init(this)
         // [T-m13-fts-memory] In-process FTS5 associative store: init the
         // engine + prefs (default ON — the Node server's boot/RAM/timeouts
         // are measured; see FtsMemoryIndex).
