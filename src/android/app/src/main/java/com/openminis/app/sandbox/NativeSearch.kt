@@ -18,13 +18,20 @@ import java.util.concurrent.TimeUnit
 private const val RG_MAX_OUTPUT_CHARS = 100_000
 
 /**
+ * Human label for a cap: "100K" for a round thousand, the exact count
+ * otherwise, so the marker cannot lie when a caller passes a custom cap.
+ */
+private fun capLabel(maxChars: Int): String =
+    if (maxChars % 1000 == 0) "${maxChars / 1000}K" else maxChars.toString()
+
+/**
  * Apply the rg tool-result cap. Top-level so the cap test does not have to
  * load the Android-facing [NativeSearch] object.
  */
 internal fun capRgOutput(text: String, maxChars: Int = RG_MAX_OUTPUT_CHARS): String =
     if (text.length > maxChars) {
         // [review-minor] The cap counts UTF-16 chars, not bytes: say chars.
-        text.take(maxChars) + "\n…(rg output truncated at 100K chars)"
+        text.take(maxChars) + "\n…(rg output truncated at ${capLabel(maxChars)} chars)"
     } else {
         text
     }

@@ -2,10 +2,12 @@ name: Unit Tests
 
 # [T-test-only-ci] Test verification WITHOUT building any APK.
 #
-# Runs the same JVM unit-test gate as build.yml (same task, same scoped
-# --tests filter, same proven-green setup steps) but stops there: no
-# assembleClone, no artifact upload. This exists so the agent workflow can be
-# "verify the code works BEFORE the user authorizes an APK build":
+# Runs the JVM unit-test gate WITHOUT building any APK: the COMPLETE
+# :app:testCloneUnitTest suite (no --tests filter — unlike build.yml's
+# [quick] smoke list), with the same proven-green setup steps, and stops
+# there: no assembleClone, no artifact upload. This exists so the agent
+# workflow can be "verify the code works BEFORE the user authorizes an
+# APK build":
 #
 #   - push with `[test]` in the commit message, or
 #   - manual workflow_dispatch
@@ -80,9 +82,8 @@ jobs:
       - name: Grant Gradle permission
         run: chmod +x src/android/gradlew
 
-      # Same scoped filter as build.yml's gate — see the notes there for why
-      # the filter is not the whole suite (OpenAIProviderTest /
-      # TerminalSanitizerTest were red before the gate existed).
+      # Full suite on purpose: no --tests filter here, unlike build.yml's
+      # [quick] smoke list. A green run means every clone unit test passed.
       - name: Run unit tests
         run: |
           cd src/android
