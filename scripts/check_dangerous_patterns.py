@@ -43,11 +43,11 @@ PATTERNS = {
 }
 
 
-def scan() -> dict:
+def scan(root: Path = ROOT) -> dict:
     hits = {k: [] for k in PATTERNS}
     files = 0
-    for path in sorted(ROOT.rglob("*.kt")):
-        rel = str(path).replace(str(ROOT), "")
+    for path in sorted(root.rglob("*.kt")):
+        rel = str(path).replace(str(root), "")
         files += 1
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -112,9 +112,12 @@ def main() -> int:
     ap.add_argument("--write-baseline", type=Path, default=None, metavar="PATH",
                     help="write the current scan as a baseline JSON file")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument("--root", type=Path, default=None,
+                    help="Kotlin source root to scan (default: src/android/app/src/main; for tests/fixtures)")
     args = ap.parse_args()
 
-    report = scan()
+    scan_root = args.root.resolve() if args.root is not None else ROOT
+    report = scan(scan_root)
     totals = {k: len(v) for k, v in report["hits"].items()}
     summary = {
         "files_scanned": report["files_scanned"],
@@ -136,7 +139,7 @@ def main() -> int:
     if args.json:
         print(json.dumps({**summary, "hits": report["hits"]}, ensure_ascii=False, indent=1))
     else:
-        print(f"scanned {report['files_scanned']} .kt files (src/main)")
+        print(f"scanned {report['files_scanned']} .kt files ({scan_root})")
         for k, v in totals.items():
             print(f"  {k:12} {v}")
         print(f"  {'TOTAL':12} {summary['grand_total']}")
@@ -151,7 +154,7 @@ def main() -> int:
             baseline_path = REPO_ROOT / baseline_path
         try:
             baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-        except OSError as exc:
+        except (OSError, json.JSONDecodeError) as exc:
             print(f"BASELINE ERROR: cannot read {args.baseline}: {exc}", file=sys.stderr)
             return 1
         regressions = check_baseline(summary, by_file, baseline)
