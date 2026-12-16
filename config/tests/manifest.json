@@ -1,0 +1,336 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-16",
+  "policy": {
+    "test_retirement_policy": "Tests are never retired or deleted by age (ZCode retirement policy rejected). Deletion requires an explicit reviewed change with replacement coverage or a documented reason.",
+    "orphan_policy": "Every test file must belong to a registered suite root; scripts/check_test_manifest.py fails on any tracked/live test file outside the manifest.",
+    "manifest_update_policy": "When adding/removing tests, run --update and --write-doc in the same reviewed commit; CI fails on count drift or stale docs/TEST_MANIFEST.md.",
+    "new_test_policy": "Every new test is registered in this manifest and either run by a CI job or explicitly listed as not-run/compile-only with [НП] and a reason.",
+    "unrun_policy": "Suites that are not executed are printed as NOT RUN by CI and never reported as green."
+  },
+  "suites": [
+    {
+      "id": "android-jvm",
+      "name": "Android JVM unit tests (Robolectric-compatible, clone variant)",
+      "kind": "kotlin-junit",
+      "root": "src/android/app/src/test",
+      "glob": "**/*.kt",
+      "files": 320,
+      "tests": 2547,
+      "execution": "full",
+      "ci_job": "JVM unit tests (no APK)",
+      "status": "run (329 JUnit suites / 2547 tests / 0 failures / 0 errors / 1 skipped)",
+      "command": "cd src/android && ./gradlew :app:testCloneUnitTest :app:jacocoCloneUnitTestReport --no-daemon -Dorg.gradle.jvmargs=\"-Xmx4g\"",
+      "report": "src/android/app/build/test-results/testCloneUnitTest/TEST-*.xml",
+      "coverage": "src/android/app/build/reports/jacoco/jacocoCloneUnitTestReport/jacocoCloneUnitTestReport.xml"
+    },
+    {
+      "id": "android-instrumented",
+      "name": "Android instrumented tests (androidTest)",
+      "kind": "kotlin-junit",
+      "root": "src/android/app/src/androidTest",
+      "glob": "**/*.kt",
+      "files": 8,
+      "tests": 91,
+      "execution": "compile-only",
+      "ci_job": "JVM unit tests (no APK) — :app:compileDebugAndroidTestKotlin",
+      "status": "compile-only; execution not-run [НП]",
+      "reason": "Execution requires a device/emulator (G2). CI compiles the Kotlin sources only; no APK is built or installed, and no device test has been run.",
+      "command": "cd src/android && ./gradlew :app:compileDebugAndroidTestKotlin --no-daemon -Dorg.gradle.jvmargs=\"-Xmx4g\""
+    },
+    {
+      "id": "gate-python",
+      "name": "Gate/script regression tests (Python unittest)",
+      "kind": "python-unittest",
+      "root": "scripts/tests",
+      "glob": "test_*.py",
+      "files": 6,
+      "tests": 43,
+      "execution": "full",
+      "ci_job": "Lint / dangerous-pattern / detekt gates (no APK)",
+      "status": "run (CI + local)",
+      "command": "python3 -m unittest discover -s scripts/tests -v"
+    },
+    {
+      "id": "rootfs-mcp-cli-android",
+      "name": "Rootfs minis-mcp-cli startup-timeout tests (Android asset copy)",
+      "kind": "python-unittest",
+      "root": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli",
+      "glob": "test_*.py",
+      "files": 1,
+      "tests": 13,
+      "execution": "full",
+      "ci_job": "Lint / dangerous-pattern / detekt gates (no APK)",
+      "status": "run (13 tests, stdlib unittest; asset copy)",
+      "command": "cd src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py"
+    },
+    {
+      "id": "rootfs-mcp-cli-ios",
+      "name": "Rootfs minis-mcp-cli startup-timeout tests (iOS asset copy)",
+      "kind": "python-unittest",
+      "root": "src/ios/default_mount/usr/local/lib/minis-mcp-cli",
+      "glob": "test_*.py",
+      "files": 1,
+      "tests": 13,
+      "execution": "full",
+      "ci_job": "Lint / dangerous-pattern / detekt gates (no APK)",
+      "status": "run (13 tests, stdlib unittest; asset copy)",
+      "command": "cd src/ios/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py"
+    },
+    {
+      "id": "rust-miniscore",
+      "name": "Rust miniscore unit/integration tests",
+      "kind": "rust-cargo",
+      "root": "src/native/miniscore/src",
+      "glob": "**/*.rs",
+      "files": 15,
+      "tests": 61,
+      "execution": "full",
+      "ci_job": "Rust core tests (miniscore)",
+      "status": "run (59 pass + 2 ignored; --features jni bridge tests also run)",
+      "command": "cd src/native/miniscore && cargo test"
+    },
+    {
+      "id": "rust-minisd",
+      "name": "Rust minisd daemon unit/integration tests",
+      "kind": "rust-cargo",
+      "root": "src/native/minisd/src",
+      "glob": "**/*.rs",
+      "files": 24,
+      "tests": 119,
+      "execution": "full",
+      "ci_job": "Rust daemon tests (minisd)",
+      "status": "run (119 pass)",
+      "command": "cd src/native/minisd && cargo test"
+    },
+    {
+      "id": "ios-xctest",
+      "name": "iOS XCTest unit tests (MinisTests)",
+      "kind": "swift-xctest",
+      "root": "src/ios/MinisTests",
+      "glob": "**/*.swift",
+      "files": 15,
+      "tests": 196,
+      "execution": "not-run",
+      "ci_job": "iOS XCTest + Swift gate [НП] (requires macOS/Xcode; skipped)",
+      "status": "not-run [НП]",
+      "reason": "Requires macOS/Xcode and an iOS simulator; Linux CI has no Swift/Xcode toolchain and the iOS job is intentionally skipped, never green.",
+      "command": "xcodebuild test -project src/ios/Minis.xcodeproj -scheme Minis -destination 'platform=iOS Simulator,name=iPhone 15'"
+    },
+    {
+      "id": "ios-uitests",
+      "name": "iOS XCUITest UI tests (MinisUITests)",
+      "kind": "swift-xctest",
+      "root": "src/ios/MinisUITests",
+      "glob": "**/*.swift",
+      "files": 1,
+      "tests": 7,
+      "execution": "not-run",
+      "ci_job": "iOS XCTest + Swift gate [НП] (requires macOS/Xcode; skipped)",
+      "status": "not-run [НП]",
+      "reason": "Requires macOS/Xcode and an iOS simulator; Linux CI has no Swift/Xcode toolchain and the iOS job is intentionally skipped, never green.",
+      "command": "xcodebuild test -project src/ios/Minis.xcodeproj -scheme Minis -destination 'platform=iOS Simulator,name=iPhone 15'"
+    }
+  ],
+  "auxiliary": [
+    {
+      "id": "jni-smoke",
+      "name": "Host JVM JNI smoke for libminiscore.so (SSE vectors + panic -> null)",
+      "paths": [
+        "src/native/miniscore/tools/jni_smoke/JniSmoke.java",
+        "src/native/miniscore/tools/jni_smoke/MinisCore.java"
+      ],
+      "execution": "full",
+      "ci_job": "Rust core tests (miniscore)",
+      "command": "cd src/native/miniscore && cargo build --features jni && cargo build --release --features jni && javac -d target/jni-smoke tools/jni_smoke/MinisCore.java tools/jni_smoke/JniSmoke.java && java -Djava.library.path=target/debug -cp target/jni-smoke JniSmoke ../../android/app/src/test/java/com/openminis/app/provider/openai/SseNativeTest.kt"
+    }
+  ],
+  "absent": [
+    {
+      "id": "browser-e2e",
+      "name": "Browser/E2E suite (Playwright/Cypress/Detox/Maestro/Espresso)",
+      "status": "absent [НП]",
+      "reason": "No tracked browser/E2E harness or spec was found. iOS XCUITest is the only UI target and is not run; Android instrumented tests are compile-only until G2."
+    }
+  ],
+  "critical_paths": [
+    {
+      "scenario": "Context/prompt budget, compaction input and native context seam",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/data/ContextPolicyBudgetTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/ContextWindowBudgetTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/ContextPressureTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/ContextLiveDietFlagTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/ContextLiveDietTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/ContextNativeWiringTest.kt"
+      ],
+      "status": "covered (JVM)",
+      "note": "Caps and context-window policy; Rust context/Sse vectors overlap via miniscore tests."
+    },
+    {
+      "scenario": "Engine loop, streaming dispatch, interruption and retry policy",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/engine/EngineAgentLoopTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/EngineStreamingDispatchTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/EngineQueueInterruptTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/NetworkRetryPolicyTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/ReasoningLoopWatchTest.kt"
+      ],
+      "status": "covered (JVM)",
+      "note": "Critical engine package floor 90% line coverage."
+    },
+    {
+      "scenario": "Tool scheduling, preflight, permissions and approval hooks",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/engine/ToolSchedulerTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/ToolPreflightEngineTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/PermissionGateTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/ReadOnlyShellPolicyTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/HookEngineTest.kt"
+      ],
+      "status": "covered (JVM)",
+      "note": "Engine-critical path; new tool policy changes require a test here."
+    },
+    {
+      "scenario": "Provider request/wire formats (OpenAI, Anthropic, Gemini, gateway)",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/provider/OpenAIProviderTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/provider/AnthropicProviderTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/provider/GeminiProviderTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/engine/ProviderModelGatewayTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/provider/openai/SseNativeTest.kt"
+      ],
+      "status": "covered (JVM + JNI smoke)",
+      "note": "Critical provider package floor 38% line coverage."
+    },
+    {
+      "scenario": "Persistence, Room migrations and message durability",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/data/db/DatabaseMigrationTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/db/ChatSearchSessionsQueryTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/StreamDurabilityTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/MutationJournalTest.kt"
+      ],
+      "status": "covered (JVM Robolectric)",
+      "note": "Migration tests are JVM-only; on-device upgrade smoke remains [НП] until G2."
+    },
+    {
+      "scenario": "Memory caps, prompt injection, canon and FTS index",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/data/repository/MemoryRepositoryCapsTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/repository/MemoryRepositoryInjectionTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/MemoryCanonTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/memory/FtsMemoryIndexTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/memory/SupermemoryBridgeTest.kt"
+      ],
+      "status": "covered (JVM)",
+      "note": "Caps: GLOBAL 8 000 / daily 7 802 / relevant API 4 000 / getMemory <=30KB."
+    },
+    {
+      "scenario": "Session lifecycle, compaction routes, message surgery and deletion",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/data/SessionDeletionPolicyTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/MessageSurgeryTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/CompactionCutPolicyTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/CompactRouteTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/SessionGCTest.kt"
+      ],
+      "status": "covered (JVM)",
+      "note": "Chat history must stay shown as it was; no auto-compact behavior changes."
+    },
+    {
+      "scenario": "Multi-agent graphs, task board, subagent spawn/retries",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/offload/AgentBoardLogicTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/offload/AgentGraphRunnerRetryTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/offload/SubagentSpawnValidationTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/offload/TaskBoardTest.kt"
+      ],
+      "status": "covered (JVM)",
+      "note": "Agent board/task persistence also covered by ProviderDatabase migration chain."
+    },
+    {
+      "scenario": "Secret redaction, OAuth logs and local debug-server authentication",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/logging/SecretRedactionTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/auth/OAuthLogRedactionTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/data/model/ProviderConfigDetachTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/debug/DebugServerAuthTest.kt"
+      ],
+      "status": "covered (JVM)",
+      "note": "Credentials are never read/printed by P-05; this checks redaction logic only."
+    },
+    {
+      "scenario": "Native Rust core SSE/context + host JNI boundary",
+      "tests": [
+        "src/android/app/src/test/java/com/openminis/app/nativecore/MinisCoreFallbackTest.kt",
+        "src/android/app/src/test/java/com/openminis/app/provider/openai/SseNativeTest.kt",
+        "src/native/miniscore/src/sse.rs",
+        "src/native/miniscore/src/context/protocol.rs"
+      ],
+      "status": "covered (JVM + cargo test + JNI smoke)",
+      "note": "miniscore cargo: 59 pass + 2 ignored; scripts/rust_coverage.py measures line coverage."
+    },
+    {
+      "scenario": "Rust daemon RPC, workspace files and Telegram tools",
+      "tests": [
+        "src/native/minisd/src/rpc.rs",
+        "src/native/minisd/src/engine/files.rs",
+        "src/native/minisd/src/telegram/tools/mod.rs"
+      ],
+      "status": "covered (cargo test)",
+      "note": "minisd cargo: 119 pass; own-source line coverage floor 67%."
+    },
+    {
+      "scenario": "Gate scripts and CI policy regressions",
+      "tests": [
+        "scripts/tests/test_check_architecture.py",
+        "scripts/tests/test_check_dangerous_patterns.py",
+        "scripts/tests/test_check_kotlin_warnings.py",
+        "scripts/tests/test_check_room_schema_ratchet.py",
+        "scripts/tests/test_check_test_manifest.py",
+        "scripts/tests/test_check_coverage.py"
+      ],
+      "status": "covered (Python unittest + CI lint job)",
+      "note": "Counts are verified by scripts/check_test_manifest.py."
+    },
+    {
+      "scenario": "Embedded minis-mcp-cli startup/timeout logic (rootfs asset)",
+      "tests": [
+        "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/test_startup_timeout.py",
+        "src/ios/default_mount/usr/local/lib/minis-mcp-cli/test_startup_timeout.py"
+      ],
+      "status": "covered (Python unittest in CI lint job)",
+      "note": "Previously orphan test found by the P-05 manifest scan; both asset copies are identical and registered."
+    },
+    {
+      "scenario": "Android instrumented/device tests",
+      "tests": [
+        "src/android/app/src/androidTest/**/*.kt"
+      ],
+      "status": "compile-only [НП] (G2)",
+      "note": "8 files / 91 tests compile in CI but execute only on a device/emulator."
+    },
+    {
+      "scenario": "iOS XCTest and XCUITest",
+      "tests": [
+        "src/ios/MinisTests/*.swift",
+        "src/ios/MinisUITests/*.swift"
+      ],
+      "status": "not-run [НП] (macOS/Xcode)",
+      "note": "16 files / 203 test functions; no macOS runner in this Linux CI; job is skipped."
+    }
+  ],
+  "device_smoke": {
+    "status": "[НП] until G2 — not executed in P-05",
+    "scenario": "Upgrade + launch smoke on a physical/emulated Android device for the clone build (after G2 approval)",
+    "steps": [
+      "Build the clone variant only under separate G2/APK approval (never in P-05); do not touch a user's real profile.",
+      "Install over an older clone build that has pre-existing sessions, messages and providers; launch the app and wait for the home screen.",
+      "Verify existing sessions/providers are readable after Room migrations AppDatabase v17 / ProviderDatabase v7; open one session and background/foreground the app.",
+      "Check logcat for fatal exceptions or Room schema-validation errors; no credential entry and no provider network call is required."
+    ],
+    "expected": "App launches, migrations complete, existing rows remain visible, no crash or schema validation error within 5 minutes.",
+    "reason": "G2 (device/emulator execution) and APK builds are forbidden in P-05; no APK/device/state changes were made."
+  }
+}
