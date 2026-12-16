@@ -40,7 +40,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AgentMailboxEntity::class,
         MissionLogEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class ProviderDatabase : RoomDatabase() {
@@ -200,6 +200,29 @@ abstract class ProviderDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * [P-04] Reconcile `agent_graphs` indices. MIGRATION_3_4 has always
+         * created `idx_agent_graphs_name` and `idx_agent_graphs_updated`, but
+         * the entity never declared them: v3->v6 failed Room schema validation
+         * (and fresh v6 databases lacked the indices entirely). Declaring the
+         * indices in AgentGraphEntity fixes v7, and this additive index-only
+         * migration brings every v6 database (with or without the legacy
+         * indices) to the same state without touching rows or the old migration.
+         */
+        @Suppress("MagicNumber")
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_agent_graphs_name` " +
+                        "ON `agent_graphs` (`name`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_agent_graphs_updated` " +
+                        "ON `agent_graphs` (`updated_at` DESC)",
+                )
+            }
+        }
+
         fun getInstance(context: Context): ProviderDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -207,7 +230,10 @@ abstract class ProviderDatabase : RoomDatabase() {
                     ProviderDatabase::class.java,
                     "provider.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                        MIGRATION_5_6, MIGRATION_6_7,
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

@@ -54,8 +54,13 @@ def main() -> int:
         f"{sum(len(entity['columns']) for entity in meta['entities'].values())} columns)"
         for name, meta in sorted(room_baseline["databases"].items())
     )
-    print(f"- Room schema (P-04): exportSchema=true; schema JSON 1..17 (AppDatabase) and "
-          f"1..6 (ProviderDatabase) in `src/android/app/schemas`; MigrationTestHelper "
+    room_versions = {
+        name.rsplit(".", 1)[-1]: meta["version"]
+        for name, meta in room_baseline["databases"].items()
+    }
+    print(f"- Room schema (P-04): exportSchema=true; schema JSON 1..{room_versions.get('AppDatabase', '?')} "
+          f"(AppDatabase) and 1..{room_versions.get('ProviderDatabase', '?')} (ProviderDatabase) "
+          "in `src/android/app/schemas`; MigrationTestHelper "
           f"migration tests run in JVM (Robolectric); baseline ratchet {room_summary}; "
           "gate: `python3 scripts/check_room_schema_ratchet.py --baseline "
           "config/room/schema-baseline.json`; committed schema diff check in JVM job")

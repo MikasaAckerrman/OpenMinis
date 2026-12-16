@@ -10,7 +10,7 @@ modified). Current schema files are never rewritten.
 
 The output is deterministic and committed under:
   src/android/app/schemas/com.openminis.app.data.db.AppDatabase/<1..16>.json
-  src/android/app/schemas/com.openminis.app.data.db.ProviderDatabase/<1..5>.json
+  src/android/app/schemas/com.openminis.app.data.db.ProviderDatabase/<1..6>.json
 """
 import copy
 import hashlib
@@ -23,7 +23,7 @@ APP_DIR = SCHEMAS / "com.openminis.app.data.db.AppDatabase"
 PROVIDER_DIR = SCHEMAS / "com.openminis.app.data.db.ProviderDatabase"
 
 APP_TARGET = 17
-PROVIDER_TARGET = 6
+PROVIDER_TARGET = 7
 
 
 def load_schema(path: Path) -> dict:
@@ -250,7 +250,6 @@ def provider_entities(proto_by_name: dict, version: int) -> list:
             copy.deepcopy(proto_by_name["mission_log"]),
         ]
     return entities
-
 
 def self_check_current(doc: dict, name: str) -> None:
     for entity in doc["database"]["entities"]:

@@ -1,5 +1,6 @@
 package com.openminis.app.data.db
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
@@ -15,7 +16,7 @@ import org.robolectric.annotation.Config
  * [P-04] Room migration tests against the exported + historical schema JSON.
  *
  * Runs on the JVM through Robolectric (no device, no APK). Every adjacent
- * migration is validated together with the full 1->17 and 1->6 chains, and the
+ * migration is validated together with the full 1->17 and 1->7 chains, and the
  * full-chain tests pin row preservation across the upgrade.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -36,7 +37,7 @@ class DatabaseMigrationTest {
 
     private companion object {
         const val APP_VERSION = 17
-        const val PROVIDER_VERSION = 6
+        const val PROVIDER_VERSION = 7
     }
 
     private val appMigrations = arrayOf(
@@ -64,6 +65,7 @@ class DatabaseMigrationTest {
         ProviderDatabase.MIGRATION_3_4,
         ProviderDatabase.MIGRATION_4_5,
         ProviderDatabase.MIGRATION_5_6,
+        ProviderDatabase.MIGRATION_6_7,
     )
 
     @Test
@@ -141,8 +143,8 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun `provider database migrates 1 to 6 and preserves rows`() {
-        val name = "provider-full-1-6.db"
+    fun `provider database migrates 1 to 7 and preserves rows`() {
+        val name = "provider-full-1-7.db"
         providerHelper.createDatabase(name, 1).apply {
             execSQL(
                 "INSERT INTO provider_instances (id, label, provider_type, credential_type, " +
@@ -166,6 +168,44 @@ class DatabaseMigrationTest {
             assertEquals(0, cursor.getInt(1))
             assertTrue(cursor.isNull(2))
             assertTrue(cursor.isNull(3))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun `provider migration 6 to 7 repairs legacy fresh v6 without indices`() {
+        val name = "provider-legacy-v6.db"
+        providerHelper.createDatabase(name, 6).close()
+        val dbPath = InstrumentationRegistry.getInstrumentation()
+            .targetContext.getDatabasePath(name).path
+        val raw = SQLiteDatabase.openDatabase(
+            dbPath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE,
+        )
+        raw.execSQL("DROP INDEX IF EXISTS `idx_agent_graphs_name`")
+        raw.execSQL("DROP INDEX IF EXISTS `idx_agent_graphs_updated`")
+        raw.close()
+
+        val migrated = providerHelper.runMigrationsAndValidate(
+            name,
+            PROVIDER_VERSION,
+            true,
+            ProviderDatabase.MIGRATION_6_7,
+        )
+        migrated.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' " +
+                "AND tbl_name = 'agent_graphs' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        ).use { cursor ->
+            val names = buildList {
+                while (cursor.moveToNext()) {
+                    add(cursor.getString(0))
+                }
+            }
+            assertEquals(
+                listOf("idx_agent_graphs_name", "idx_agent_graphs_updated"),
+                names,
+            )
         }
         migrated.close()
     }
