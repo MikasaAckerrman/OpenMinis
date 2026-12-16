@@ -15,6 +15,12 @@ documented migration DDL by `scripts/generate_room_schema_history.py`
 (deterministic; it never rewrites the current exported files). They are
 required so `MigrationTestHelper` can create a database at every old version.
 
+The ProviderDatabase v4–v6 fixtures inherit the two `agent_graphs` indices from
+the current entity (and therefore from v7). Real fresh v4–v6 databases created
+by the old builds did not have those indices; the migration tests compensate by
+explicitly creating legacy v4, v5 and v6 databases, dropping the indices, and
+migrating them to v7.
+
 ## Migration tests
 
 `src/android/app/src/test/java/com/openminis/app/data/db/DatabaseMigrationTest.kt`
@@ -25,8 +31,8 @@ uses `androidx.room.testing.MigrationTestHelper` under Robolectric on the JVM
 - every adjacent ProviderDatabase migration (`1->2` … `6->7`);
 - the complete `1->17` and `1->7` chains, with rows inserted at v1 and checked
   after the upgrade;
-- a legacy fresh v6 database without the two `agent_graphs` indices, repaired
-  by `6->7`.
+- legacy fresh v4, v5 and v6 databases without the two `agent_graphs` indices,
+  repaired by `6->7` and migrating cleanly to v7.
 
 `schemas/` is mounted as androidTest assets (for future device smoke under G2)
 and as clone-variant unit-test assets so Robolectric sees the schema JSON.
@@ -46,17 +52,28 @@ No device/emulator test has been run in P-04 — that remains `[НП]` until G2.
 ## Additive-only ratchet
 
 `scripts/check_room_schema_ratchet.py` compares the highest committed schema
-version of every database with `config/room/schema-baseline.json`:
+version of every database with `config/room/schema-baseline.json`. The
+signature covers:
 
-- same version as baseline → table/column layout must be identical (a schema
-  edit without a version bump fails);
-- higher version → additive only: every baseline table/column must survive
-  with the same affinity, `notNull` and primary-key membership; new tables and
-  columns are allowed;
+- columns: `affinity`, `notNull`, primary-key membership, `defaultValue`;
+- primary key: `autoGenerate`, `columnNames`;
+- indices: `name`, `columnNames`, `orders`, `unique`;
+- foreign keys: referenced `table`, `columns`, `referencedColumns`,
+  `onDelete`, `onUpdate`.
+
+Rules:
+
+- same version as baseline → table/column/index/foreign-key/primary-key layout
+  must be identical (any schema edit without a version bump fails, including
+  adding or removing an index, changing `unique`/order, defaults or FK
+  actions);
+- higher version → additive only: every baseline table, column, index, foreign
+  key and primary-key definition must survive with the same definition; new
+  tables, columns, indices and foreign keys are allowed;
 - lower version or non-contiguous schema numbers → fail;
-- dropping a column/table, changing a type/nullability, or adding a column
-  without bumping the version fails (covered by
-  `scripts/tests/test_check_room_schema_ratchet.py`).
+- dropping a table/column/index, removing or changing an FK, changing a type,
+  nullability, default, uniqueness, index order or primary-key definition fails
+  (covered by `scripts/tests/test_check_room_schema_ratchet.py`).
 
 A deliberate destructive migration requires a reviewed update of
 `config/room/schema-baseline.json`:
