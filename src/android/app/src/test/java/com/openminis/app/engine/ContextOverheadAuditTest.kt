@@ -139,42 +139,79 @@ class ContextOverheadAuditTest {
         report("identity", identity)
         report("basePrompt", basePrompt)
 
-        val sections = listOf(
-            "Available tools:" to "Shared directory /var/minis/",
-            "Shared directory /var/minis/" to "The minis:// URL scheme:",
-            "The minis:// URL scheme:" to "File creation guidelines:",
-            "File creation guidelines:" to "Tool call style:",
-            "Tool call style:" to "Tone and style:",
-            "Tone and style:" to "Android-only tools",
-            "Android-only tools" to "Environment variables:",
-            "Environment variables:" to "Scheduled tasks:",
-            "Scheduled tasks:" to "Engineering discipline",
-            "Engineering discipline" to "Background monitoring",
-            "Background monitoring" to "Parallel tool discipline",
-            "Parallel tool discipline" to "\n\nRuntime context:\n",
+        // Print every prompt section; the segment lengths must cover the whole
+        // base prompt (a silently missed marker used to make the table sum
+        // disagree with basePrompt.length).
+        val promptMarkers = listOf(
+            "Available tools:" to "Available tools:",
+            "Shared directory /var/minis/" to "Shared directory /var/minis/",
+            "The minis:// URL scheme:" to "The minis:// URL scheme:",
+            "File creation guidelines:" to "File creation guidelines:",
+            "Tool call style:" to "Tool call style:",
+            "Tone and style:" to "Tone and style:",
+            "Android-only tools" to "Android-only tools",
+            "Environment variables:" to "Environment variables:",
+            "Scheduled tasks:" to "Scheduled tasks:",
+            "Engineering discipline" to "Engineering discipline",
+            "Background monitoring" to "Background monitoring",
+            "Parallel tool discipline" to "Parallel tool discipline",
+            "\n\nRuntime context:\n" to "Runtime context",
         )
-        for ((a, b) in sections) {
-            val start = basePrompt.indexOf(a)
-            val end = if (start >= 0) basePrompt.indexOf(b, start + a.length) else -1
-            if (start >= 0 && end > start) {
-                val len = end - start
-                println("AUDIT prompt-section '${a.take(28)}' chars=$len tokens=${TokenEstimator.ofChars(len.toLong())}")
-            }
+        val starts = promptMarkers.map { (marker, _) ->
+            val idx = basePrompt.indexOf(marker)
+            org.junit.Assert.assertTrue(
+                "prompt section marker missing from buildSystemPrompt(): $marker",
+                idx >= 0,
+            )
+            idx
         }
-        val runtimeStart = basePrompt.indexOf("\n\nRuntime context:\n")
-        if (runtimeStart >= 0) {
-            val len = basePrompt.length - runtimeStart
-            println("AUDIT prompt-section 'Runtime context' chars=$len tokens=${TokenEstimator.ofChars(len.toLong())}")
+        for (i in 1 until starts.size) {
+            org.junit.Assert.assertTrue(
+                "prompt section markers out of order at '${promptMarkers[i].second}' " +
+                    "(${starts[i]} <= ${starts[i - 1]})",
+                starts[i] > starts[i - 1],
+            )
         }
+        val boundaries = listOf(0) + starts + listOf(basePrompt.length)
+        val labels = listOf("preamble (identity + SOUL)") + promptMarkers.map { it.second }
+        var covered = 0
+        for (i in labels.indices) {
+            val len = boundaries[i + 1] - boundaries[i]
+            covered += len
+            println(
+                "AUDIT prompt-section '${labels[i]}' chars=$len " +
+                    "tokens=${TokenEstimator.ofChars(len.toLong())}",
+            )
+        }
+        org.junit.Assert.assertEquals(
+            "prompt sections must cover the whole base prompt",
+            basePrompt.length,
+            covered,
+        )
 
-        // 2. Tool schemas: default gates vs all optional gates.
-        val defaultTools = AgentTools.makeAgentTools(
-            supportsImageInput = true,
-            memoryEnabled = true,
-            allowedTools = null,
-            subagentsEnabled = false,
-            coreMemoryEnabled = false,
-            rootShellEnabled = false,
+        // 2. Tool schemas: production default gates vs all optional gates.
+        // Production ChatViewModel.agentTools uses AgentTools.makeAgentTools()
+        // defaults: memory on (MemoryGlobalPrefs default true), subagents /
+        // core memory / root shell default OFF (their *Prefs default false).
+        org.junit.Assert.assertEquals(false, com.openminis.app.data.SubagentPrefs.isEnabled())
+        org.junit.Assert.assertEquals(false, com.openminis.app.data.CoreMemoryPrefs.isEnabled())
+        org.junit.Assert.assertEquals(false, com.openminis.app.data.RootShellPrefs.isEnabled())
+        org.junit.Assert.assertEquals(true, com.openminis.app.data.MemoryGlobalPrefs.isGlobalEnabled(ctx))
+        val defaultTools = AgentTools.makeAgentTools()
+        val productionGetter = ChatViewModel::class.java.getDeclaredMethod("getAgentTools")
+        productionGetter.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val productionTools = productionGetter.invoke(base.vm) as List<AgentToolDefinition>
+        org.junit.Assert.assertEquals(
+            "AgentTools.makeAgentTools() must equal production ChatViewModel.agentTools",
+            defaultTools,
+            productionTools,
+        )
+        println(
+            "AUDIT tool-gates memory=${com.openminis.app.data.MemoryGlobalPrefs.isGlobalEnabled(ctx)} " +
+                "subagents=${com.openminis.app.data.SubagentPrefs.isEnabled()} " +
+                "coreMemory=${com.openminis.app.data.CoreMemoryPrefs.isEnabled()} " +
+                "rootShell=${com.openminis.app.data.RootShellPrefs.isEnabled()}",
         )
         val allOnTools = AgentTools.makeAgentTools(
             supportsImageInput = true,
