@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "measured_at": "2026-12-16",
+  "tooling": {
+    "jvm": "JaCoCo 0.8.12 via :app:jacocoCloneUnitTestReport (clone JVM unit-test suite)",
+    "rust": "rustc -C instrument-coverage + llvm-profdata/llvm-cov (miniscore/minisd cargo test)"
+  },
+  "policy": {
+    "new_changed_code": "New or changed production code must be covered by tests in the same change (or a reviewed follow-up before merge); reviewers check the critical-path matrix in docs/TEST_MANIFEST.md and the coverage summary.",
+    "baseline_update": "Floors are minimums; raise them as coverage improves. Lowering a floor or changing a critical package list requires a reviewed update of this file with a reason; no silent baseline updates.",
+    "jvm_scope": "Only source files that exist under src/android/app/src/main/java are counted; generated Room *_Impl, R/BuildConfig and compiler-emitted sourcefile entries are ignored.",
+    "rust_scope": "Only files under the crate's src/ are counted; *_tests.rs, tests.rs, *_vectors.rs and mock_tests.rs are excluded. Inline #[cfg(test)] code remains in the Rust denom (llvm-cov limitation, documented in docs/COVERAGE.md)."
+  },
+  "jvm": {
+    "measured": {
+      "source_files": 678,
+      "lines_total": 100778,
+      "lines_covered": 14051,
+      "line_percent": 13.94,
+      "branches_total": 80523,
+      "branches_covered": 7725,
+      "branch_percent": 9.59,
+      "packages": {
+        "com/openminis/app/engine": {
+          "lines_total": 1514,
+          "lines_covered": 1402,
+          "line_percent": 92.6
+        },
+        "com/openminis/app/data": {
+          "lines_total": 9588,
+          "lines_covered": 3759,
+          "line_percent": 39.21
+        },
+        "com/openminis/app/provider": {
+          "lines_total": 4919,
+          "lines_covered": 1941,
+          "line_percent": 39.46
+        }
+      }
+    },
+    "floors": {
+      "overall_line_percent": 13.0,
+      "packages": {
+        "com/openminis/app/engine": 90.0,
+        "com/openminis/app/data": 38.0,
+        "com/openminis/app/provider": 38.0
+      }
+    }
+  },
+  "rust": {
+    "measured": {
+      "miniscore": {
+        "lines_total": 1593,
+        "lines_covered": 1519,
+        "line_percent": 95.35,
+        "source_files": 8
+      },
+      "minisd": {
+        "lines_total": 4535,
+        "lines_covered": 3150,
+        "line_percent": 69.46,
+        "source_files": 21
+      }
+    },
+    "floors": {
+      "miniscore_line_percent": 93.0,
+      "minisd_line_percent": 67.0
+    }
+  }
+}

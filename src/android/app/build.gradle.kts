@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
     id("com.android.application")
@@ -7,6 +8,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
     id("io.gitlab.arturbosch.detekt")
+    id("jacoco")
+}
+
+// [P-05] JVM unit-test coverage baseline/report via JaCoCo. The plugin
+// instruments every Test task; the report task is declared after `android {}`.
+jacoco {
+    toolVersion = "0.8.12"
 }
 
 // Build-time customization values that must NOT ship in the public
@@ -474,4 +482,36 @@ dependencies {
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     androidTestImplementation("junit:junit:4.13.2")
 }
+
+// [P-05] JaCoCo XML/CSV report for the clone JVM unit-test suite. The `clone`
+// variant is the CI/test variant (no APK needed). Generated classes (R,
+// BuildConfig) are excluded; test classes are not part of the main class tree.
+tasks.register<JacocoReport>("jacocoCloneUnitTestReport") {
+    group = "verification"
+    description = "JaCoCo coverage report for :app:testCloneUnitTest"
+    dependsOn("testCloneUnitTest")
+    reports {
+        xml.required.set(true)
+        csv.required.set(true)
+        html.required.set(false)
+    }
+    classDirectories.setFrom(
+        files(
+            layout.buildDirectory.dir("tmp/kotlin-classes/clone"),
+            layout.buildDirectory.dir("intermediates/javac/clone/compileCloneJavaWithJavac/classes"),
+        ).map { dir ->
+            fileTree(dir) {
+                exclude(
+                    "**/R.class",
+                    "**/R\$*.class",
+                    "**/BuildConfig.class",
+                    "**/BuildConfig\$*.class",
+                )
+            }
+        },
+    )
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(layout.buildDirectory.file("jacoco/testCloneUnitTest.exec"))
+}
+
 apply(from = "testlogging.gradle.kts")
