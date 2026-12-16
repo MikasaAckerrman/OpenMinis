@@ -38,6 +38,7 @@ class DatabaseMigrationTest {
     private companion object {
         const val APP_VERSION = 17
         const val PROVIDER_VERSION = 7
+        val LEGACY_NO_INDEX_VERSIONS = listOf(4, 5)
     }
 
     private val appMigrations = arrayOf(
@@ -172,10 +173,7 @@ class DatabaseMigrationTest {
         migrated.close()
     }
 
-    @Test
-    fun `provider migration 6 to 7 repairs legacy fresh v6 without indices`() {
-        val name = "provider-legacy-v6.db"
-        providerHelper.createDatabase(name, 6).close()
+    private fun dropAgentGraphIndices(name: String) {
         val dbPath = InstrumentationRegistry.getInstrumentation()
             .targetContext.getDatabasePath(name).path
         val raw = SQLiteDatabase.openDatabase(
@@ -186,13 +184,9 @@ class DatabaseMigrationTest {
         raw.execSQL("DROP INDEX IF EXISTS `idx_agent_graphs_name`")
         raw.execSQL("DROP INDEX IF EXISTS `idx_agent_graphs_updated`")
         raw.close()
+    }
 
-        val migrated = providerHelper.runMigrationsAndValidate(
-            name,
-            PROVIDER_VERSION,
-            true,
-            ProviderDatabase.MIGRATION_6_7,
-        )
+    private fun assertAgentGraphIndices(migrated: SupportSQLiteDatabase) {
         migrated.query(
             "SELECT name FROM sqlite_master WHERE type = 'index' " +
                 "AND tbl_name = 'agent_graphs' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -207,6 +201,43 @@ class DatabaseMigrationTest {
                 names,
             )
         }
+    }
+
+    @Test
+    fun `provider migration 6 to 7 repairs legacy fresh v6 without indices`() {
+        val name = "provider-legacy-v6.db"
+        providerHelper.createDatabase(name, 6).close()
+        dropAgentGraphIndices(name)
+
+        val migrated = providerHelper.runMigrationsAndValidate(
+            name,
+            PROVIDER_VERSION,
+            true,
+            ProviderDatabase.MIGRATION_6_7,
+        )
+        assertAgentGraphIndices(migrated)
         migrated.close()
+    }
+
+    @Test
+    fun `provider legacy fresh v4 and v5 without indices migrate to 7`() {
+        for (version in LEGACY_NO_INDEX_VERSIONS) {
+            val name = "provider-legacy-v$version.db"
+            providerHelper.createDatabase(name, version).close()
+            dropAgentGraphIndices(name)
+            val migrations = providerMigrations
+                .filter { it.startVersion >= version }
+                .toTypedArray()
+            assertEquals(PROVIDER_VERSION - version, migrations.size)
+
+            val migrated = providerHelper.runMigrationsAndValidate(
+                name,
+                PROVIDER_VERSION,
+                true,
+                *migrations,
+            )
+            assertAgentGraphIndices(migrated)
+            migrated.close()
+        }
     }
 }
