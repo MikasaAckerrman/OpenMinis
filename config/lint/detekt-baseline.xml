@@ -864,6 +864,8 @@
     <ID>ImplicitDefaultLocale:PhotosOffloadHandler.kt$PhotosOffloadHandler$String.format("%.1f", totalSize / 1e6)</ID>
     <ID>ImplicitDefaultLocale:PhotosOffloadHandler.kt$PhotosOffloadHandler$String.format("%.2f", dist)</ID>
     <ID>ImplicitDefaultLocale:QuickTestSheet.kt$String.format("%.1fs", run.elapsedMs / 1000.0)</ID>
+    <ID>ImplicitDefaultLocale:RootfsManagerInstrumentedTest.kt$RootfsManagerInstrumentedTest$String.format("%011o", data.size.toLong())</ID>
+    <ID>ImplicitDefaultLocale:RootfsManagerInstrumentedTest.kt$RootfsManagerInstrumentedTest$String.format("%06o\u0000 ", checksum)</ID>
     <ID>ImplicitDefaultLocale:SessionOverlayView.kt$SessionCapsuleView$String.format("%.1f", mb)</ID>
     <ID>ImplicitDefaultLocale:SessionOverlayView.kt$SessionCapsuleView$String.format("%.2f", mb)</ID>
     <ID>ImplicitDefaultLocale:SessionOverlayWindow.kt$SessionOverlayPanelView$String.format("%.0f", kb / 1024f * 1000)</ID>
@@ -5948,6 +5950,7 @@
     <ID>SwallowedException:DebugRPCHandler.kt$DebugRPCHandler$e: Exception</ID>
     <ID>SwallowedException:DebugRPCHandler.kt$DebugRPCHandler$e: IllegalArgumentException</ID>
     <ID>SwallowedException:DeviceGuard.kt$DeviceGuard$e: Exception</ID>
+    <ID>SwallowedException:DisplayBitmapLimitsInstrumentedTest.kt$DisplayBitmapLimitsInstrumentedTest$t: Throwable</ID>
     <ID>SwallowedException:EngineAgentLoopTest.kt$EngineAgentLoopTest$e: kotlinx.coroutines.CancellationException</ID>
     <ID>SwallowedException:FileWriteTool.kt$FileWriteTool$e: Exception</ID>
     <ID>SwallowedException:FtsMemoryIndex.kt$FtsMemoryIndex$closeFailure: Throwable</ID>
@@ -6558,6 +6561,10 @@
     <ID>WildcardImport:CompactParallelTest.kt$import kotlinx.coroutines.*</ID>
     <ID>WildcardImport:CompactParallelTest.kt$import kotlinx.coroutines.test.*</ID>
     <ID>WildcardImport:CompactParallelTest.kt$import org.junit.Assert.*</ID>
+    <ID>WildcardImport:CorrectionInstrumentedTest.kt$import org.junit.Assert.*</ID>
+    <ID>WildcardImport:ExecutionCoordinatorInstrumentedTest.kt$import org.junit.Assert.*</ID>
+    <ID>WildcardImport:PRootKernelInstrumentedTest.kt$import org.junit.Assert.*</ID>
+    <ID>WildcardImport:RootfsManagerInstrumentedTest.kt$import org.junit.Assert.*</ID>
     <ID>WildcardImport:ShellProtocolEngineTest.kt$import org.junit.Assert.*</ID>
     <ID>WildcardImport:TarExtractionTest.kt$import org.junit.Assert.*</ID>
     <ID>WildcardImport:TelegramLoginScreen.kt$import androidx.compose.foundation.layout.*</ID>
@@ -6566,6 +6573,7 @@
     <ID>WildcardImport:TelegramWhitelistScreen.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:TelegramWhitelistScreen.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:TelegramWhitelistScreen.kt$import androidx.compose.runtime.*</ID>
+    <ID>WildcardImport:TerminalSanitizerInstrumentedTest.kt$import org.junit.Assert.*</ID>
     <ID>WildcardImport:TerminalSanitizerTest.kt$import org.junit.Assert.*</ID>
   </CurrentIssues>
 </SmellBaseline>

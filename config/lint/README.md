@@ -18,10 +18,10 @@ only shrink (regenerate + review the diff when fixed), never grow silently.
 ## `detekt-baseline.xml`
 
 - Generated 16.12.2026 with detekt **1.23.8**, `buildUponDefaultConfig = true`,
-  sources `src/main/java` + `src/test/java`: **6 565** legacy findings across 40
-  distinct default rules (top: MagicNumber 2 417, MaxLineLength 1 172,
-  ReturnCount 639, FunctionNaming 395, CyclomaticComplexMethod 354, LongMethod
-  352).
+  sources `src/main/java` + `src/test/java` + `src/androidTest/java`: **6 573**
+  legacy findings across 40 distinct default rules (top: MagicNumber 2 417,
+  MaxLineLength 1 172, ReturnCount 639, FunctionNaming 395,
+  CyclomaticComplexMethod 354, LongMethod 352).
 - Reason: legacy style/complexity debt; baseline uses line-independent
   signatures, so edits that only shift lines keep the baseline valid, while
   any new finding fails `:app:detekt`. No mass auto-format/auto-refactor in P-02.

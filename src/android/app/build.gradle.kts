@@ -283,13 +283,13 @@ android {
 }
 
 // [P-02] Legacy static-analysis debt lives in config/lint/detekt-baseline.xml
-// (line-independent signatures; 6 565 legacy findings). Any new finding fails
-// `detekt` in CI. No mass auto-format / auto-refactor in P-02.
+// (line-independent signatures; 6 573 legacy findings across main/test/androidTest).
+// Any new finding fails `detekt` in CI. No mass auto-format / auto-refactor in P-02.
 detekt {
     toolVersion = "1.23.8"
     buildUponDefaultConfig = true
     baseline = rootProject.file("../../config/lint/detekt-baseline.xml")
-    source.setFrom(files("src/main/java", "src/test/java"))
+    source.setFrom(files("src/main/java", "src/test/java", "src/androidTest/java"))
 }
 
 // [T-bash-on-demand] Keep the shared bashism rule table / test vectors as a
