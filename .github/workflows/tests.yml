@@ -35,6 +35,14 @@ name: Unit Tests
 # committed schema JSON. The lint job runs the additive-only schema ratchet
 # against config/room/schema-baseline.json.
 #
+# [P-05] Test manifest + coverage truth: the lint job verifies
+# config/tests/manifest.json (suite counts, orphan test files, critical-path
+# links, docs/TEST_MANIFEST.md sync) and runs the embedded minis-mcp-cli tests;
+# the JVM job produces JaCoCo coverage and checks floors; the Rust jobs run
+# cargo test with llvm-cov and check their crate floors. Unrun suites
+# (androidTest device/G2, iOS XCTest) are printed as NOT RUN/compile-only and
+# never reported green. No APK is built here.
+#
 # Branch protection / required status check is an OWNER-side repository
 # setting, not enforced by this file: without it a failing job does not block
 # merge.
@@ -114,11 +122,13 @@ jobs:
       # [quick] smoke list. A green run means every clone unit test passed.
       # The log is teed for the P-02/P-03 Kotlin compiler-warning ledger below;
       # compileDebugAndroidTestKotlin extends coverage to src/androidTest.
+      # [P-05] jacocoCloneUnitTestReport reuses the same test run (dependsOn
+      # testCloneUnitTest) and emits XML/CSV for scripts/check_coverage.py.
       - name: Run unit tests
         run: |
           set -o pipefail
           cd src/android
-          ./gradlew :app:testCloneUnitTest :app:compileDebugAndroidTestKotlin --no-daemon -Dorg.gradle.jvmargs="-Xmx4g" 2>&1 | tee /tmp/jvm-unit-tests.log
+          ./gradlew :app:testCloneUnitTest :app:compileDebugAndroidTestKotlin :app:jacocoCloneUnitTestReport --no-daemon -Dorg.gradle.jvmargs="-Xmx4g" 2>&1 | tee /tmp/jvm-unit-tests.log
 
       - name: Kotlin compiler warnings ledger (P-02/P-03)
         if: always()
@@ -136,6 +146,13 @@ jobs:
             git diff -- src/android/app/schemas
             exit 1
           fi
+
+      - name: Coverage floors (JVM JaCoCo, P-05)
+        if: always()
+        run: |
+          python3 scripts/check_coverage.py \
+            --jvm-xml src/android/app/build/reports/jacoco/jacocoCloneUnitTestReport/jacocoCloneUnitTestReport.xml \
+            --baseline config/coverage/baseline.json
 
       - name: Unit test summary (suites / tests counts)
         if: always()
@@ -161,6 +178,13 @@ jobs:
               with open(summary, 'a', encoding='utf-8') as fh:
                   fh.write(f'### {line}\n')
           PY
+
+      - name: Test manifest summary — actual JVM counts + unrun suites (P-05)
+        if: always()
+        run: |
+          python3 scripts/check_test_manifest.py \
+            --junit-dir src/android/app/build/test-results/testCloneUnitTest \
+            --summary
 
       - name: Upload unit test report on failure
         if: failure()
@@ -210,9 +234,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Gate script regression tests (P-03/P-04)
+      - name: Gate script regression tests (P-03/P-04/P-05)
         run: |
           python3 -m unittest discover -s scripts/tests -v
+
+      - name: Test manifest + orphan test files + doc sync (P-05)
+        run: |
+          python3 scripts/check_test_manifest.py --check-doc --summary
+
+      - name: Embedded minis-mcp-cli tests (P-05)
+        run: |
+          for dir in \
+            src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli \
+            src/ios/default_mount/usr/local/lib/minis-mcp-cli; do
+            (cd "$dir" && python3 test_startup_timeout.py)
+          done
 
       - name: Room schema additive ratchet (P-04)
         run: |
@@ -254,7 +290,7 @@ jobs:
   rustcore:
     name: Rust core tests (miniscore)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -262,7 +298,7 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -284,10 +320,13 @@ jobs:
           cd src/native/miniscore
           cargo clippy --all-targets --features jni -- -D warnings
 
-      - name: cargo test
+      - name: cargo test + coverage (miniscore, P-05)
         run: |
-          cd src/native/miniscore
-          cargo test
+          python3 scripts/rust_coverage.py --crate miniscore --out /tmp/rust-coverage-miniscore.json
+          python3 scripts/check_coverage.py \
+            --rust-crate miniscore \
+            --rust-json /tmp/rust-coverage-miniscore.json \
+            --baseline config/coverage/baseline.json
 
       # [W3 Phase B] The JNI glue compiles only under --features jni; without
       # this step it could rot into a link break discovered only at APK time.
@@ -326,7 +365,7 @@ jobs:
   rust:
     name: Rust daemon tests (minisd)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -334,7 +373,7 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -351,18 +390,23 @@ jobs:
           cd src/native/minisd
           cargo clippy --all-targets -- -D warnings
 
-      - name: cargo test
+      - name: cargo test + coverage (minisd, P-05)
         run: |
-          cd src/native/minisd
-          cargo test
+          python3 scripts/rust_coverage.py --crate minisd --out /tmp/rust-coverage-minisd.json
+          python3 scripts/check_coverage.py \
+            --rust-crate minisd \
+            --rust-json /tmp/rust-coverage-minisd.json \
+            --baseline config/coverage/baseline.json
 
-  # [P-02] Honest [НП]: ubuntu-latest has no swiftc/Xcode, so the Swift
-  # warnings-as-errors / strict-concurrency gate cannot run here. The job is
-  # intentionally skipped and named [НП] — never reported as a green gate.
+  # [P-02][P-05] Honest [НП]: Linux CI has no swiftc/Xcode, so neither the
+  # Swift warnings-as-errors / strict-concurrency gate nor the 16-file / 203-test
+  # iOS XCTest/XCUITest suites (docs/TEST_MANIFEST.md) can run here. The job is
+  # intentionally skipped on a macOS runner label and named [НП] — never green.
   swift:
-    name: Swift gate [НП] (no macOS runner/toolchain; not green)
-    runs-on: ubuntu-latest
+    name: iOS XCTest + Swift gate [НП] (requires macOS/Xcode; skipped, not green)
+    runs-on: macos-latest
     if: ${{ false }}
     steps:
-      - name: Swift gate status
-        run: echo "Swift warnings-as-errors / strict-concurrency gate is [НП] on Linux"
+      - name: iOS XCTest / Swift gate status
+        run: |
+          echo "iOS XCTest (16 files / 203 test functions) and Swift gate are [НП]; requires macOS/Xcode; see docs/TEST_MANIFEST.md"

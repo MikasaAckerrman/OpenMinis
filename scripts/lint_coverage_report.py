@@ -21,6 +21,12 @@ def main() -> int:
     room_baseline = json.loads(
         (CONFIG.parent / "room" / "schema-baseline.json").read_text(encoding="utf-8")
     )
+    test_manifest = json.loads(
+        (CONFIG.parent / "tests" / "manifest.json").read_text(encoding="utf-8")
+    )
+    coverage_baseline = json.loads(
+        (CONFIG.parent / "coverage" / "baseline.json").read_text(encoding="utf-8")
+    )
     detekt_xml = (CONFIG / "detekt-baseline.xml").read_text(encoding="utf-8")
     detekt_ids = re.findall(r"<ID>([^<]+)</ID>", detekt_xml)
     detekt_rules = sorted({i.split(":", 1)[0] for i in detekt_ids})
@@ -30,7 +36,7 @@ def main() -> int:
     totals = dangerous["totals"]
     patterns = ", ".join(f"{k}={v}" for k, v in totals.items())
 
-    print("### Lint gate coverage (P-02/P-03/P-04)")
+    print("### Lint gate coverage (P-02/P-03/P-04/P-05)")
     print(f"- dangerous patterns: {len(totals)} patterns, {dangerous['files_scanned']} Kotlin files scanned, "
           f"{dangerous['grand_total']} legacy hits frozen ({patterns}); "
           "gate: `python3 scripts/check_dangerous_patterns.py --baseline config/lint/dangerous-patterns-baseline.json`")
@@ -64,11 +70,31 @@ def main() -> int:
           f"migration tests run in JVM (Robolectric); baseline ratchet {room_summary}; "
           "gate: `python3 scripts/check_room_schema_ratchet.py --baseline "
           "config/room/schema-baseline.json`; committed schema diff check in JVM job")
+    test_files = sum(int(suite.get("files", 0)) for suite in test_manifest.get("suites", []))
+    test_count = sum(int(suite.get("tests", 0)) for suite in test_manifest.get("suites", []))
+    unrun = [
+        suite["id"]
+        for suite in test_manifest.get("suites", [])
+        if suite.get("execution") != "full"
+    ]
+    jvm_floor = coverage_baseline["jvm"]["floors"]["overall_line_percent"]
+    rust_floors = coverage_baseline["rust"]["floors"]
+    print(f"- tests (P-05): manifest {len(test_manifest.get('suites', []))} suites / "
+          f"{test_files} files / {test_count} test functions; unrun: "
+          f"{', '.join(unrun) if unrun else 'none'} (explicit [НП], never green); "
+          "gate: `python3 scripts/check_test_manifest.py --check-doc`; "
+          "actual JVM counts from XML are printed by the JVM job")
+    print(f"- coverage (P-05): JVM JaCoCo overall line floor {jvm_floor:.2f}% + critical "
+          f"engine/data/provider floors; Rust llvm-cov floors miniscore "
+          f"{rust_floors.get('miniscore_line_percent', 0):.2f}% / minisd "
+          f"{rust_floors.get('minisd_line_percent', 0):.2f}%; "
+          "gate: `python3 scripts/check_coverage.py` against "
+          "`config/coverage/baseline.json`; baseline/policy in `docs/COVERAGE.md`")
     print(f"- Rust: miniscore ({rust_core} .rs files) + minisd ({rust_daemon} .rs files); "
           "gates: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` "
-          "(miniscore also `--features jni`)")
-    print(f"- Swift: [НП] — {swift_files} `.swift` files not gated (no Swift toolchain/Xcode on Linux runner; "
-          "`swift` job intentionally skipped, not green)")
+          "(miniscore also `--features jni`); coverage via `scripts/rust_coverage.py`")
+    print(f"- Swift/iOS: [НП] — {swift_files} `.swift` files, iOS XCTest/XCUITest not run "
+          "(no macOS/Xcode on Linux runner; iOS/Swift job intentionally skipped, not green)")
     return 0
 
 
