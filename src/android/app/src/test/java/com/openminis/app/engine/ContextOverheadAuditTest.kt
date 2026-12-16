@@ -254,7 +254,8 @@ class ContextOverheadAuditTest {
         // 3. Real fragment builders at their caps.
         val memoryDir = File(ctx.filesDir, "minis-global/memory")
         memoryDir.mkdirs()
-        // GLOBAL is uncapped in code; use a realistic 4K fixture.
+        // GLOBAL baseline fixture: 4K (under the 8K prompt cap); the over-cap
+        // 40K case is measured separately below.
         File(memoryDir, "GLOBAL.md").writeText("g".repeat(4000))
         val canonEntry = """
             |<!-- canon:c-0123456789 -->
@@ -277,8 +278,37 @@ class ContextOverheadAuditTest {
         val memoryRepo = MemoryRepository(memoryDir)
         report("fragment-global-4k", memoryRepo.loadGlobalMemoryFragment())
         report("fragment-canon-cap", memoryRepo.loadCanonFragment())
-        report("fragment-daily-budget", memoryRepo.loadRecentDailyMemoryFragment())
+        val dailyFragment = memoryRepo.loadRecentDailyMemoryFragment()
+        report("fragment-daily-budget", dailyFragment)
+        org.junit.Assert.assertTrue(
+            "daily fragment must be a real total ceiling (<= 8000 chars)",
+            (dailyFragment?.length ?: 0) <= MemoryRepository.DEFAULT_INJECT_CHARS_TOTAL,
+        )
         report("fragment-relevant-max", memoryRepo.getMemory("needle", "all"))
+        val relevantPrompt = memoryRepo.loadRelevantMemoryFragment("needle", "all")
+        report("fragment-relevant-prompt-cap", relevantPrompt.text)
+        println(
+            "AUDIT relevant-prompt-cap maxChars=${relevantPrompt.maxChars} " +
+                "originalChars=${relevantPrompt.originalChars} truncated=${relevantPrompt.truncated} " +
+                "note=${relevantPrompt.note != null}",
+        )
+        org.junit.Assert.assertTrue(
+            "relevant prompt API must be <= 4000 chars",
+            relevantPrompt.text.length <= MemoryRepository.MAX_RELEVANT_INJECT_CHARS,
+        )
+        // GLOBAL.md prompt-view cap over the old fixture size (separate dir so
+        // the 4K baseline fixtures above stay comparable).
+        val overCapDir = File(ctx.cacheDir, "overhead-audit-global-overcap").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        File(overCapDir, "GLOBAL.md").writeText("G".repeat(40_000))
+        val overCapGlobal = MemoryRepository(overCapDir).loadGlobalMemoryFragment()
+        report("fragment-global-cap-40k", overCapGlobal)
+        org.junit.Assert.assertTrue(
+            "GLOBAL prompt cap must stay within 8000 chars",
+            (overCapGlobal?.length ?: 0) <= MemoryRepository.MAX_GLOBAL_INJECT_CHARS,
+        )
 
         val promptMemory = buildPrompt(ctx, memoryRepo, null, null)
         report("prompt-memory-only", promptMemory.prompt, basePrompt.length)

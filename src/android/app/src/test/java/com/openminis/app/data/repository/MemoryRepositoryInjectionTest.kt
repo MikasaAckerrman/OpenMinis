@@ -70,11 +70,11 @@ class MemoryRepositoryInjectionTest {
         writeLog(daysAgo = 3, lines = 200, lineLen = 40)
         val budget = 8_000
         val fragment = repo().loadRecentDailyMemoryFragment(maxTotalChars = budget)!!
-        // Labels + markers + the static intro exist, but previews+entries
-        // stay near the budget: hard ceiling = budget + per-file slack.
+        // [P-11] The whole returned fragment — static intro, labels, markers
+        // and any omission note — must fit inside the caller's budget.
         assertTrue(
-            "fragment body should be bounded, was ${fragment.length}",
-            fragment.length <= budget + 3_500, // intro text + labels + markers
+            "fragment body should fit inside budget=$budget, was ${fragment.length}",
+            fragment.length <= budget,
         )
     }
 
