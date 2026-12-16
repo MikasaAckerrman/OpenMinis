@@ -320,8 +320,8 @@ class MemoryRepository(private val memoryDir: File) {
                 // [P-12] Budget the bytes BEFORE accepting the entry, including
                 // the separator and room for truncation notes. A single huge
                 // entry (e.g. one 40KB matched line) is cut at a UTF-8
-                // boundary (and on a line boundary where possible) instead of
-                // overshooting the 30KB contract.
+                // codepoint boundary instead of overshooting the 30KB
+                // contract.
                 val separatorBytes = if (results.isEmpty()) 0 else 2
                 val availableBytes = MAX_OUTPUT_BYTES - NOTE_RESERVE_BYTES -
                     totalBytes - separatorBytes
