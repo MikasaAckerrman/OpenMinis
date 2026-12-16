@@ -1,0 +1,782 @@
+{
+  "created_at": "2026-12-16",
+  "databases": {
+    "com.openminis.app.data.db.AppDatabase": {
+      "entities": {
+        "compact_markers": {
+          "columns": {
+            "boundary_message_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "compacted_count": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "first_kept_message_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "first_kept_sort_order": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "last_compacted_message_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "session_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "summary": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "ui_boundary_sort_order": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "version": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        },
+        "deleted_messages": {
+          "columns": {
+            "archive_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "archive_reason": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "deleted_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "error_info": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "message_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "parts_json": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "reasoning_content": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "role": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "session_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "sort_order": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "stream_interrupt_count": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "token_usage": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "updated_at": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            }
+          }
+        },
+        "messages": {
+          "columns": {
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "error_info": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "parts_json": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "reasoning_content": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "role": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "session_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "sort_order": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "source_prompt_ids": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "stream_interrupt_count": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "token_usage": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "updated_at": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            }
+          }
+        },
+        "sessions": {
+          "columns": {
+            "agent_role": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "agent_run_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "auto_mode_armed": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "auto_mode_enabled": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "auto_mode_state": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "category": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "edit_count": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "is_agent_showcase": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "last_message": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "memory_enabled": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "model_binding": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "model_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "pinned_at": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "source": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "subagents_enabled": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "thinking_override": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "title": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "updated_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        },
+        "webapp_shortcuts": {
+          "columns": {
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "html_path": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "icon_cache_path": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "icon_ref": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "path_scope": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "scope_context": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "source_session_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "title": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        }
+      },
+      "version": 17
+    },
+    "com.openminis.app.data.db.ProviderDatabase": {
+      "entities": {
+        "agent_graphs": {
+          "columns": {
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "json_config": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "name": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "updated_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "version": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        },
+        "agent_mailbox": {
+          "columns": {
+            "body": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "from_agent_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "message_type": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "task_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "to_agent_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        },
+        "agent_tasks": {
+          "columns": {
+            "assigned_agent_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "depends_on_task_ids": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "description": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "result_artifact": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "role_required": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "status": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "team_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "title": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "updated_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "workspace_dir": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            }
+          }
+        },
+        "mission_log": {
+          "columns": {
+            "agent_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "event_type": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "payload": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "task_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "timestamp": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        },
+        "provider_agent_loop_ids": {
+          "columns": {
+            "kind": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "sort_order": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "target_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            }
+          }
+        },
+        "provider_config_meta": {
+          "columns": {
+            "key": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "value": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            }
+          }
+        },
+        "provider_instances": {
+          "columns": {
+            "append_v1_suffix": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "azure_mode": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "created_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "credential_type": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "custom_base_url": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "custom_user_agent": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "folder": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "image_endpoint_mode": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "image_endpoint_resolved": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "is_enabled": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "label": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "provider_type": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "sort_order": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "use_responses_api": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        },
+        "provider_model_entries": {
+          "columns": {
+            "base_model_json": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "is_custom": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "is_hidden": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "overrides_json": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "provider_instance_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "sort_order": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "user_modified_at": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            }
+          }
+        },
+        "provider_model_groups": {
+          "columns": {
+            "context_limit_tokens": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "default_thinking_level": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "fallback_strategy": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "last_context_limit_tokens": {
+              "affinity": "INTEGER",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "member_entry_ids_json": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "name": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "sort_order": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "strategy": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        },
+        "task_status_history": {
+          "columns": {
+            "changed_at": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "changed_by_agent_id": {
+              "affinity": "TEXT",
+              "notNull": false,
+              "primaryKey": false
+            },
+            "from_status": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "INTEGER",
+              "notNull": true,
+              "primaryKey": true
+            },
+            "reason": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "task_id": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            },
+            "to_status": {
+              "affinity": "TEXT",
+              "notNull": true,
+              "primaryKey": false
+            }
+          }
+        }
+      },
+      "version": 6
+    }
+  },
+  "reason": "P-04 additive-only Room schema ratchet baseline: current exported Room schemas (AppDatabase v17, ProviderDatabase v6). Future migrations may add tables/columns; dropping tables/columns or changing affinity/nullability requires a reviewed baseline update.",
+  "schema": 1
+}
