@@ -121,16 +121,14 @@ pub fn view(
         }
         let n = m.text_len;
         before = before.wrapping_add(n);
-        let clearable = idx < boundary
-            && !m.tool_failed
-            && n > min_chars_to_clear
-            && !m.is_stub;
+        let clearable = idx < boundary && !m.tool_failed && n > min_chars_to_clear && !m.is_stub;
         if clearable {
             let stub = match m.path.as_deref() {
                 Some(p) => format!("{MARKER_PREFIX} — {n} chars; re-read {p}]"),
                 None => format!("{MARKER_PREFIX} — {n} chars; re-run only if idempotent]"),
             };
-            let stub_len = i32::try_from(utf16_len(&stub)).map_err(|_| ContextError::BadInput("stub length"))?;
+            let stub_len = i32::try_from(utf16_len(&stub))
+                .map_err(|_| ContextError::BadInput("stub length"))?;
             cleared += 1;
             after = after.wrapping_add(stub_len);
             edits.push(Edit {

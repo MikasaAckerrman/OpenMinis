@@ -57,11 +57,10 @@ pub fn opt_str(params: &Value, name: &str) -> Option<String> {
 }
 
 pub fn opt_i64_list(params: &Value, name: &str) -> Option<Vec<i64>> {
-    params.get(name).and_then(Value::as_array).map(|arr| {
-        arr.iter()
-            .filter_map(Value::as_i64)
-            .collect::<Vec<i64>>()
-    })
+    params
+        .get(name)
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_i64).collect::<Vec<i64>>())
 }
 
 /// Coerce a bool that may arrive as true/false, "true"/"false",

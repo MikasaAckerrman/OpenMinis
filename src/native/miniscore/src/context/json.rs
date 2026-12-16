@@ -75,11 +75,7 @@ impl Json {
     /// Last occurrence wins (org.json `put` overwrite semantics).
     pub(crate) fn get(&self, key: &str) -> Option<&Json> {
         match self {
-            Json::Obj(members) => members
-                .iter()
-                .rev()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v),
+            Json::Obj(members) => members.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
@@ -138,7 +134,10 @@ impl<'a> Parser<'a> {
     }
 
     fn skip_ws(&mut self) {
-        while matches!(self.peek(), Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')) {
+        while matches!(
+            self.peek(),
+            Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
+        ) {
             self.i += 1;
         }
     }
@@ -265,7 +264,8 @@ impl<'a> Parser<'a> {
             if self.i > start {
                 // Input is a &str and the scan stops only at ASCII bytes, so
                 // the slice is always on char boundaries.
-                let chunk = std::str::from_utf8(&self.b[start..self.i]).map_err(|_| JsonError::Syntax)?;
+                let chunk =
+                    std::str::from_utf8(&self.b[start..self.i]).map_err(|_| JsonError::Syntax)?;
                 out.push_str(chunk);
             }
             let c = self.peek().ok_or(JsonError::Syntax)?;
@@ -371,7 +371,8 @@ impl<'a> Parser<'a> {
                 self.i += 1;
             }
         }
-        let token = std::str::from_utf8(&self.b[start..self.i]).map_err(|_| JsonError::BadNumber)?;
+        let token =
+            std::str::from_utf8(&self.b[start..self.i]).map_err(|_| JsonError::BadNumber)?;
         Ok(Json::Num(token.to_string()))
     }
 }

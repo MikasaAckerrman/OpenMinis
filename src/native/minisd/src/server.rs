@@ -111,8 +111,7 @@ async fn handle_connection<A: crate::telegram::api::TgApi + 'static>(
         }
     };
 
-    let authorized_request =
-        rpc::bearer_ok(&state.bearer, request.authorization.as_deref());
+    let authorized_request = rpc::bearer_ok(&state.bearer, request.authorization.as_deref());
     if !authorized_request {
         let body = rpc_error_body();
         stream
@@ -179,7 +178,10 @@ mod tests {
             .expect("read");
         let text = String::from_utf8_lossy(&buf[..n]);
         assert!(text.starts_with("HTTP/1.1 200 OK"), "got: {text}");
-        assert!(text.contains("\"serverInfo\":{\"name\":\"telegram\""), "got: {text}");
+        assert!(
+            text.contains("\"serverInfo\":{\"name\":\"telegram\""),
+            "got: {text}"
+        );
 
         server.abort();
     }

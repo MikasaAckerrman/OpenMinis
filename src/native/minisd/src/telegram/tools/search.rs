@@ -10,11 +10,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 /// `tg_search` — §3.4: search inside one chat.
-pub async fn search<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn search<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let query = req_str(params, "query", &mut missing);
@@ -35,11 +31,7 @@ pub async fn search<A: TgApi>(
 }
 
 /// `tg_global_search` — §3.7: raw `messages.SearchGlobal` semantics.
-pub async fn global_search<A: TgApi>(
-    api: &Arc<A>,
-    _ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn global_search<A: TgApi>(api: &Arc<A>, _ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let query = req_str(params, "query", &mut missing);
     let limit = opt_i64(params, "limit").unwrap_or(20).clamp(1, 100) as u32;
@@ -57,11 +49,7 @@ pub async fn global_search<A: TgApi>(
 
 /// `tg_link_search` — §3.13: messages carrying `https?://` links,
 /// fetched at `limit * 3` depth like the legacy walker.
-pub async fn link_search<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn link_search<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let limit = opt_i64(params, "limit").unwrap_or(20).clamp(1, 100) as usize;
@@ -99,11 +87,7 @@ pub async fn link_search<A: TgApi>(
 
 /// `tg_multi_search` — §3.14: sequential search across up to 20 chats;
 /// failures of individual chats degrade into `chat_errors`.
-pub async fn multi_search<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn multi_search<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_ids = crate::telegram::tools::params::opt_i64_list(params, "chat_ids");
     let query = req_str(params, "query", &mut missing);
@@ -121,7 +105,9 @@ pub async fn multi_search<A: TgApi>(
     let query = query.unwrap();
     let chat_ids = chat_ids.unwrap();
     if chat_ids.len() > 20 {
-        return Err(ToolError("minisd error: tg_multi_search accepts at most 20 chats".into()));
+        return Err(ToolError(
+            "minisd error: tg_multi_search accepts at most 20 chats".into(),
+        ));
     }
     let whitelist = load_whitelist(ctx);
 
@@ -187,7 +173,9 @@ pub async fn search_parallel<A: TgApi + 'static>(
     let chat_ids = chat_ids.unwrap();
     let total_requested = chat_ids.len();
     if total_requested > 50 {
-        return Err(ToolError("minisd error: tg_search_parallel accepts at most 50 chats".into()));
+        return Err(ToolError(
+            "minisd error: tg_search_parallel accepts at most 50 chats".into(),
+        ));
     }
     let whitelist = load_whitelist(ctx);
 

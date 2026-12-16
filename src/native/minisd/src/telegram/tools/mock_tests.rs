@@ -75,10 +75,7 @@ fn channel_api() -> MockApi {
 }
 
 fn fixture(name: &str) -> Value {
-    let path = format!(
-        "{}/tests/fixtures/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -99,8 +96,9 @@ fn golden_fmt_msg_shape_is_byte_compatible() {
 
 #[tokio::test]
 async fn golden_tg_read_response_shape() {
-    let api = Arc::new(
-        channel_api().with_messages(-100_500, vec![RawMessage {
+    let api = Arc::new(channel_api().with_messages(
+        -100_500,
+        vec![RawMessage {
             id: 12_345,
             date: T,
             sender_name: "John Doe".into(),
@@ -108,10 +106,12 @@ async fn golden_tg_read_response_shape() {
             text: "Текст сообщения до 2000 символов...".into(),
             media: MediaKind::Photo,
             reply_to: Some(12_340),
-        }]),
-    );
+        }],
+    ));
     let ctx = ctx("golden-read");
-    let out = run(&api, &ctx, "tg_read", json!({"chat_id": -100_500})).await.unwrap();
+    let out = run(&api, &ctx, "tg_read", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     let expected = fixture("golden_read_response.json");
     assert_eq!(out, expected);
 }
@@ -170,7 +170,9 @@ async fn tg_list_chats_applies_the_whitelist_modes() {
         r#"{"mode": "blacklist", "blocked_types": ["BOT", "PRIVATE"]}"#,
     )
     .unwrap();
-    let out = run(&Arc::new(channel_api()), &ctx2, "tg_list_chats", json!({})).await.unwrap();
+    let out = run(&Arc::new(channel_api()), &ctx2, "tg_list_chats", json!({}))
+        .await
+        .unwrap();
     let blocked: Vec<&Value> = out["chats"]
         .as_array()
         .unwrap()
@@ -186,10 +188,15 @@ async fn tg_list_chats_applies_the_whitelist_modes() {
 async fn tg_read_serves_the_golden_page() {
     let api = Arc::new(channel_api().with_messages(
         -100_500,
-        vec![raw(3, T, "John Doe", "hello world"), raw(2, T - 60, "Ann", "earlier")],
+        vec![
+            raw(3, T, "John Doe", "hello world"),
+            raw(2, T - 60, "Ann", "earlier"),
+        ],
     ));
     let ctx = ctx("read");
-    let out = run(&api, &ctx, "tg_read", json!({"chat_id": -100_500})).await.unwrap();
+    let out = run(&api, &ctx, "tg_read", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     assert_eq!(out["chat_id"], -100_500);
     assert_eq!(out["count"], 2);
     assert_eq!(out["messages"][0]["text"], "hello world");
@@ -201,7 +208,9 @@ async fn tg_read_serves_the_golden_page() {
 async fn tg_read_without_chat_id_is_the_verbatim_schema_error() {
     let api = Arc::new(channel_api());
     let ctx = ctx("read-missing");
-    let err = run(&api, &ctx, "tg_read", json!({"limit": 5})).await.unwrap_err();
+    let err = run(&api, &ctx, "tg_read", json!({"limit": 5}))
+        .await
+        .unwrap_err();
     assert_eq!(err.0, "missing required parameters: chat_id");
 }
 
@@ -214,7 +223,9 @@ async fn tg_read_honors_the_whitelist_gate() {
         r#"{"mode": "whitelist", "allowed": [-100600]}"#,
     )
     .unwrap();
-    let err = run(&api, &ctx, "tg_read", json!({"chat_id": -100_500})).await.unwrap_err();
+    let err = run(&api, &ctx, "tg_read", json!({"chat_id": -100_500}))
+        .await
+        .unwrap_err();
     assert_eq!(
         err.0,
         "Chat -100500 is not in whitelist. Add it to tg_whitelist.json."
@@ -225,10 +236,20 @@ async fn tg_read_honors_the_whitelist_gate() {
 async fn tg_search_returns_matches_with_the_query_echo() {
     let api = Arc::new(channel_api().with_search(
         -100_500,
-        vec![raw(9, T, "John", "the release notes"), raw(8, T - 60, "Ann", "unrelated")],
+        vec![
+            raw(9, T, "John", "the release notes"),
+            raw(8, T - 60, "Ann", "unrelated"),
+        ],
     ));
     let ctx = ctx("search");
-    let out = run(&api, &ctx, "tg_search", json!({"chat_id": -100_500, "query": "release"})).await.unwrap();
+    let out = run(
+        &api,
+        &ctx,
+        "tg_search",
+        json!({"chat_id": -100_500, "query": "release"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(out["query"], "release");
     assert_eq!(out["count"], 1);
     assert_eq!(out["messages"][0]["text"], "the release notes");
@@ -262,7 +283,9 @@ async fn tg_get_chat_serves_the_full_shape() {
         },
     ));
     let ctx = ctx("get-chat");
-    let out = run(&api, &ctx, "tg_get_chat", json!({"chat_id": -100_500})).await.unwrap();
+    let out = run(&api, &ctx, "tg_get_chat", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     assert_eq!(out["title"], "News");
     assert_eq!(out["type"], "CHANNEL");
     assert_eq!(out["members"], 1_024);
@@ -281,7 +304,9 @@ async fn tg_global_search_serves_the_compact_hits() {
         text: "found it".into(),
     }]));
     let ctx = ctx("global");
-    let out = run(&api, &ctx, "tg_global_search", json!({"query": "found"})).await.unwrap();
+    let out = run(&api, &ctx, "tg_global_search", json!({"query": "found"}))
+        .await
+        .unwrap();
     assert_eq!(out["total"], 1);
     assert_eq!(out["results"][0]["chat"], "News");
     assert_eq!(out["results"][0]["chat_id"], -100_500);
@@ -292,14 +317,23 @@ async fn tg_global_search_serves_the_compact_hits() {
 #[tokio::test]
 async fn tg_channel_digest_clamps_previews_to_120_chars() {
     let long_text = "word ".repeat(60); // 300 chars
-    let api = Arc::new(
-        channel_api().with_messages(
-            -100_500,
-            vec![RawMessage { text: long_text.clone(), media: MediaKind::Photo, ..raw(5, T, "a", "") }],
-        ),
-    );
+    let api = Arc::new(channel_api().with_messages(
+        -100_500,
+        vec![RawMessage {
+            text: long_text.clone(),
+            media: MediaKind::Photo,
+            ..raw(5, T, "a", "")
+        }],
+    ));
     let ctx = ctx("digest");
-    let out = run(&api, &ctx, "tg_channel_digest", json!({"chat_id": -100_500})).await.unwrap();
+    let out = run(
+        &api,
+        &ctx,
+        "tg_channel_digest",
+        json!({"chat_id": -100_500}),
+    )
+    .await
+    .unwrap();
     assert_eq!(out["chat"], "News");
     let item = &out["digest"][0];
     assert_eq!(item["preview"].as_str().unwrap().chars().count(), 121);
@@ -310,11 +344,20 @@ async fn tg_channel_digest_clamps_previews_to_120_chars() {
 async fn tg_scan_channels_scans_only_channels_with_the_default_3_posts() {
     let api = Arc::new(
         channel_api()
-            .with_messages(-100_500, vec![raw(3, T, "n", "one"), raw(2, T - 60, "n", "two"), raw(1, T - 120, "n", "three")])
+            .with_messages(
+                -100_500,
+                vec![
+                    raw(3, T, "n", "one"),
+                    raw(2, T - 60, "n", "two"),
+                    raw(1, T - 120, "n", "three"),
+                ],
+            )
             .with_messages(-100_600, vec![raw(9, T, "w", "work chatter")]),
     );
     let ctx = ctx("scan");
-    let out = run(&api, &ctx, "tg_scan_channels", json!({})).await.unwrap();
+    let out = run(&api, &ctx, "tg_scan_channels", json!({}))
+        .await
+        .unwrap();
     // Only the CHANNEL kind (-100_500) is scanned; the supergroup is not.
     assert_eq!(out["channels_scanned"], 1);
     assert_eq!(out["channels_with_content"], 1);
@@ -331,7 +374,11 @@ async fn tg_period_read_stops_at_the_date_from_boundary() {
     let nov5 = 1_794_009_600 - 2 * 86_400;
     let api = Arc::new(channel_api().with_messages(
         -100_500,
-        vec![raw(3, nov8, "a", "after"), raw(2, nov7_noon, "b", "inside"), raw(1, nov5, "c", "before")],
+        vec![
+            raw(3, nov8, "a", "after"),
+            raw(2, nov7_noon, "b", "inside"),
+            raw(1, nov5, "c", "before"),
+        ],
     ));
     let ctx = ctx("period");
     let out = run(
@@ -369,10 +416,20 @@ async fn tg_replies_returns_the_thread() {
     let api = Arc::new(channel_api().with_replies(
         -100_500,
         10,
-        vec![raw(11, T, "Bob", "a reply"), raw(12, T + 30, "Cat", "another")],
+        vec![
+            raw(11, T, "Bob", "a reply"),
+            raw(12, T + 30, "Cat", "another"),
+        ],
     ));
     let ctx = ctx("replies");
-    let out = run(&api, &ctx, "tg_replies", json!({"chat_id": -100_500, "message_id": 10})).await.unwrap();
+    let out = run(
+        &api,
+        &ctx,
+        "tg_replies",
+        json!({"chat_id": -100_500, "message_id": 10}),
+    )
+    .await
+    .unwrap();
     assert_eq!(out["message_id"], 10);
     assert_eq!(out["count"], 2);
     assert_eq!(out["replies"][0]["sender"], "Bob");
@@ -388,10 +445,15 @@ async fn tg_stats_counts_the_24h_window_of_the_sample() {
         .as_secs() as i64;
     let api = Arc::new(channel_api().with_messages(
         -100_500,
-        vec![raw(2, now - 3_600, "a", "an hour ago"), raw(1, now - 3 * 86_400, "b", "three days ago")],
+        vec![
+            raw(2, now - 3_600, "a", "an hour ago"),
+            raw(1, now - 3 * 86_400, "b", "three days ago"),
+        ],
     ));
     let ctx = ctx("stats");
-    let out = run(&api, &ctx, "tg_stats", json!({"limit": 1})).await.unwrap();
+    let out = run(&api, &ctx, "tg_stats", json!({"limit": 1}))
+        .await
+        .unwrap();
     assert_eq!(out["total_channels"], 1);
     let row = &out["stats"][0];
     assert_eq!(row["title"], "News");
@@ -405,12 +467,21 @@ async fn tg_stats_counts_the_24h_window_of_the_sample() {
 async fn tg_link_search_extracts_links_from_matched_messages() {
     let api = Arc::new(channel_api().with_messages(
         -100_500,
-        vec![raw(4, T, "a", "look https://example.com/x now"), raw(3, T - 60, "b", "no links"), raw(2, T - 120, "c", "see http://b.org")],
+        vec![
+            raw(4, T, "a", "look https://example.com/x now"),
+            raw(3, T - 60, "b", "no links"),
+            raw(2, T - 120, "c", "see http://b.org"),
+        ],
     ));
     let ctx = ctx("links");
-    let out = run(&api, &ctx, "tg_link_search", json!({"chat_id": -100_500})).await.unwrap();
+    let out = run(&api, &ctx, "tg_link_search", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     assert_eq!(out["count"], 2);
-    assert_eq!(out["messages_with_links"][0]["links"][0], "https://example.com/x");
+    assert_eq!(
+        out["messages_with_links"][0]["links"][0],
+        "https://example.com/x"
+    );
     assert_eq!(out["messages_with_links"][1]["links"][0], "http://b.org");
 }
 
@@ -443,7 +514,14 @@ async fn tg_multi_search_refuses_more_than_20_chats() {
     let api = Arc::new(channel_api());
     let ctx = ctx("multi-cap");
     let ids: Vec<i64> = (0..21).map(|i| -(100 + i)).collect();
-    let err = run(&api, &ctx, "tg_multi_search", json!({"chat_ids": ids, "query": "x"})).await.unwrap_err();
+    let err = run(
+        &api,
+        &ctx,
+        "tg_multi_search",
+        json!({"chat_ids": ids, "query": "x"}),
+    )
+    .await
+    .unwrap_err();
     assert!(err.0.contains("at most 20"));
 }
 
@@ -479,13 +557,17 @@ async fn tg_archive_chat_persists_and_re_archives_without_duplicates() {
         vec![raw(2, T, "John", "second"), raw(1, T - 60, "Ann", "first")],
     ));
     let ctx = ctx("archive");
-    let out = run(&api, &ctx, "tg_archive_chat", json!({"chat_id": -100_500})).await.unwrap();
+    let out = run(&api, &ctx, "tg_archive_chat", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     assert_eq!(out["archived_messages"], 2);
     assert_eq!(out["total_archived"], 2);
     assert!(out["db_file"].as_str().unwrap().ends_with("archive.db"));
 
     // A re-archive refreshes, not duplicates (INSERT OR REPLACE).
-    let out2 = run(&api, &ctx, "tg_archive_chat", json!({"chat_id": -100_500})).await.unwrap();
+    let out2 = run(&api, &ctx, "tg_archive_chat", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     assert_eq!(out2["archived_messages"], 2);
     assert_eq!(out2["total_archived"], 2);
     assert_eq!(out2["preexisting_rows"], 2);
@@ -517,7 +599,10 @@ async fn tg_read_parallel_degrades_a_blocked_chat_into_errors() {
     assert_eq!(out["chats_ok"], 1);
     assert_eq!(out["chats_failed"], 1);
     assert_eq!(out["errors"][0]["chat_id"], -100_600);
-    assert_eq!(out["errors"][0]["error"], "Chat -100600 is blocked in blacklist.");
+    assert_eq!(
+        out["errors"][0]["error"],
+        "Chat -100600 is blocked in blacklist."
+    );
 }
 
 #[tokio::test]
@@ -527,15 +612,24 @@ async fn tg_read_new_advances_the_cursor_only_over_new_ids() {
         vec![raw(5, T, "a", "newest"), raw(3, T - 60, "b", "older")],
     ));
     let ctx = ctx("cursor");
-    let first = run(&api, &ctx, "tg_read_new", json!({"chat_id": -100_500})).await.unwrap();
+    let first = run(&api, &ctx, "tg_read_new", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     assert_eq!(first["count"], 2);
     assert_eq!(first["cursor"]["previous"], 0);
     assert_eq!(first["cursor"]["current"], 5);
     // The cursor file now pins 5; the same page yields nothing new.
-    let second = run(&Arc::new(channel_api().with_messages(
-        -100_500,
-        vec![raw(5, T, "a", "newest"), raw(3, T - 60, "b", "older")],
-    )), &ctx, "tg_read_new", json!({"chat_id": -100_500})).await.unwrap();
+    let second = run(
+        &Arc::new(channel_api().with_messages(
+            -100_500,
+            vec![raw(5, T, "a", "newest"), raw(3, T - 60, "b", "older")],
+        )),
+        &ctx,
+        "tg_read_new",
+        json!({"chat_id": -100_500}),
+    )
+    .await
+    .unwrap();
     assert_eq!(second["count"], 0);
     assert_eq!(second["cursor"]["current"], 5);
 }
@@ -585,10 +679,15 @@ async fn tg_search_parallel_matches_the_multi_contract() {
 async fn tg_analyze_chat_falls_back_to_live_when_not_archived() {
     let api = Arc::new(channel_api().with_messages(
         -100_500,
-        vec![raw(1, T, "Ann", "deployment deployment deployment friday"), raw(2, T - 60, "Bob", "short")],
+        vec![
+            raw(1, T, "Ann", "deployment deployment deployment friday"),
+            raw(2, T - 60, "Bob", "short"),
+        ],
     ));
     let ctx = ctx("analyze-live");
-    let out = run(&api, &ctx, "tg_analyze_chat", json!({"chat_id": -100_500})).await.unwrap();
+    let out = run(&api, &ctx, "tg_analyze_chat", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     assert_eq!(out["source"], "live");
     assert_eq!(out["top_words"][0]["word"], "deployment");
 }
@@ -598,10 +697,22 @@ async fn tg_analyze_chat_prefers_the_archive_when_present() {
     let api = Arc::new(channel_api());
     let ctx = ctx("analyze-archive");
     // Archive first…
-    let archived_api = Arc::new(channel_api().with_messages(-100_500, vec![raw(1, T, "Ann", "archived words here archived")]));
-    run(&archived_api, &ctx, "tg_archive_chat", json!({"chat_id": -100_500})).await.unwrap();
+    let archived_api = Arc::new(channel_api().with_messages(
+        -100_500,
+        vec![raw(1, T, "Ann", "archived words here archived")],
+    ));
+    run(
+        &archived_api,
+        &ctx,
+        "tg_archive_chat",
+        json!({"chat_id": -100_500}),
+    )
+    .await
+    .unwrap();
     // …then analyze with an EMPTY live api: the archive is the source.
-    let out = run(&api, &ctx, "tg_analyze_chat", json!({"chat_id": -100_500})).await.unwrap();
+    let out = run(&api, &ctx, "tg_analyze_chat", json!({"chat_id": -100_500}))
+        .await
+        .unwrap();
     assert_eq!(out["source"], "archive");
     assert_eq!(out["messages_analyzed"], 1);
 }
@@ -619,7 +730,10 @@ async fn every_tool_short_circuits_on_an_unauthorized_session() {
         let err = call(&api, &ctx, false, name, &json!({"arguments": {}}))
             .await
             .unwrap_err();
-        assert_eq!(err.0, "not authorized - run send-code/verify first", "{name}");
+        assert_eq!(
+            err.0, "not authorized - run send-code/verify first",
+            "{name}"
+        );
     }
 }
 

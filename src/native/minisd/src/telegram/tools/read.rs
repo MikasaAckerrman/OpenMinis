@@ -50,11 +50,7 @@ pub(crate) async fn gated_fetch<A: TgApi>(
 }
 
 /// `tg_read` — §3.3: `{"chat_id", "messages": [FormattedMsg], "count"}`.
-pub async fn read<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn read<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let limit = opt_i64(params, "limit").unwrap_or(20).clamp(1, 200) as u32;
@@ -75,11 +71,7 @@ pub async fn read<A: TgApi>(
 /// `tg_period_read` — §3.10: history slice `date_from..date_to`
 /// (inclusive local dates at the daemon offset), early stop at the
 /// from-boundary, hard caps 40 batches / 4000 messages.
-pub async fn period_read<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn period_read<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let date_from = req_str(params, "date_from", &mut missing);
@@ -91,14 +83,20 @@ pub async fn period_read<A: TgApi>(
 
     let from_ts = match day_start_secs(&date_from, ctx.tz_offset_secs) {
         Some(ts) => ts,
-        None => return Err(ToolError("minisd error: date_from must be YYYY-MM-DD".into())),
+        None => {
+            return Err(ToolError(
+                "minisd error: date_from must be YYYY-MM-DD".into(),
+            ))
+        }
     };
     let to_ts = match day_start_secs(&date_to, ctx.tz_offset_secs) {
         Some(ts) => ts + 86_399, // inclusive end of day
         None => return Err(ToolError("minisd error: date_to must be YYYY-MM-DD".into())),
     };
     if to_ts < from_ts {
-        return Err(ToolError("minisd error: date_to is before date_from".into()));
+        return Err(ToolError(
+            "minisd error: date_to is before date_from".into(),
+        ));
     }
 
     let whitelist = load_whitelist(ctx);
@@ -169,11 +167,7 @@ pub(crate) fn day_start_secs(date: &str, tz_offset_secs: i32) -> Option<i64> {
 }
 
 /// `tg_replies` — §3.11: discussion replies of one post.
-pub async fn replies<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn replies<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let message_id = req_i32(params, "message_id", &mut missing);
@@ -184,7 +178,9 @@ pub async fn replies<A: TgApi>(
     let (chat_id, message_id) = (chat_id.unwrap(), message_id.unwrap());
     let whitelist = load_whitelist(ctx);
     gated_kind(api, ctx, &whitelist, chat_id).await?;
-    let replies = api.fetch_discussion_replies(chat_id, message_id, limit).await?;
+    let replies = api
+        .fetch_discussion_replies(chat_id, message_id, limit)
+        .await?;
     Ok(json!({
         "chat_id": chat_id,
         "message_id": message_id,
@@ -227,9 +223,7 @@ pub async fn read_parallel<A: TgApi + 'static>(
         api.clone(),
         10,
         allowed.into_iter().map(|id| (id, limit)).collect(),
-        |api, chat_id, limit| {
-            Box::pin(async move { api.fetch_messages(chat_id, limit, 0).await })
-        },
+        |api, chat_id, limit| Box::pin(async move { api.fetch_messages(chat_id, limit, 0).await }),
     )
     .await;
 
@@ -254,11 +248,7 @@ pub async fn read_parallel<A: TgApi + 'static>(
 
 /// `tg_read_new` — §4.18: only messages newer than the stored cursor;
 /// the cursor advances only when the fetch succeeded.
-pub async fn read_new<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn read_new<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let limit = opt_i64(params, "limit").unwrap_or(100).clamp(1, 400) as u32;
@@ -369,7 +359,10 @@ mod tests {
     #[test]
     fn day_start_parses_gregorian_dates_and_rejects_junk() {
         // 2026-11-07 local midnight at UTC+8 == 2026-11-06T16:00Z.
-        assert_eq!(day_start_secs("2026-11-07", 8 * 3_600), Some(1_794_009_600 - 8 * 3_600));
+        assert_eq!(
+            day_start_secs("2026-11-07", 8 * 3_600),
+            Some(1_794_009_600 - 8 * 3_600)
+        );
         assert_eq!(day_start_secs("2026-13-01", 0), None);
         assert_eq!(day_start_secs("junk", 0), None);
         assert_eq!(day_start_secs("2026-11-07T10:00", 0), None);

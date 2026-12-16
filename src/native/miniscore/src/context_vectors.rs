@@ -25,7 +25,10 @@ fn kotlin_vectors_are_what_the_context_core_returns() {
         let id = v.get("id").and_then(|x| x.as_str()).expect("id");
         let op = v.get("op").and_then(|x| x.as_i64()).expect("op") as i32;
         let input = v.get("input").and_then(|x| x.as_str()).expect("input");
-        let expected = v.get("expected").and_then(|x| x.as_str()).expect("expected");
+        let expected = v
+            .get("expected")
+            .and_then(|x| x.as_str())
+            .expect("expected");
         let out = run(op, input.as_bytes()).unwrap_or_else(|e| panic!("{id}: {e:?}"));
         let actual = String::from_utf8(out).expect("utf8 output");
         assert_eq!(actual, expected, "vector drift: {id}");

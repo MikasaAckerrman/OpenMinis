@@ -255,11 +255,7 @@ fn write_image_diet(v: &image_diet::View) -> Vec<u8> {
         format!(
             "{{\"imagesTotal\":{},\"imagesKept\":{},\"imagesElided\":{},\
              \"currentImagesKept\":{},\"bytesElided\":{},\"edits\":[",
-            v.images_total,
-            v.images_kept,
-            v.images_elided,
-            v.current_images_kept,
-            v.bytes_elided,
+            v.images_total, v.images_kept, v.images_elided, v.current_images_kept, v.bytes_elided,
         )
         .as_bytes(),
     );

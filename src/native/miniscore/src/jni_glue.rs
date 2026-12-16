@@ -85,7 +85,9 @@ pub extern "system" fn Java_com_openminis_app_nativecore_MinisCore_nativePanicFo
     mut env: JNIEnv<'_>,
     _thiz: JObject,
 ) -> jbyteArray {
-    guarded(&mut env, |_| -> Outcome { panic!("miniscore: deliberate panic (JNI smoke test)") })
+    guarded(&mut env, |_| -> Outcome {
+        panic!("miniscore: deliberate panic (JNI smoke test)")
+    })
 }
 
 /// The one way in: every entry point runs its body under catch_unwind. A

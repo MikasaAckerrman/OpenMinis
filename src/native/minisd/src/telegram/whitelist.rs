@@ -75,7 +75,12 @@ impl WhitelistConfig {
             None => (WhitelistConfig::default(), None),
             Some(raw) => match serde_json::from_str(raw) {
                 Ok(cfg) => (cfg, None),
-                Err(e) => (WhitelistConfig::default(), Some(format!("tg_whitelist.json parse error, setup mode applies: {e}"))),
+                Err(e) => (
+                    WhitelistConfig::default(),
+                    Some(format!(
+                        "tg_whitelist.json parse error, setup mode applies: {e}"
+                    )),
+                ),
             },
         }
     }
@@ -131,7 +136,10 @@ mod tests {
         ))
         .0;
         assert_eq!(cfg.check(12_345_678, ChatType::Private), Verdict::Allowed);
-        assert_eq!(cfg.check(-100_123_456_78, ChatType::Channel), Verdict::Allowed);
+        assert_eq!(
+            cfg.check(-100_123_456_78, ChatType::Channel),
+            Verdict::Allowed
+        );
         let verdict = cfg.check(987_654_321, ChatType::Channel);
         assert_eq!(verdict, Verdict::NotInWhitelist);
         assert_eq!(
@@ -142,10 +150,8 @@ mod tests {
 
     #[test]
     fn blacklist_mode_blocks_listed_ids_verbatim() {
-        let cfg = WhitelistConfig::from_json(Some(
-            r#"{"mode": "blacklist", "blocked": [98765432]}"#,
-        ))
-        .0;
+        let cfg =
+            WhitelistConfig::from_json(Some(r#"{"mode": "blacklist", "blocked": [98765432]}"#)).0;
         let verdict = cfg.check(98_765_432, ChatType::Bot);
         assert_eq!(verdict, Verdict::BlockedId);
         assert_eq!(

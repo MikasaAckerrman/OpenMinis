@@ -101,7 +101,13 @@ pub fn clamp_text(text: &str) -> String {
 pub fn clamp_preview(text: &str) -> String {
     let one_line: String = text
         .chars()
-        .map(|c| if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c })
+        .map(|c| {
+            if c == '\n' || c == '\r' || c == '\t' {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     let collapsed: String = one_line
         .split(' ')
@@ -249,7 +255,10 @@ mod tests {
 
     #[test]
     fn sender_line_matches_the_legacy_shape() {
-        assert_eq!(format_sender("John Doe", Some("johndoe")), "John Doe (@johndoe)");
+        assert_eq!(
+            format_sender("John Doe", Some("johndoe")),
+            "John Doe (@johndoe)"
+        );
         assert_eq!(format_sender("John Doe", None), "John Doe");
         assert_eq!(format_sender("John Doe", Some("")), "John Doe");
     }
@@ -279,13 +288,19 @@ mod tests {
         assert_eq!(MediaKind::None.marker(), "");
         assert_eq!(MediaKind::Photo.marker(), "[photo]");
         assert_eq!(MediaKind::Video.marker(), "[video]");
-        assert_eq!(MediaKind::Document("file.pdf".into()).marker(), "[document: file.pdf]");
+        assert_eq!(
+            MediaKind::Document("file.pdf".into()).marker(),
+            "[document: file.pdf]"
+        );
         assert_eq!(MediaKind::Audio.marker(), "[audio]");
         assert_eq!(MediaKind::Voice.marker(), "[voice]");
         assert_eq!(MediaKind::Sticker("👍".into()).marker(), "[sticker: 👍]");
         assert_eq!(MediaKind::Animation.marker(), "[animation]");
         assert_eq!(MediaKind::Location.marker(), "[location]");
-        assert_eq!(MediaKind::Poll("Question".into()).marker(), "[poll: Question]");
+        assert_eq!(
+            MediaKind::Poll("Question".into()).marker(),
+            "[poll: Question]"
+        );
     }
 
     #[test]
@@ -318,10 +333,16 @@ mod tests {
             extract_links("see https://example.com/a?b=1 and http://x.org"),
             vec!["https://example.com/a?b=1", "http://x.org"]
         );
-        assert_eq!(extract_links("(https://in.parens)"), vec!["https://in.parens"]);
+        assert_eq!(
+            extract_links("(https://in.parens)"),
+            vec!["https://in.parens"]
+        );
         assert_eq!(extract_links("no links here"), Vec::<String>::new());
         // A bare protocol with no host is not a link.
         assert_eq!(extract_links("https:// trailing"), Vec::<String>::new());
-        assert_eq!(extract_links("\"https://quoted.example\""), vec!["https://quoted.example"]);
+        assert_eq!(
+            extract_links("\"https://quoted.example\""),
+            vec!["https://quoted.example"]
+        );
     }
 }

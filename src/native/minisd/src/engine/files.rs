@@ -70,9 +70,7 @@ fn resolve_workspace_path(ctx: &ToolCtx, raw: &str) -> Result<PathBuf, String> {
         ));
     }
     if rel.starts_with("..") || rel.split('/').any(|p| p == "..") {
-        return Err(format!(
-            "minisd error: path '{raw}' escapes the workspace"
-        ));
+        return Err(format!("minisd error: path '{raw}' escapes the workspace"));
     }
     let candidate = root.join(&rel);
     // Belt and braces: an EXISTING file (or symlink target) must
@@ -83,9 +81,7 @@ fn resolve_workspace_path(ctx: &ToolCtx, raw: &str) -> Result<PathBuf, String> {
             .canonicalize()
             .map_err(|e| format!("minisd error: workspace root unreadable: {e}"))?;
         if !canon.starts_with(&canon_root) {
-            return Err(format!(
-                "minisd error: path '{raw}' escapes the workspace"
-            ));
+            return Err(format!("minisd error: path '{raw}' escapes the workspace"));
         }
     }
     Ok(candidate)
@@ -102,12 +98,15 @@ pub async fn multi_file_read(ctx: &ToolCtx, params: &Value) -> Result<Value, Too
     let paths: Vec<String> = params
         .get("paths")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
         .unwrap_or_default();
     if paths.is_empty() {
-        return Err(ToolError(
-            "missing required parameters: paths".to_string(),
-        ));
+        return Err(ToolError("missing required parameters: paths".to_string()));
     }
     if paths.len() > MAX_PATHS {
         return Err(ToolError(format!(
@@ -130,9 +129,10 @@ pub async fn multi_file_read(ctx: &ToolCtx, params: &Value) -> Result<Value, Too
                 Ok(p) => p,
                 Err(e) => return Err(json!({ "path": raw, "error": e })),
             };
-            let _permit = sem.acquire_owned().await.map_err(|e| {
-                json!({ "path": raw, "error": format!("io pool closed: {e}") })
-            })?;
+            let _permit = sem
+                .acquire_owned()
+                .await
+                .map_err(|e| json!({ "path": raw, "error": format!("io pool closed: {e}") }))?;
             match tokio::fs::read(&path).await {
                 Ok(bytes) => {
                     let size_bytes = bytes.len();
@@ -192,8 +192,17 @@ pub const GLOB_DEFAULT_LIMIT: usize = 200;
 /// Directory names the walker never descends into — VCS, build outputs and
 /// package caches are noise for code search and would dominate the walk.
 const PRUNED_DIRS: &[&str] = &[
-    ".git", ".gradle", ".m2", ".idea", ".kotlin",
-    "target", "node_modules", "build", "obj", "bin", "__pycache__",
+    ".git",
+    ".gradle",
+    ".m2",
+    ".idea",
+    ".kotlin",
+    "target",
+    "node_modules",
+    "build",
+    "obj",
+    "bin",
+    "__pycache__",
 ];
 
 /// The root of a search tree. Unlike [resolve_workspace_path] the workspace
@@ -264,11 +273,15 @@ fn grep_sync(ws_root: &Path, search_root: &Path, needle: &str, ignore_case: bool
             truncated = true;
             break;
         }
-        let Ok(meta) = std::fs::metadata(&path) else { continue };
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
         if meta.len() > GREP_MAX_FILE_BYTES {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else { continue };
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
         // Binary probe: a NUL byte in the first 8 KiB is not a text file.
         if bytes[..bytes.len().min(8192)].contains(&0) {
             continue;
@@ -302,7 +315,12 @@ fn grep_sync(ws_root: &Path, search_root: &Path, needle: &str, ignore_case: bool
             files_matched += 1;
         }
     }
-    GrepOutcome { matches, files_matched, files_scanned, truncated }
+    GrepOutcome {
+        matches,
+        files_matched,
+        files_scanned,
+        truncated,
+    }
 }
 
 /// `pub async fn grep` — substring search over the workspace tree.
@@ -325,7 +343,10 @@ pub async fn grep(ctx: &ToolCtx, params: &Value) -> Result<Value, ToolError> {
             "minisd error: grep pattern '{pattern}' may not contain '..'"
         )));
     }
-    let ignore_case = params.get("ignore_case").and_then(Value::as_bool).unwrap_or(false);
+    let ignore_case = params
+        .get("ignore_case")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let root_raw = params.get("path").and_then(Value::as_str).unwrap_or("");
     let search_root = resolve_search_root(ctx, root_raw).map_err(ToolError)?;
     let ws_root = ctx.workspace.clone().expect("checked above");
@@ -334,8 +355,8 @@ pub async fn grep(ctx: &ToolCtx, params: &Value) -> Result<Value, ToolError> {
     let pat = pattern.clone();
     let outcome =
         tokio::task::spawn_blocking(move || grep_sync(&ws_root, &search_root, &pat, ignore_case))
-        .await
-        .map_err(|e| ToolError(format!("minisd error: grep join failed: {e}")))?;
+            .await
+            .map_err(|e| ToolError(format!("minisd error: grep join failed: {e}")))?;
     Ok(json!({
         "pattern": pattern,
         "path": root_raw,
@@ -425,13 +446,19 @@ fn glob_sync(ws_root: &Path, search_root: &Path, pattern: &str, limit: usize) ->
         let target = if pat.contains('/') {
             rel.to_string_lossy().to_string()
         } else {
-            path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+            path.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
         };
         if glob_match(bytes, target.as_bytes()) {
             matches.push(json!(rel.to_string_lossy()));
         }
     }
-    GlobOutcome { matches, files_scanned, truncated }
+    GlobOutcome {
+        matches,
+        files_scanned,
+        truncated,
+    }
 }
 
 /// `pub async fn glob` — glob path search over the workspace tree.
@@ -467,8 +494,8 @@ pub async fn glob(ctx: &ToolCtx, params: &Value) -> Result<Value, ToolError> {
     let pat = pattern.clone();
     let outcome =
         tokio::task::spawn_blocking(move || glob_sync(&ws_root, &search_root, &pat, limit))
-        .await
-        .map_err(|e| ToolError(format!("minisd error: glob join failed: {e}")))?;
+            .await
+            .map_err(|e| ToolError(format!("minisd error: glob join failed: {e}")))?;
     Ok(json!({
         "pattern": pattern,
         "path": root_raw,
@@ -557,7 +584,9 @@ mod tests {
         std::fs::write(dir.join("workspace/ok.txt"), "fine").unwrap();
         let ctx = ctx_with_workspace(&dir);
 
-        let out = multi_file_read(&ctx, &params(&["ok.txt", "nope.txt"], None)).await.unwrap();
+        let out = multi_file_read(&ctx, &params(&["ok.txt", "nope.txt"], None))
+            .await
+            .unwrap();
         assert_eq!(out["count"], 1);
         let errors = out["errors"].as_array().unwrap();
         assert_eq!(errors.len(), 1);
@@ -574,7 +603,9 @@ mod tests {
         std::fs::write(dir.join("workspace/big.txt"), &long).unwrap();
         let ctx = ctx_with_workspace(&dir);
 
-        let out = multi_file_read(&ctx, &params(&["big.txt"], Some(5))).await.unwrap();
+        let out = multi_file_read(&ctx, &params(&["big.txt"], Some(5)))
+            .await
+            .unwrap();
         let file = &out["files"][0];
         assert_eq!(file["truncated"], json!(true));
         let content = file["content"].as_str().unwrap();
@@ -593,14 +624,19 @@ mod tests {
 
         let out = multi_file_read(
             &ctx,
-            &params(&["../outside.txt", "/etc/passwd", "/var/minis/shared/x.txt"], None),
+            &params(
+                &["../outside.txt", "/etc/passwd", "/var/minis/shared/x.txt"],
+                None,
+            ),
         )
         .await
         .unwrap();
         assert_eq!(out["count"], 0);
         let errors = out["errors"].as_array().unwrap();
         assert_eq!(errors.len(), 3);
-        assert!(errors.iter().all(|e| e["error"].as_str().unwrap().contains("minisd error")));
+        assert!(errors
+            .iter()
+            .all(|e| e["error"].as_str().unwrap().contains("minisd error")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -608,14 +644,17 @@ mod tests {
     async fn a_symlink_escaping_the_workspace_is_refused() {
         #[cfg(unix)]
         {
-            let dir = std::env::temp_dir().join(format!("minisd-files-link-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("minisd-files-link-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("workspace")).unwrap();
             std::fs::write(dir.join("secret.txt"), "top secret").unwrap();
             std::os::unix::fs::symlink(dir.join("secret.txt"), dir.join("workspace/link.txt"))
                 .unwrap();
             let ctx = ctx_with_workspace(&dir);
-            let out = multi_file_read(&ctx, &params(&["link.txt"], None)).await.unwrap();
+            let out = multi_file_read(&ctx, &params(&["link.txt"], None))
+                .await
+                .unwrap();
             assert_eq!(out["count"], 0);
             let err = &out["errors"][0]["error"];
             assert!(err.as_str().unwrap().contains("escapes the workspace"));
@@ -626,7 +665,9 @@ mod tests {
     #[tokio::test]
     async fn without_a_configured_workspace_the_tool_says_so() {
         let ctx = ctx_without_workspace();
-        let err = multi_file_read(&ctx, &params(&["a.txt"], None)).await.unwrap_err();
+        let err = multi_file_read(&ctx, &params(&["a.txt"], None))
+            .await
+            .unwrap_err();
         assert!(err.0.contains("workspace root is not configured"));
     }
 
@@ -635,7 +676,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("minisd-files-nop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let err = multi_file_read(&ctx_with_workspace(&dir), &json!({})).await.unwrap_err();
+        let err = multi_file_read(&ctx_with_workspace(&dir), &json!({}))
+            .await
+            .unwrap_err();
         assert_eq!(err.0, "missing required parameters: paths");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -647,7 +690,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let ctx = ctx_with_workspace(&dir);
         let paths: Vec<String> = (0..65).map(|i| format!("f{i}.txt")).collect();
-        let err = multi_file_read(&ctx, &json!({ "paths": paths })).await.unwrap_err();
+        let err = multi_file_read(&ctx, &json!({ "paths": paths }))
+            .await
+            .unwrap_err();
         assert!(err.0.contains("at most 64"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -660,27 +705,32 @@ mod tests {
         std::fs::write(dir.join("workspace/blob.bin"), [0xFF, 0xFE, 0x00, 0xC3]).unwrap();
         std::fs::write(dir.join("workspace/text.txt"), "fine").unwrap();
         let ctx = ctx_with_workspace(&dir);
-        let out = multi_file_read(&ctx, &params(&["blob.bin", "text.txt"], None)).await.unwrap();
+        let out = multi_file_read(&ctx, &params(&["blob.bin", "text.txt"], None))
+            .await
+            .unwrap();
         assert_eq!(out["count"], 1);
-        assert!(out["errors"][0]["error"].as_str().unwrap().contains("UTF-8"));
+        assert!(out["errors"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("UTF-8"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn classification_declares_one_fs_key_per_path() {
-        let (keys, effect, pool) =
-            crate::engine::keys::classify_tool("multi_file_read", r#"{"paths":["src/a.rs","src/b.rs"]}"#);
+        let (keys, effect, pool) = crate::engine::keys::classify_tool(
+            "multi_file_read",
+            r#"{"paths":["src/a.rs","src/b.rs"]}"#,
+        );
         assert_eq!(
             keys,
-            Some(vec![
-                "fs:src/a.rs".to_string(),
-                "fs:src/b.rs".to_string(),
-            ])
+            Some(vec!["fs:src/a.rs".to_string(), "fs:src/b.rs".to_string(),])
         );
         assert_eq!(effect, crate::engine::types::ToolEffect::Read);
         assert_eq!(pool, crate::engine::types::ToolPool::Io);
         // No usable paths: the conservative barrier.
-        let (keys2, effect2, _) = crate::engine::keys::classify_tool("multi_file_read", r#"{"paths":[]}"#);
+        let (keys2, effect2, _) =
+            crate::engine::keys::classify_tool("multi_file_read", r#"{"paths":[]}"#);
         assert_eq!(keys2, None);
         assert_eq!(effect2, crate::engine::types::ToolEffect::GlobalBarrier);
     }
@@ -688,7 +738,8 @@ mod tests {
     // ── [T-native-grep-glob] ──
 
     fn temp_workspace(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("minisd-search-{}-{name}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("minisd-search-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("workspace/src/deep")).unwrap();
         root
@@ -698,12 +749,18 @@ mod tests {
     async fn grep_finds_needle_with_line_numbers_and_prunes_vcs() {
         let root = temp_workspace("grep");
         let ws = root.join("workspace");
-        std::fs::write(ws.join("src/a.rs"), "use std::io;\ntokio::spawn(async {});\n").unwrap();
+        std::fs::write(
+            ws.join("src/a.rs"),
+            "use std::io;\ntokio::spawn(async {});\n",
+        )
+        .unwrap();
         std::fs::write(ws.join("src/deep/b.txt"), "nothing to see here\n").unwrap();
         std::fs::create_dir_all(ws.join(".git")).unwrap();
         std::fs::write(ws.join(".git/needle.txt"), "tokio::spawn in the VCS dir\n").unwrap();
         let ctx = ctx_with_workspace(&root);
-        let out = grep(&ctx, &json!({"pattern": "tokio::spawn"})).await.unwrap();
+        let out = grep(&ctx, &json!({"pattern": "tokio::spawn"}))
+            .await
+            .unwrap();
         assert_eq!(out["files_matched"], json!(1));
         assert_eq!(out["files_scanned"], json!(2)); // .git pruned, b.txt scanned
         let matches = out["matches"].as_array().unwrap();
@@ -723,13 +780,25 @@ mod tests {
         std::fs::write(ws.join("sub/b.txt"), "hello WORLD\n").unwrap();
         let ctx = ctx_with_workspace(&root);
         // Case-sensitive: only a.txt line 1.
-        let out = grep(&ctx, &json!({"pattern": "Hello World"})).await.unwrap();
+        let out = grep(&ctx, &json!({"pattern": "Hello World"}))
+            .await
+            .unwrap();
         assert_eq!(out["files_matched"], json!(1));
         // ignore_case: both files.
-        let out2 = grep(&ctx, &json!({"pattern": "hello world", "ignore_case": true})).await.unwrap();
+        let out2 = grep(
+            &ctx,
+            &json!({"pattern": "hello world", "ignore_case": true}),
+        )
+        .await
+        .unwrap();
         assert_eq!(out2["files_matched"], json!(2));
         // Scoped root: only sub/ is searched.
-        let out3 = grep(&ctx, &json!({"pattern": "hello world", "ignore_case": true, "path": "sub"})).await.unwrap();
+        let out3 = grep(
+            &ctx,
+            &json!({"pattern": "hello world", "ignore_case": true, "path": "sub"}),
+        )
+        .await
+        .unwrap();
         assert_eq!(out3["files_matched"], json!(1));
         assert_eq!(out3["matches"][0]["file"], json!("sub/b.txt"));
         std::fs::remove_dir_all(&root).ok();
@@ -772,7 +841,9 @@ mod tests {
         std::fs::write(ws.join("a.rs"), "1\n").unwrap();
         std::fs::write(ws.join("src/b.rs"), "2\n").unwrap();
         let ctx = ctx_with_workspace(&root);
-        let out = glob(&ctx, &json!({"pattern": "*.rs", "path": "src"})).await.unwrap();
+        let out = glob(&ctx, &json!({"pattern": "*.rs", "path": "src"}))
+            .await
+            .unwrap();
         assert_eq!(out["matches"], json!(["src/b.rs"]));
         std::fs::remove_dir_all(&root).ok();
     }
@@ -784,7 +855,9 @@ mod tests {
         std::fs::write(ws.join("src/x.rs"), "1\n").unwrap();
         std::fs::write(ws.join("src/deep/y.rs"), "2\n").unwrap();
         let ctx = ctx_with_workspace(&root);
-        let out = glob(&ctx, &json!({"pattern": "src/**/*.rs"})).await.unwrap();
+        let out = glob(&ctx, &json!({"pattern": "src/**/*.rs"}))
+            .await
+            .unwrap();
         let matches = out["matches"].as_array().unwrap();
         assert_eq!(matches.len(), 2);
         assert!(matches.contains(&json!("src/x.rs")));
@@ -799,7 +872,9 @@ mod tests {
         assert!(err.0.contains("workspace"));
         let root = temp_workspace("glob-guard");
         let ctx2 = ctx_with_workspace(&root);
-        let err2 = glob(&ctx2, &json!({"pattern": "../outside.rs"})).await.unwrap_err();
+        let err2 = glob(&ctx2, &json!({"pattern": "../outside.rs"}))
+            .await
+            .unwrap_err();
         assert!(err2.0.contains(".."));
         let err3 = grep(&ctx2, &json!({"pattern": "a..b"})).await.unwrap_err();
         assert!(err3.0.contains(".."));
@@ -815,9 +890,13 @@ mod tests {
         let ws = root.join("workspace");
         std::fs::write(ws.join("src/deep/needle.txt"), "findme\n").unwrap();
         let ctx = ctx_with_workspace(&root);
-        let g = grep(&ctx, &json!({"pattern": "findme", "path": "src"})).await.unwrap();
+        let g = grep(&ctx, &json!({"pattern": "findme", "path": "src"}))
+            .await
+            .unwrap();
         assert_eq!(g["matches"][0]["file"], json!("src/deep/needle.txt"));
-        let gl = glob(&ctx, &json!({"pattern": "needle.txt", "path": "src"})).await.unwrap();
+        let gl = glob(&ctx, &json!({"pattern": "needle.txt", "path": "src"}))
+            .await
+            .unwrap();
         assert_eq!(gl["matches"], json!(["src/deep/needle.txt"]));
         std::fs::remove_dir_all(&root).ok();
     }

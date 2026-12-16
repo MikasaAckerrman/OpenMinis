@@ -45,7 +45,11 @@ pub struct ToolCallSpec {
 }
 
 impl ToolCallSpec {
-    pub fn new(id: impl Into<String>, name: impl Into<String>, args_json: impl Into<String>) -> Self {
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        args_json: impl Into<String>,
+    ) -> Self {
         Self {
             id: id.into(),
             name: name.into(),

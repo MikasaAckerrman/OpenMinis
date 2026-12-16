@@ -58,22 +58,32 @@ fn parse_common(args: &[String]) -> Args {
     while i < args.len() {
         match args[i].as_str() {
             "--port" => {
-                let Some(v) = args.get(i + 1) else { fail("--port requires a value") };
-                port = v.parse().unwrap_or_else(|_| fail("--port must be a number"));
+                let Some(v) = args.get(i + 1) else {
+                    fail("--port requires a value")
+                };
+                port = v
+                    .parse()
+                    .unwrap_or_else(|_| fail("--port must be a number"));
                 i += 2;
             }
             "--storage" => {
-                let Some(v) = args.get(i + 1) else { fail("--storage requires a value") };
+                let Some(v) = args.get(i + 1) else {
+                    fail("--storage requires a value")
+                };
                 storage = PathBuf::from(v);
                 i += 2;
             }
             "--archive-dir" => {
-                let Some(v) = args.get(i + 1) else { fail("--archive-dir requires a value") };
+                let Some(v) = args.get(i + 1) else {
+                    fail("--archive-dir requires a value")
+                };
                 archive_dir = Some(PathBuf::from(v));
                 i += 2;
             }
             "--tz-offset-hours" => {
-                let Some(v) = args.get(i + 1) else { fail("--tz-offset-hours requires a value") };
+                let Some(v) = args.get(i + 1) else {
+                    fail("--tz-offset-hours requires a value")
+                };
                 tz_offset_hours = v
                     .parse()
                     .unwrap_or_else(|_| fail("--tz-offset-hours must be an integer (-12..14)"));
@@ -83,12 +93,16 @@ fn parse_common(args: &[String]) -> Args {
                 i += 2;
             }
             "--workspace" => {
-                let Some(v) = args.get(i + 1) else { fail("--workspace requires a value") };
+                let Some(v) = args.get(i + 1) else {
+                    fail("--workspace requires a value")
+                };
                 workspace = Some(PathBuf::from(v));
                 i += 2;
             }
             "--smoke-token" => {
-                let Some(v) = args.get(i + 1) else { fail("--smoke-token requires a value") };
+                let Some(v) = args.get(i + 1) else {
+                    fail("--smoke-token requires a value")
+                };
                 smoke_token = Some(v.clone());
                 i += 2;
             }
@@ -154,7 +168,9 @@ async fn run_vault(args: Args) -> Result<(), String> {
                     server::VaultState::live(api, ctx, secret, authorized)
                 }
                 Err(e) => {
-                    eprintln!("minisd: MTProto unavailable, serving the session-error surface: {e}");
+                    eprintln!(
+                        "minisd: MTProto unavailable, serving the session-error surface: {e}"
+                    );
                     server::VaultState::dead(ctx, secret)
                 }
             }

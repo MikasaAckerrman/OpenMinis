@@ -50,7 +50,8 @@ fn chat_text_delta_mirrors_presence() {
 
 #[test]
 fn deepseek_nulls_and_empty_reasoning_are_mirrored() {
-    let p = r#"{"choices":[{"delta":{"content":null,"reasoning_content":""},"finish_reason":null}]}"#;
+    let p =
+        r#"{"choices":[{"delta":{"content":null,"reasoning_content":""},"finish_reason":null}]}"#;
     let d = delta_of(p);
     assert_eq!(d.content, Field::Null);
     // an empty string counts: the loop round-trips `reasoning_content: ""`
@@ -63,7 +64,9 @@ fn deepseek_nulls_and_empty_reasoning_are_mirrored() {
 fn reasoning_keys_stay_separate_both_present() {
     // The loop reads reasoning_content with priority (rc.ifEmpty { reasoning })
     // and tracks key presence of each — a merged field would diverge.
-    let d = delta_of(r#"{"choices":[{"delta":{"reasoning":"generic","reasoning_content":"deepseek"}}]}"#);
+    let d = delta_of(
+        r#"{"choices":[{"delta":{"reasoning":"generic","reasoning_content":"deepseek"}}]}"#,
+    );
     assert_eq!(d.reasoning_content, Field::Value("deepseek".into()));
     assert_eq!(d.reasoning, Field::Value("generic".into()));
 }
@@ -107,7 +110,10 @@ fn tool_call_top_level_name_is_not_read() {
 fn finish_reason_and_usage_verbatim() {
     let p = r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10, "completion_tokens":5, "prompt_tokens_details":{"cached_tokens":3}}}"#;
     let ev = parsed(p);
-    assert_eq!(choice_of(p).finish_reason, Field::Value("tool_calls".into()));
+    assert_eq!(
+        choice_of(p).finish_reason,
+        Field::Value("tool_calls".into())
+    );
     // byte-for-byte wire text, inner whitespace included — org.json owns the schema
     assert_eq!(
         ev.usage,
@@ -258,24 +264,24 @@ fn consumed_keys_of_unexpected_type_go_to_org_json() {
 fn malformed_triggers_fallback() {
     for p in [
         r#"{"choices":[{"delta":{"content":"unterminated"}}"#,
-        r#"{"choices":[{"delta":{"content":"a"},"x":foo}]}"#,       // unquoted literal
-        r#"{"choices":[{"delta":{"content":"a"},}]}"#,              // trailing comma
-        r#"{"choices":[{"delta":{"content":"a"}}]} x"#,             // trailing junk
-        r#"{"choices":[/*c*/{"delta":{"content":"a"}}]}"#,         // comment
-        r#"{"x":1e999,"choices":[{"delta":{"content":"a"}}]}"#,    // not a finite double
-        r#"{'choices':[{'delta':{'content':'a'}}]}"#,              // single quotes
-        r#"{"x":"\q","choices":[{"delta":{"content":"a"}}]}"#,     // bad escape
+        r#"{"choices":[{"delta":{"content":"a"},"x":foo}]}"#, // unquoted literal
+        r#"{"choices":[{"delta":{"content":"a"},}]}"#,        // trailing comma
+        r#"{"choices":[{"delta":{"content":"a"}}]} x"#,       // trailing junk
+        r#"{"choices":[/*c*/{"delta":{"content":"a"}}]}"#,    // comment
+        r#"{"x":1e999,"choices":[{"delta":{"content":"a"}}]}"#, // not a finite double
+        r#"{'choices':[{'delta':{'content':'a'}}]}"#,         // single quotes
+        r#"{"x":"\q","choices":[{"delta":{"content":"a"}}]}"#, // bad escape
         r#"{"x":"\u12G4","choices":[{"delta":{"content":"a"}}]}"#, // bad \u hex
-        r#"{"x":01,"choices":[{"delta":{"content":"a"}}]}"#,       // leading zero
-        r#"{"x":+1,"choices":[{"delta":{"content":"a"}}]}"#,       // plus sign
-        r#"{"x":.5,"choices":[{"delta":{"content":"a"}}]}"#,       // bare fraction
-        r#"{"x":1.,"choices":[{"delta":{"content":"a"}}]}"#,       // bare dot
-        r#"{"x":1e,"choices":[{"delta":{"content":"a"}}]}"#,       // bare exponent
-        r#"{"x":tru,"choices":[{"delta":{"content":"a"}}]}"#,      // broken literal
-        r#"{"x":nullx,"choices":[{"delta":{"content":"a"}}]}"#,    // literal tail
-        r#"{"choices":[{"delta":{"conte\u006et":"a"}}]}"#,         // escaped key = content
-        r#"{"choices":[{"delta":{"content":"a"} "x":1}]}"#,        // missing comma
-        r#"{"choices":[{"delta":{"content":"a"} "x" 1}]}"#,        // missing colon
+        r#"{"x":01,"choices":[{"delta":{"content":"a"}}]}"#,  // leading zero
+        r#"{"x":+1,"choices":[{"delta":{"content":"a"}}]}"#,  // plus sign
+        r#"{"x":.5,"choices":[{"delta":{"content":"a"}}]}"#,  // bare fraction
+        r#"{"x":1.,"choices":[{"delta":{"content":"a"}}]}"#,  // bare dot
+        r#"{"x":1e,"choices":[{"delta":{"content":"a"}}]}"#,  // bare exponent
+        r#"{"x":tru,"choices":[{"delta":{"content":"a"}}]}"#, // broken literal
+        r#"{"x":nullx,"choices":[{"delta":{"content":"a"}}]}"#, // literal tail
+        r#"{"choices":[{"delta":{"conte\u006et":"a"}}]}"#,    // escaped key = content
+        r#"{"choices":[{"delta":{"content":"a"} "x":1}]}"#,   // missing comma
+        r#"{"choices":[{"delta":{"content":"a"} "x" 1}]}"#,   // missing colon
     ] {
         assert!(parsed(p).fallback_needed, "{p}");
     }
@@ -293,17 +299,23 @@ fn skipped_nesting_is_bounded() {
             "]".repeat(n)
         )
     };
-    assert!(!parsed(&nest(60)).fallback_needed, "deep-but-sane payload mirrors");
-    assert!(parsed(&nest(100)).fallback_needed, "pathological nesting delegates");
+    assert!(
+        !parsed(&nest(60)).fallback_needed,
+        "deep-but-sane payload mirrors"
+    );
+    assert!(
+        parsed(&nest(100)).fallback_needed,
+        "pathological nesting delegates"
+    );
 }
 
 #[test]
 fn unpaired_surrogates_go_to_org_json() {
     for p in [
-        r#"{"choices":[{"delta":{"content":"\ud800"}}]}"#,       // lone high
-        r#"{"choices":[{"delta":{"content":"\udc00"}}]}"#,       // lone low
+        r#"{"choices":[{"delta":{"content":"\ud800"}}]}"#, // lone high
+        r#"{"choices":[{"delta":{"content":"\udc00"}}]}"#, // lone low
         r#"{"choices":[{"delta":{"content":"\ud83d\ud83d"}}]}"#, // high + high
-        r#"{"choices":[{"delta":{"content":"\ud83dx"}}]}"#,      // high, no mate
+        r#"{"choices":[{"delta":{"content":"\ud83dx"}}]}"#, // high, no mate
     ] {
         assert!(parsed(p).fallback_needed, "{p}");
     }
@@ -325,7 +337,10 @@ fn multi_choice_mirrors_only_the_first() {
     let p = r#"{"choices":[{"index":0,"delta":{"content":"first"}},{"index":1,"delta":{"content":"second"}}]}"#;
     let choices = value(&parsed(p).choices);
     assert_eq!(choices.len(), 1);
-    assert_eq!(value(&choices[0].delta).content, Field::Value("first".into()));
+    assert_eq!(
+        value(&choices[0].delta).content,
+        Field::Value("first".into())
+    );
     // the dropped tail is still validated like the rest of the payload
     assert!(parsed(r#"{"choices":[{"delta":{"content":"first"}},{"delta":]}]}"#).fallback_needed);
 }
@@ -367,9 +382,14 @@ fn duplicate_keys_go_to_org_json() {
     }
     // The same key in two objects that are not nested in each other is
     // ordinary JSON, and so is an empty key.
-    let ev = parsed(r#"{"choices":[{"delta":{"content":"a","x":{"content":"b"}},"y":{"content":"c"}}],"":{"content":"d"}}"#);
+    let ev = parsed(
+        r#"{"choices":[{"delta":{"content":"a","x":{"content":"b"}},"y":{"content":"c"}}],"":{"content":"d"}}"#,
+    );
     assert!(!ev.fallback_needed, "{ev:?}");
-    assert_eq!(delta_of(r#"{"choices":[{"delta":{"content":"a","x":{"content":"b"}}}]}"#).content, Field::Value("a".into()));
+    assert_eq!(
+        delta_of(r#"{"choices":[{"delta":{"content":"a","x":{"content":"b"}}}]}"#).content,
+        Field::Value("a".into())
+    );
 }
 
 #[test]
@@ -379,8 +399,14 @@ fn key_path_width_is_bounded() {
         let fillers: String = (0..n).map(|k| format!(r#""k{k}":0,"#)).collect();
         format!(r#"{{{fillers}"choices":[{{"delta":{{"content":"a"}}}}]}}"#)
     };
-    assert!(!parsed(&with(61)).fallback_needed, "61 + choices + delta + content = 64 keys mirror");
-    assert!(parsed(&with(62)).fallback_needed, "62 + choices + delta + content = 65 keys delegate");
+    assert!(
+        !parsed(&with(61)).fallback_needed,
+        "61 + choices + delta + content = 64 keys mirror"
+    );
+    assert!(
+        parsed(&with(62)).fallback_needed,
+        "62 + choices + delta + content = 65 keys delegate"
+    );
 }
 
 // ---- [W3 Phase B → D1] bridge record ----
@@ -454,7 +480,11 @@ fn record_to_json(rec: &[u8]) -> String {
             }
             tag @ (record::OBJECT | record::ARRAY) => {
                 c.p += 1;
-                let (open, close) = if tag == record::OBJECT { ('{', '}') } else { ('[', ']') };
+                let (open, close) = if tag == record::OBJECT {
+                    ('{', '}')
+                } else {
+                    ('[', ']')
+                };
                 out.push(open);
                 for i in 0..i32le(c) {
                     if i > 0 {
@@ -493,9 +523,14 @@ fn mirrored(payload: &str) -> String {
 fn record_mirrors_absent_null_value() {
     // only consumed keys, presence and null kept; dropped: id/object/created/
     // model/fingerprint/index/logprobs/role/type
-    assert_eq!(mirrored(TEXT_DELTA), r#"{"choices":[{"delta":{"content":"Hi"},"finish_reason":null}]}"#);
     assert_eq!(
-        mirrored(r#"{"choices":[{"delta":{"content":null,"reasoning_content":""},"finish_reason":null}]}"#),
+        mirrored(TEXT_DELTA),
+        r#"{"choices":[{"delta":{"content":"Hi"},"finish_reason":null}]}"#
+    );
+    assert_eq!(
+        mirrored(
+            r#"{"choices":[{"delta":{"content":null,"reasoning_content":""},"finish_reason":null}]}"#
+        ),
         r#"{"choices":[{"delta":{"content":null,"reasoning_content":""},"finish_reason":null}]}"#
     );
     assert_eq!(
@@ -503,16 +538,22 @@ fn record_mirrors_absent_null_value() {
         r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"file_read","arguments":""}}]},"finish_reason":null}]}"#
     );
     assert_eq!(
-        mirrored(r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":null,"function":{"arguments":"{\"pa"}}]},"finish_reason":null}]}"#),
+        mirrored(
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":null,"function":{"arguments":"{\"pa"}}]},"finish_reason":null}]}"#
+        ),
         r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":null,"function":{"arguments":"{\"pa"}}]},"finish_reason":null}]}"#
     );
     assert_eq!(
-        mirrored(r#"{"choices":[{"delta":{"tool_calls":[{"id":"c","function":{"name":"n","arguments":"{}"}}]}}]}"#),
+        mirrored(
+            r#"{"choices":[{"delta":{"tool_calls":[{"id":"c","function":{"name":"n","arguments":"{}"}}]}}]}"#
+        ),
         r#"{"choices":[{"delta":{"tool_calls":[{"id":"c","function":{"name":"n","arguments":"{}"}}]}}]}"#
     );
     // usage rides as its verbatim wire text — inner spacing included
     assert_eq!(
-        mirrored(r#"{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"a": 1, "b": [true, null]}}"#),
+        mirrored(
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"a": 1, "b": [true, null]}}"#
+        ),
         r#"{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"a": 1, "b": [true, null]}}"#
     );
     assert_eq!(
@@ -525,7 +566,9 @@ fn record_mirrors_absent_null_value() {
     );
     // wire key order is free; the record order is fixed
     assert_eq!(
-        mirrored(r#"{"usage":{"b":2},"choices":[{"finish_reason":"stop","delta":{"content":"a"}}]}"#),
+        mirrored(
+            r#"{"usage":{"b":2},"choices":[{"finish_reason":"stop","delta":{"content":"a"}}]}"#
+        ),
         r#"{"choices":[{"delta":{"content":"a"},"finish_reason":"stop"}],"usage":{"b":2}}"#
     );
     assert_eq!(mirrored(r#"{"error":{"code":1}}"#), "∅");

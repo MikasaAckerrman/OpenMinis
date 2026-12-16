@@ -43,9 +43,9 @@ pub(crate) async fn dialogs<A: TgApi>(
             "minisd error: dialog list came back empty, refusing to cache".into(),
         ));
     }
-    cache.save(now_secs(), &fetched).map_err(|e| {
-        ToolError(format!("minisd error: cache write failed: {e}"))
-    })?;
+    cache
+        .save(now_secs(), &fetched)
+        .map_err(|e| ToolError(format!("minisd error: cache write failed: {e}")))?;
     Ok(fetched)
 }
 
@@ -98,11 +98,7 @@ pub(crate) async fn dialog_title<A: TgApi>(
 }
 
 /// `tg_list_chats` — §3.2: cached dialogs + whitelist filter.
-pub async fn list_chats<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn list_chats<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let limit = opt_i64(params, "limit").unwrap_or(50).clamp(1, 200) as usize;
     let whitelist = load_whitelist(ctx);
     let all = dialogs(api, ctx, &whitelist).await?;
@@ -148,11 +144,7 @@ fn chat_json(d: &DialogInfo) -> Value {
 }
 
 /// `tg_unread` — §3.5: dialogs with unread counters.
-pub async fn unread<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    _params: &Value,
-) -> ToolResult {
+pub async fn unread<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, _params: &Value) -> ToolResult {
     let whitelist = load_whitelist(ctx);
     let all = dialogs(api, ctx, &whitelist).await?;
     let unread_chats: Vec<Value> = all
@@ -178,11 +170,7 @@ pub async fn unread<A: TgApi>(
 }
 
 /// `tg_get_chat` — §3.6: full chat info via the full-* TL calls.
-pub async fn get_chat<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn get_chat<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     if !missing.is_empty() {
@@ -212,11 +200,7 @@ pub async fn get_chat<A: TgApi>(
 }
 
 /// `tg_channel_digest` — §3.8: one-line previews (<=120 chars).
-pub async fn channel_digest<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn channel_digest<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let limit = opt_i64(params, "limit").unwrap_or(10).clamp(1, 50) as u32;
@@ -252,11 +236,7 @@ pub async fn channel_digest<A: TgApi>(
 /// `tg_scan_channels` — §3.9: batch scan of up to 30 channels,
 /// `per_channel` (default 3) posts each. A dead channel degrades, it
 /// never kills the scan.
-pub async fn scan_channels<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn scan_channels<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let channels_limit = opt_i64(params, "channels_limit").unwrap_or(30).clamp(1, 30) as usize;
     let per_channel = opt_i64(params, "per_channel").unwrap_or(3).clamp(1, 20) as u32;
     let whitelist = load_whitelist(ctx);
@@ -298,23 +278,25 @@ pub async fn scan_channels<A: TgApi>(
 
 /// `tg_stats` — §3.12: top channels, a last-100 sample each;
 /// `recent_messages` counts the sample inside the last 24 h.
-pub async fn stats<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn stats<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let limit = opt_i64(params, "limit").unwrap_or(10).clamp(1, 30) as usize;
     let whitelist = load_whitelist(ctx);
     let all = dialogs(api, ctx, &whitelist).await?;
 
     let now = now_secs();
     let mut stats_out: Vec<Value> = Vec::new();
-    for d in all.iter().filter(|d| matches!(d.kind, ChatType::Channel)).take(limit) {
+    for d in all
+        .iter()
+        .filter(|d| matches!(d.kind, ChatType::Channel))
+        .take(limit)
+    {
         let sample = match api.fetch_messages(d.id, 100, 0).await {
             Ok(m) => m,
             Err(_) => continue,
         };
-        let last_activity = sample.first().map(|m| format_date(m.date, ctx.tz_offset_secs));
+        let last_activity = sample
+            .first()
+            .map(|m| format_date(m.date, ctx.tz_offset_secs));
         let recent_messages = sample.iter().filter(|m| m.date >= now - 86_400).count() as i32;
         stats_out.push(json!({
             "id": d.id,

@@ -27,7 +27,11 @@ pub enum TgError {
     /// A Telegram-side RPC failure: `name` verbatim (e.g.
     /// "CHANNEL_PRIVATE", "FLOOD_WAIT"), `value` carrying the TL
     /// integer payload (FLOOD_WAIT's seconds live there).
-    Rpc { name: String, code: i32, value: Option<i32> },
+    Rpc {
+        name: String,
+        code: i32,
+        value: Option<i32>,
+    },
     /// Session is empty / logged out.
     NotAuthorized,
     /// Everything local: paths, IO, media handling.
@@ -71,7 +75,10 @@ pub trait TgApi: Send + Sync {
     /// The full dialog list for the cache — ALL or nothing (the
     /// no-partial rule lives at the call sites, the transport either
     /// delivers a complete list or an error).
-    fn fetch_dialogs(&self, limit: usize) -> impl Future<Output = Result<Vec<DialogInfo>, TgError>> + Send;
+    fn fetch_dialogs(
+        &self,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<DialogInfo>, TgError>> + Send;
     fn fetch_messages(
         &self,
         chat_id: i64,
@@ -84,17 +91,25 @@ pub trait TgApi: Send + Sync {
         query: &str,
         limit: u32,
     ) -> impl Future<Output = Result<Vec<RawMessage>, TgError>> + Send;
-    fn search_global(&self, query: &str, limit: u32)
-        -> impl Future<Output = Result<Vec<GlobalHit>, TgError>> + Send;
-    fn get_chat_full(&self, chat_id: i64) -> impl Future<Output = Result<ChatFull, TgError>> + Send;
+    fn search_global(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<GlobalHit>, TgError>> + Send;
+    fn get_chat_full(&self, chat_id: i64)
+        -> impl Future<Output = Result<ChatFull, TgError>> + Send;
     fn fetch_discussion_replies(
         &self,
         chat_id: i64,
         message_id: i32,
         limit: u32,
     ) -> impl Future<Output = Result<Vec<RawMessage>, TgError>> + Send;
-    fn download_media(&self, chat_id: i64, message_id: i32, dest: &Path)
-        -> impl Future<Output = Result<MediaFile, TgError>> + Send;
+    fn download_media(
+        &self,
+        chat_id: i64,
+        message_id: i32,
+        dest: &Path,
+    ) -> impl Future<Output = Result<MediaFile, TgError>> + Send;
 }
 
 /// The retry/throttle wrapper every read goes through: the 0.3 s read
@@ -275,7 +290,10 @@ impl TgApi for MockApi {
         let page = self.messages.get(&chat_id).cloned().unwrap_or_default();
         Ok(page
             .into_iter()
-            .filter(|m| offset_id == 0 || (m.id < offset_id && m.id >= offset_id.saturating_sub(limit as i32)))
+            .filter(|m| {
+                offset_id == 0
+                    || (m.id < offset_id && m.id >= offset_id.saturating_sub(limit as i32))
+            })
             .take(limit as usize)
             .collect())
     }
@@ -301,11 +319,7 @@ impl TgApi for MockApi {
             .collect())
     }
 
-    async fn search_global(
-        &self,
-        query: &str,
-        limit: u32,
-    ) -> Result<Vec<GlobalHit>, TgError> {
+    async fn search_global(&self, query: &str, limit: u32) -> Result<Vec<GlobalHit>, TgError> {
         Ok(self
             .global
             .iter()
@@ -316,10 +330,11 @@ impl TgApi for MockApi {
     }
 
     async fn get_chat_full(&self, chat_id: i64) -> Result<ChatFull, TgError> {
-        self.full
-            .get(&chat_id)
-            .cloned()
-            .ok_or(TgError::Rpc { name: "CHAT_ID_INVALID".into(), code: 400, value: None })
+        self.full.get(&chat_id).cloned().ok_or(TgError::Rpc {
+            name: "CHAT_ID_INVALID".into(),
+            code: 400,
+            value: None,
+        })
     }
 
     async fn fetch_discussion_replies(
@@ -344,9 +359,8 @@ impl TgApi for MockApi {
         match &self.media {
             Some(f) => {
                 // Write honest bytes so the size-on-disk contract holds.
-                std::fs::write(dest, vec![0u8; f.size_bytes as usize]).map_err(|e| {
-                    TgError::Local(format!("mock write failed: {e}"))
-                })?;
+                std::fs::write(dest, vec![0u8; f.size_bytes as usize])
+                    .map_err(|e| TgError::Local(format!("mock write failed: {e}")))?;
                 Ok(MediaFile {
                     file: dest.to_string_lossy().to_string(),
                     size_bytes: f.size_bytes,

@@ -54,7 +54,9 @@ pub fn upsert(conn: &Connection, rows: &[ArchiveRow]) -> Result<usize, String> {
     let mut n = 0;
     for r in rows {
         let changed = stmt
-            .execute(rusqlite::params![r.chat_id, r.msg_id, r.date, r.sender, r.text, r.media, r.reply_to])
+            .execute(rusqlite::params![
+                r.chat_id, r.msg_id, r.date, r.sender, r.text, r.media, r.reply_to
+            ])
             .map_err(|e| format!("minisd error: archive insert failed: {e}"))?;
         n += changed;
     }
@@ -73,7 +75,11 @@ pub fn total_for_chat(conn: &Connection, chat_id: i64) -> Result<usize, String> 
 }
 
 /// The rows of one chat, newest first — `tg_analyze_chat`'s source.
-pub fn rows_for_chat(conn: &Connection, chat_id: i64, limit: usize) -> Result<Vec<ArchiveRow>, String> {
+pub fn rows_for_chat(
+    conn: &Connection,
+    chat_id: i64,
+    limit: usize,
+) -> Result<Vec<ArchiveRow>, String> {
     let mut stmt = conn
         .prepare("SELECT chat_id, msg_id, date, sender, text, media, reply_to FROM archived_messages WHERE chat_id = ?1 ORDER BY msg_id DESC LIMIT ?2")
         .map_err(|e| format!("minisd error: archive read failed: {e}"))?;
@@ -163,7 +169,10 @@ mod tests {
         }];
         assert_eq!(upsert(&c, &rows).unwrap(), 1);
         // Same key, new text: the row is REPLACED.
-        let refreshed = vec![ArchiveRow { text: "edited".into(), ..rows[0].clone() }];
+        let refreshed = vec![ArchiveRow {
+            text: "edited".into(),
+            ..rows[0].clone()
+        }];
         upsert(&c, &refreshed).unwrap();
         assert_eq!(total_for_chat(&c, -100_1).unwrap(), 1);
         let back = rows_for_chat(&c, -100_1, 10).unwrap();

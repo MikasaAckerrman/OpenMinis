@@ -29,7 +29,10 @@ pub enum Part {
     /// TEXT / TOOL_USE: not an image slot.
     Other,
     /// AgentContentPart.ImageData.
-    ImageData { data_len: i32, linux_path: Option<String> },
+    ImageData {
+        data_len: i32,
+        linux_path: Option<String>,
+    },
     /// AgentContentPart.ToolResult; `image` is Some iff `imageData != null`.
     ToolResult { image: Option<ImageRef> },
 }
@@ -93,7 +96,10 @@ pub fn view(
     for (mi, m) in messages.iter().enumerate() {
         for (pi, p) in m.parts.iter().enumerate() {
             match p {
-                Part::ImageData { data_len, linux_path } => {
+                Part::ImageData {
+                    data_len,
+                    linux_path,
+                } => {
                     if *data_len < 0 {
                         return Err(ContextError::BadInput("dataLen"));
                     }

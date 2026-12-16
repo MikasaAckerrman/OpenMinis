@@ -23,7 +23,10 @@ fn field(s: &str) -> Vec<u8> {
 fn empty_messages() {
     assert_eq!(render_messages_openai(&u32le(0)).unwrap(), b"[]");
     // empty stream is not a valid record stream: count itself is truncated
-    assert_eq!(render_messages_openai(&[]).unwrap_err(), RenderError::Truncated);
+    assert_eq!(
+        render_messages_openai(&[]).unwrap_err(),
+        RenderError::Truncated
+    );
 }
 
 #[test]
@@ -147,15 +150,24 @@ fn multi_message_mixed() {
 fn message_errors_never_garbage() {
     // truncated right after msg_count
     let mut rec = u32le(1);
-    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::Truncated);
+    assert_eq!(
+        render_messages_openai(&rec).unwrap_err(),
+        RenderError::Truncated
+    );
     // unknown role
     rec.push(9);
-    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadRole(9));
+    assert_eq!(
+        render_messages_openai(&rec).unwrap_err(),
+        RenderError::BadRole(9)
+    );
     // unknown user mode
     let mut rec = u32le(1);
     rec.push(1);
     rec.push(2);
-    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(2));
+    assert_eq!(
+        render_messages_openai(&rec).unwrap_err(),
+        RenderError::BadPartKind(2)
+    );
     // unknown part kind (record carries the length field, then the kind is refused)
     let mut rec = u32le(1);
     rec.push(1);
@@ -163,18 +175,27 @@ fn message_errors_never_garbage() {
     rec.extend(u16le(1));
     rec.push(7);
     rec.extend(u32le(0));
-    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(7));
+    assert_eq!(
+        render_messages_openai(&rec).unwrap_err(),
+        RenderError::BadPartKind(7)
+    );
     // unknown assistant flag bit
     let mut rec = u32le(1);
     rec.push(2);
     rec.push(8);
-    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(8));
+    assert_eq!(
+        render_messages_openai(&rec).unwrap_err(),
+        RenderError::BadPartKind(8)
+    );
     // tool has_name must be 0/1
     let mut rec = u32le(1);
     rec.push(3);
     rec.extend(field("c1"));
     rec.push(2);
-    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(2));
+    assert_eq!(
+        render_messages_openai(&rec).unwrap_err(),
+        RenderError::BadPartKind(2)
+    );
     // a raw image payload that could break JSON is refused, never spliced
     let mut rec = u32le(1);
     rec.push(1);
@@ -182,7 +203,10 @@ fn message_errors_never_garbage() {
     rec.extend(u16le(1));
     rec.push(1);
     rec.extend(field("data:x;base64,\""));
-    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::BadPartKind(1));
+    assert_eq!(
+        render_messages_openai(&rec).unwrap_err(),
+        RenderError::BadPartKind(1)
+    );
 }
 
 #[test]
@@ -243,7 +267,10 @@ fn extra_records_after_the_declared_count_are_refused() {
     rec.extend(field("one"));
     rec.push(0);
     rec.extend(field("two"));
-    assert_eq!(render_messages_openai(&rec).unwrap_err(), RenderError::Truncated);
+    assert_eq!(
+        render_messages_openai(&rec).unwrap_err(),
+        RenderError::Truncated
+    );
 }
 
 // ---- [W3-A2b/A2c] full-body goldens ----
@@ -265,9 +292,13 @@ fn full_body_golden_params_in_insertion_order() {
     hdr.push(1); // stream_options.include_usage
     hdr.push(8);
     hdr.extend(field("thinking"));
-    hdr.extend(field("{\"type\":\"enabled\",\"reasoning_effort\":\"high\"}"));
+    hdr.extend(field(
+        "{\"type\":\"enabled\",\"reasoning_effort\":\"high\"}",
+    ));
     hdr.push(6);
-    hdr.extend(field("[{\"type\":\"function\",\"function\":{\"name\":\"file_read\"}}]"));
+    hdr.extend(field(
+        "[{\"type\":\"function\",\"function\":{\"name\":\"file_read\"}}]",
+    ));
     hdr.push(7);
     hdr.extend(field("auto")); // tool_choice
     let mut msg = u32le(1);
@@ -323,7 +354,10 @@ fn header_verbatim_kind_splices_members() {
     hdr.push(10);
     hdr.extend(u32le(5));
     hdr.extend_from_slice(b"ab");
-    assert_eq!(render_body_openai(&hdr, &u32le(0)).unwrap_err(), RenderError::Truncated);
+    assert_eq!(
+        render_body_openai(&hdr, &u32le(0)).unwrap_err(),
+        RenderError::Truncated
+    );
 }
 
 #[test]

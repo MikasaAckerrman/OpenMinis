@@ -137,7 +137,12 @@ impl<'a> Cursor<'a> {
         if self.i + 4 > self.b.len() {
             return Err(RenderError::Truncated);
         }
-        let v = u32::from_le_bytes([self.b[self.i], self.b[self.i + 1], self.b[self.i + 2], self.b[self.i + 3]]);
+        let v = u32::from_le_bytes([
+            self.b[self.i],
+            self.b[self.i + 1],
+            self.b[self.i + 2],
+            self.b[self.i + 3],
+        ]);
         self.i += 4;
         Ok(v)
     }
@@ -392,7 +397,9 @@ pub fn render_body_openai(header: &[u8], messages_records: &[u8]) -> Result<Vec<
                 let n = c.u32()? as usize;
                 let tok = c.bytes(n)?;
                 if tok.is_empty()
-                    || !tok.iter().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-'))
+                    || !tok.iter().all(|b| {
+                        b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-')
+                    })
                 {
                     return Err(RenderError::BadNumberToken);
                 }

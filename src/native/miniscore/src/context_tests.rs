@@ -12,8 +12,7 @@ fn q(s: &str) -> String {
 }
 
 fn call(op: i32, input: &str) -> String {
-    let out = run(op, input.as_bytes())
-        .unwrap_or_else(|e| panic!("op {op} input {input}: {e:?}"));
+    let out = run(op, input.as_bytes()).unwrap_or_else(|e| panic!("op {op} input {input}: {e:?}"));
     String::from_utf8(out).expect("utf8 response")
 }
 
@@ -71,11 +70,20 @@ fn budget_reproduces_the_zcode_table() {
     let b = parsed(OP_BUDGET, r#"{"window":128000,"maxOutputTokens":0}"#);
     assert_eq!((int(&b, "reserve"), int(&b, "threshold")), (21_000, 94_000));
     let b = parsed(OP_BUDGET, r#"{"window":200000,"maxOutputTokens":0}"#);
-    assert_eq!((int(&b, "reserve"), int(&b, "threshold")), (21_000, 166_000));
+    assert_eq!(
+        (int(&b, "reserve"), int(&b, "threshold")),
+        (21_000, 166_000)
+    );
     let b = parsed(OP_BUDGET, r#"{"window":400000,"maxOutputTokens":0}"#);
-    assert_eq!((int(&b, "reserve"), int(&b, "threshold")), (32_000, 355_000));
+    assert_eq!(
+        (int(&b, "reserve"), int(&b, "threshold")),
+        (32_000, 355_000)
+    );
     let b = parsed(OP_BUDGET, r#"{"window":1000000,"maxOutputTokens":0}"#);
-    assert_eq!((int(&b, "reserve"), int(&b, "threshold")), (32_000, 955_000));
+    assert_eq!(
+        (int(&b, "reserve"), int(&b, "threshold")),
+        (32_000, 955_000)
+    );
 }
 
 #[test]
@@ -83,9 +91,15 @@ fn budget_declared_ceiling_and_small_windows() {
     let b = parsed(OP_BUDGET, r#"{"window":200000,"maxOutputTokens":8000}"#);
     assert_eq!((int(&b, "reserve"), int(&b, "threshold")), (8_000, 179_000));
     let b = parsed(OP_BUDGET, r#"{"window":1000000,"maxOutputTokens":128000}"#);
-    assert_eq!((int(&b, "reserve"), int(&b, "threshold")), (80_000, 907_000));
+    assert_eq!(
+        (int(&b, "reserve"), int(&b, "threshold")),
+        (80_000, 907_000)
+    );
     let b = parsed(OP_BUDGET, r#"{"window":1000000,"maxOutputTokens":64000}"#);
-    assert_eq!((int(&b, "reserve"), int(&b, "threshold")), (64_000, 923_000));
+    assert_eq!(
+        (int(&b, "reserve"), int(&b, "threshold")),
+        (64_000, 923_000)
+    );
     // W − 21K − 13K < 0 clamps to 0.
     let b = parsed(OP_BUDGET, r#"{"window":32000,"maxOutputTokens":0}"#);
     assert_eq!((int(&b, "reserve"), int(&b, "threshold")), (21_000, 0));
@@ -250,12 +264,13 @@ fn live_diet_never_clears_failed_or_small_or_already_stub() {
     for i in 1..=8 {
         msgs.push(assistant_msg(true));
         let (len, failed, is_stub) = match i {
-            1 => (100, true, false),  // failed: never cleared
-            2 => (5, false, false),   // 5 <= min 10: kept
+            1 => (100, true, false), // failed: never cleared
+            2 => (5, false, false),  // 5 <= min 10: kept
             3 => (
                 // already a stub (prefix + rest), length in UTF-16 units
-                (format!("{LIVE_MARKER_PREFIX} already a stub]").encode_utf16().count())
-                    as i32,
+                (format!("{LIVE_MARKER_PREFIX} already a stub]")
+                    .encode_utf16()
+                    .count()) as i32,
                 false,
                 true,
             ),
@@ -269,7 +284,10 @@ fn live_diet_never_clears_failed_or_small_or_already_stub() {
     assert_eq!(int(&out, "groupsKept"), 5);
     assert_eq!(int(&out, "cleared"), 0);
     assert_eq!(int(&out, "keptOld"), 3);
-    assert_eq!(int(&out, "resultCharsBefore"), int(&out, "resultCharsAfter"));
+    assert_eq!(
+        int(&out, "resultCharsBefore"),
+        int(&out, "resultCharsAfter")
+    );
     assert!(out.get("edits").unwrap().as_array().unwrap().is_empty());
 }
 
@@ -479,7 +497,10 @@ fn image_diet_keep_three_external_current_and_current_message_protection() {
     assert_eq!(int(&out, "currentImagesKept"), 3);
     assert_eq!(int(&out, "bytesElided"), 32);
     let edits = out.get("edits").unwrap().as_array().unwrap();
-    assert_eq!(edits.iter().map(|e| int(e, "msg")).collect::<Vec<_>>(), vec![0, 1, 2, 3]);
+    assert_eq!(
+        edits.iter().map(|e| int(e, "msg")).collect::<Vec<_>>(),
+        vec![0, 1, 2, 3]
+    );
 
     // Current (last) message carries 4 images, keep 3 -> all 3 older elided,
     // the last message untouched even though it alone exceeds the budget.
@@ -496,7 +517,10 @@ fn image_diet_keep_three_external_current_and_current_message_protection() {
     assert_eq!(int(&out, "imagesElided"), 3);
     assert_eq!(int(&out, "currentImagesKept"), 4);
     let edits = out.get("edits").unwrap().as_array().unwrap();
-    assert_eq!(edits.iter().map(|e| int(e, "msg")).collect::<Vec<_>>(), vec![0, 1, 2]);
+    assert_eq!(
+        edits.iter().map(|e| int(e, "msg")).collect::<Vec<_>>(),
+        vec![0, 1, 2]
+    );
 }
 
 #[test]
@@ -527,7 +551,10 @@ fn image_diet_pathless_standalone_fits_and_empty() {
     assert!(out.get("edits").unwrap().as_array().unwrap().is_empty());
 
     // No slots at all, external current-turn images only.
-    let out = parsed(OP_IMAGE_DIET, &image_input(5, 2, &[image_msg(&[r#"{"kind":"TEXT"}"#.to_string()])]));
+    let out = parsed(
+        OP_IMAGE_DIET,
+        &image_input(5, 2, &[image_msg(&[r#"{"kind":"TEXT"}"#.to_string()])]),
+    );
     assert_eq!(int(&out, "imagesTotal"), 2);
     assert_eq!(int(&out, "imagesKept"), 2);
     assert_eq!(int(&out, "imagesElided"), 0);
@@ -546,26 +573,60 @@ fn image_diet_pathless_standalone_fits_and_empty() {
 #[test]
 fn protocol_refuses_malformed_and_unknown_inputs() {
     assert_eq!(run(99, b"{}").unwrap_err(), ContextError::BadOp(99));
-    assert_eq!(run(OP_ESTIMATE, &[0xFF, 0xFE]).unwrap_err(), ContextError::BadUtf8);
-    assert_eq!(run(OP_ESTIMATE, b"not json").unwrap_err(), ContextError::BadJson);
-    assert_eq!(run(OP_ESTIMATE, b"{\"chars\":1} x").unwrap_err(), ContextError::BadJson);
-    assert_eq!(run(OP_ESTIMATE, b"[]").unwrap_err(), ContextError::BadInput("root"));
-    assert_eq!(run(OP_ESTIMATE, b"{}").unwrap_err(), ContextError::BadInput("chars"));
-    assert_eq!(run(OP_ESTIMATE, b"{\"chars\":1.5}").unwrap_err(), ContextError::BadInput("chars"));
-    assert_eq!(run(OP_BUDGET, b"{}").unwrap_err(), ContextError::BadInput("window"));
-    assert_eq!(run(OP_POLICY, b"{}").unwrap_err(), ContextError::BadInput("contextWindow"));
-    assert_eq!(run(OP_LIVE_DIET, b"{}").unwrap_err(), ContextError::BadInput("messages"));
+    assert_eq!(
+        run(OP_ESTIMATE, &[0xFF, 0xFE]).unwrap_err(),
+        ContextError::BadUtf8
+    );
+    assert_eq!(
+        run(OP_ESTIMATE, b"not json").unwrap_err(),
+        ContextError::BadJson
+    );
+    assert_eq!(
+        run(OP_ESTIMATE, b"{\"chars\":1} x").unwrap_err(),
+        ContextError::BadJson
+    );
+    assert_eq!(
+        run(OP_ESTIMATE, b"[]").unwrap_err(),
+        ContextError::BadInput("root")
+    );
+    assert_eq!(
+        run(OP_ESTIMATE, b"{}").unwrap_err(),
+        ContextError::BadInput("chars")
+    );
+    assert_eq!(
+        run(OP_ESTIMATE, b"{\"chars\":1.5}").unwrap_err(),
+        ContextError::BadInput("chars")
+    );
+    assert_eq!(
+        run(OP_BUDGET, b"{}").unwrap_err(),
+        ContextError::BadInput("window")
+    );
+    assert_eq!(
+        run(OP_POLICY, b"{}").unwrap_err(),
+        ContextError::BadInput("contextWindow")
+    );
+    assert_eq!(
+        run(OP_LIVE_DIET, b"{}").unwrap_err(),
+        ContextError::BadInput("messages")
+    );
     assert_eq!(
         run(OP_LIVE_DIET, br#"{"messages":[{"role":"NOPE"}]}"#).unwrap_err(),
         ContextError::BadInput("role")
     );
     assert_eq!(
-        run(OP_IMAGE_DIET, br#"{"messages":[{"contentParts":[{"kind":"NOPE"}]}]}"#).unwrap_err(),
+        run(
+            OP_IMAGE_DIET,
+            br#"{"messages":[{"contentParts":[{"kind":"NOPE"}]}]}"#
+        )
+        .unwrap_err(),
         ContextError::BadInput("part.kind")
     );
     assert_eq!(
-        run(OP_IMAGE_DIET, br#"{"messages":[{"contentParts":[{"kind":"IMAGE_DATA","dataLen":-1}]}]}"#)
-            .unwrap_err(),
+        run(
+            OP_IMAGE_DIET,
+            br#"{"messages":[{"contentParts":[{"kind":"IMAGE_DATA","dataLen":-1}]}]}"#
+        )
+        .unwrap_err(),
         ContextError::BadInput("dataLen")
     );
 }

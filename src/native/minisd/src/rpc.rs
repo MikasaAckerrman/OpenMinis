@@ -32,8 +32,12 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 /// B12 semantics: the header must be exactly `Bearer <token>` with the
 /// expected token, byte-for-byte.
 pub fn bearer_ok(expected: &str, authorization: Option<&str>) -> bool {
-    let Some(header) = authorization else { return false };
-    let Some(token) = header.strip_prefix("Bearer ") else { return false };
+    let Some(header) = authorization else {
+        return false;
+    };
+    let Some(token) = header.strip_prefix("Bearer ") else {
+        return false;
+    };
     constant_time_eq(token.as_bytes(), expected.as_bytes())
 }
 
@@ -174,7 +178,10 @@ mod tests {
         let v = dispatch(body, false, &api, &test_ctx()).await;
         let inner: Value =
             serde_json::from_str(v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(inner["error"], "not authorized - run send-code/verify first");
+        assert_eq!(
+            inner["error"],
+            "not authorized - run send-code/verify first"
+        );
     }
 
     #[tokio::test]
@@ -184,8 +191,6 @@ mod tests {
         let v = dispatch(body, true, &api, &test_ctx()).await;
         assert_eq!(v["error"]["code"], -32601);
     }
-
-
 
     pub fn test_ctx() -> ToolCtx {
         ToolCtx {

@@ -79,9 +79,7 @@ impl GrammersApi {
         }
         // Basic chat without -100 prefix:
         if chat_id < 0 && !chat_id.to_string().starts_with("-100") {
-            let input = tl::enums::InputPeer::Chat(tl::types::InputPeerChat {
-                chat_id: -chat_id,
-            });
+            let input = tl::enums::InputPeer::Chat(tl::types::InputPeerChat { chat_id: -chat_id });
             let mut p = self.peers.lock().await;
             p.insert(chat_id, input.clone());
             return Ok(input);
@@ -94,7 +92,9 @@ impl GrammersApi {
                 return Ok(peer.clone());
             }
         }
-        Err(TgError::Local(format!("cannot resolve peer {chat_id}: not found in dialogs")))
+        Err(TgError::Local(format!(
+            "cannot resolve peer {chat_id}: not found in dialogs"
+        )))
     }
 }
 
@@ -130,9 +130,8 @@ fn cache_peers(
                 }
             }
             tl::enums::Chat::Chat(chat) => {
-                let input = tl::enums::InputPeer::Chat(tl::types::InputPeerChat {
-                    chat_id: chat.id,
-                });
+                let input =
+                    tl::enums::InputPeer::Chat(tl::types::InputPeerChat { chat_id: chat.id });
                 peers.insert(-chat.id, input.clone());
                 peers.insert(chat.id, input);
             }
@@ -177,9 +176,10 @@ fn peer_display(peer: &tl::enums::Peer) -> Option<i64> {
     match peer {
         tl::enums::Peer::User(u) => Some(u.user_id),
         tl::enums::Peer::Chat(c) => Some(-c.chat_id),
-        tl::enums::Peer::Channel(ch) => {
-            format!("-100{}", ch.channel_id).parse::<i64>().ok().or(Some(-ch.channel_id))
-        }
+        tl::enums::Peer::Channel(ch) => format!("-100{}", ch.channel_id)
+            .parse::<i64>()
+            .ok()
+            .or(Some(-ch.channel_id)),
     }
 }
 
@@ -203,12 +203,7 @@ fn chat_display(chat: &tl::enums::Chat) -> Option<(i64, String, Option<String>, 
         tl::enums::Chat::Chat(c) => Some((-c.id, c.title.clone(), None, false)),
         tl::enums::Chat::Channel(c) => {
             let id = format!("-100{}", c.id).parse::<i64>().unwrap_or(-c.id);
-            Some((
-                id,
-                c.title.clone(),
-                c.username.clone(),
-                c.broadcast,
-            ))
+            Some((id, c.title.clone(), c.username.clone(), c.broadcast))
         }
         _ => None,
     }
@@ -223,10 +218,7 @@ struct SenderView<'a> {
 
 /// Sender line of one message, resolved from the SAME response
 /// container (free, one request) — the legacy _fmt_msg mechanics.
-fn sender_of(
-    raw: &tl::types::Message,
-    view: &SenderView,
-) -> (String, Option<String>) {
+fn sender_of(raw: &tl::types::Message, view: &SenderView) -> (String, Option<String>) {
     if let Some(peer) = &raw.from_id {
         if let tl::enums::Peer::User(u) = peer {
             for user in view.users {
@@ -373,8 +365,12 @@ impl TgApi for GrammersApi {
 
         let mut out = Vec::new();
         for d in dialogs {
-            let tl::enums::Dialog::Dialog(dlg) = d else { continue };
-            let Some(peer_id) = peer_display(&dlg.peer) else { continue };
+            let tl::enums::Dialog::Dialog(dlg) = d else {
+                continue;
+            };
+            let Some(peer_id) = peer_display(&dlg.peer) else {
+                continue;
+            };
             let (title, username, kind) = match &dlg.peer {
                 tl::enums::Peer::User(u) => {
                     let mut title = format!("user {}", u.user_id);
@@ -461,9 +457,16 @@ impl TgApi for GrammersApi {
                 .await
                 .map_err(invocation_err)?;
             let container = unpack_messages(resp)?;
-            let MessageContainer { messages, users, chats } = container;
+            let MessageContainer {
+                messages,
+                users,
+                chats,
+            } = container;
             self.cache_response_peers(&users, &chats).await;
-            let view = SenderView { users: &users, chats: &chats };
+            let view = SenderView {
+                users: &users,
+                chats: &chats,
+            };
             Ok(messages
                 .into_iter()
                 .filter_map(|m| match m {
@@ -505,9 +508,16 @@ impl TgApi for GrammersApi {
                 .await
                 .map_err(invocation_err)?;
             let container = unpack_messages(resp)?;
-            let MessageContainer { messages, users, chats } = container;
+            let MessageContainer {
+                messages,
+                users,
+                chats,
+            } = container;
             self.cache_response_peers(&users, &chats).await;
-            let view = SenderView { users: &users, chats: &chats };
+            let view = SenderView {
+                users: &users,
+                chats: &chats,
+            };
             Ok(messages
                 .into_iter()
                 .filter_map(|m| match m {
@@ -519,11 +529,7 @@ impl TgApi for GrammersApi {
         .await
     }
 
-    async fn search_global(
-        &self,
-        query: &str,
-        limit: u32,
-    ) -> Result<Vec<GlobalHit>, TgError> {
+    async fn search_global(&self, query: &str, limit: u32) -> Result<Vec<GlobalHit>, TgError> {
         self.policy(|| async {
             let resp = self
                 .client
@@ -542,12 +548,21 @@ impl TgApi for GrammersApi {
                 .await
                 .map_err(invocation_err)?;
             let container = unpack_messages(resp)?;
-            let MessageContainer { messages, users, chats } = container;
+            let MessageContainer {
+                messages,
+                users,
+                chats,
+            } = container;
             self.cache_response_peers(&users, &chats).await;
-            let view = SenderView { users: &users, chats: &chats };
+            let view = SenderView {
+                users: &users,
+                chats: &chats,
+            };
             let mut hits = Vec::new();
             for m in messages {
-                let tl::enums::Message::Message(raw) = m else { continue };
+                let tl::enums::Message::Message(raw) = m else {
+                    continue;
+                };
                 let peer = &raw.peer_id;
                 let id = peer_display(peer).unwrap_or(0);
                 let mut title = format!("chat {id}");
@@ -606,7 +621,11 @@ impl TgApi for GrammersApi {
                 Ok(ChatFull {
                     id: chat_id,
                     title,
-                    kind: if megagroup { crate::telegram::whitelist::ChatType::Supergroup } else { crate::telegram::whitelist::ChatType::Channel },
+                    kind: if megagroup {
+                        crate::telegram::whitelist::ChatType::Supergroup
+                    } else {
+                        crate::telegram::whitelist::ChatType::Channel
+                    },
                     username,
                     members,
                     description: about.clone(),
@@ -692,9 +711,16 @@ impl TgApi for GrammersApi {
                 .await
                 .map_err(invocation_err)?;
             let container = unpack_messages(resp)?;
-            let MessageContainer { messages, users, chats } = container;
+            let MessageContainer {
+                messages,
+                users,
+                chats,
+            } = container;
             self.cache_response_peers(&users, &chats).await;
-            let view = SenderView { users: &users, chats: &chats };
+            let view = SenderView {
+                users: &users,
+                chats: &chats,
+            };
             Ok(messages
                 .into_iter()
                 .filter_map(|m| match m {
@@ -729,7 +755,11 @@ impl TgApi for GrammersApi {
                 id: ch.channel_id,
                 access_hash: Some(ch.access_hash),
             },
-            _ => return Err(TgError::Local(format!("cannot convert peer {chat_id} to packed chat"))),
+            _ => {
+                return Err(TgError::Local(format!(
+                    "cannot convert peer {chat_id} to packed chat"
+                )))
+            }
         };
         let msgs = self
             .client
@@ -747,9 +777,7 @@ impl TgApi for GrammersApi {
         msg.download_media(dest)
             .await
             .map_err(|e| TgError::Local(format!("download failed: {e}")))?;
-        let size_bytes = std::fs::metadata(dest)
-            .map(|m| m.len())
-            .unwrap_or(0);
+        let size_bytes = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
         Ok(MediaFile {
             file: dest.to_string_lossy().to_string(),
             size_bytes,
@@ -757,10 +785,7 @@ impl TgApi for GrammersApi {
     }
 }
 
-fn describe_from_chats(
-    chats: &[tl::enums::Chat],
-    id: i64,
-) -> (String, Option<String>, bool) {
+fn describe_from_chats(chats: &[tl::enums::Chat], id: i64) -> (String, Option<String>, bool) {
     for c in chats {
         if let tl::enums::Chat::Channel(ch) = c {
             if ch.id == id {
@@ -776,10 +801,7 @@ fn describe_from_chats(
     (format!("chat {id}"), None, false)
 }
 
-fn describe_from_users(
-    users: &[tl::enums::User],
-    id: i64,
-) -> (String, Option<String>, bool) {
+fn describe_from_users(users: &[tl::enums::User], id: i64) -> (String, Option<String>, bool) {
     for u in users {
         if let Some((uid, name, username, bot)) = user_display(u) {
             if uid == id {
@@ -841,7 +863,10 @@ pub async fn run_login(storage: &Path, api_id: i32, api_hash: &str) -> Result<()
         Err(grammers_client::SignInError::PasswordRequired(password_token)) => {
             eprintln!(
                 "minisd: 2FA password required{}",
-                password_token.hint().map(|h| format!(" (hint: {h})")).unwrap_or_default()
+                password_token
+                    .hint()
+                    .map(|h| format!(" (hint: {h})"))
+                    .unwrap_or_default()
             );
             let password = prompt_stdin("2FA password")?;
             client
@@ -909,11 +934,7 @@ impl TgApi for DeadApi {
     ) -> Result<Vec<RawMessage>, TgError> {
         Err(TgError::NotAuthorized)
     }
-    async fn search_global(
-        &self,
-        _query: &str,
-        _limit: u32,
-    ) -> Result<Vec<GlobalHit>, TgError> {
+    async fn search_global(&self, _query: &str, _limit: u32) -> Result<Vec<GlobalHit>, TgError> {
         Err(TgError::NotAuthorized)
     }
     async fn get_chat_full(&self, _chat_id: i64) -> Result<ChatFull, TgError> {
@@ -977,11 +998,7 @@ impl TgApi for RuntimeApi {
             Self::Dead(a) => a.search_messages(chat_id, query, limit).await,
         }
     }
-    async fn search_global(
-        &self,
-        query: &str,
-        limit: u32,
-    ) -> Result<Vec<GlobalHit>, TgError> {
+    async fn search_global(&self, query: &str, limit: u32) -> Result<Vec<GlobalHit>, TgError> {
         match self {
             Self::Live(a) => a.search_global(query, limit).await,
             Self::Dead(a) => a.search_global(query, limit).await,

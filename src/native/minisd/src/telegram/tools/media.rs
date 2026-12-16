@@ -23,14 +23,24 @@ pub async fn whoami<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx) -> ToolResult {
 /// (no separators, no `..`, not empty, not hidden-parent tricks), and
 /// the resolved path must stay inside the media dir. The media dir is
 /// `<storage>/media` — created on demand.
-pub(crate) fn sanitize_media_dest(storage: &std::path::Path, file_name: &str) -> Result<PathBuf, ToolError> {
+pub(crate) fn sanitize_media_dest(
+    storage: &std::path::Path,
+    file_name: &str,
+) -> Result<PathBuf, ToolError> {
     if file_name.is_empty() {
-        return Err(ToolError("minisd error: file_name must not be empty".into()));
+        return Err(ToolError(
+            "minisd error: file_name must not be empty".into(),
+        ));
     }
     let name = std::path::Path::new(file_name);
     if name.components().count() != 1
         || name.components().any(|c| {
-            matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
+            matches!(
+                c,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
         })
         || file_name.contains("..")
     {
@@ -55,11 +65,7 @@ pub(crate) fn sanitize_media_dest(storage: &std::path::Path, file_name: &str) ->
 }
 
 /// `tg_download_media` — §3.15.
-pub async fn download_media<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn download_media<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let message_id = req_i32(params, "message_id", &mut missing);
@@ -67,7 +73,8 @@ pub async fn download_media<A: TgApi>(
     if !missing.is_empty() {
         return Err(ToolError(MissingParams(missing).error_text()));
     }
-    let (chat_id, message_id, file_name) = (chat_id.unwrap(), message_id.unwrap(), file_name.unwrap());
+    let (chat_id, message_id, file_name) =
+        (chat_id.unwrap(), message_id.unwrap(), file_name.unwrap());
     let whitelist = load_whitelist(ctx);
     super::read::gated_kind(api, ctx, &whitelist, chat_id).await?;
 
@@ -84,11 +91,7 @@ pub async fn download_media<A: TgApi>(
 
 /// `tg_archive_chat` — §3.16: paged history into archive.db; the
 /// response reports both this run's count and the running total.
-pub async fn archive_chat<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn archive_chat<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let limit = opt_i64(params, "limit").unwrap_or(1_000).clamp(1, 10_000) as u32;
@@ -157,11 +160,7 @@ pub async fn archive_chat<A: TgApi>(
 
 /// `tg_analyze_chat` — §4.21: archive.db first; a live fetch fallback
 /// when the chat was never archived.
-pub async fn analyze_chat<A: TgApi>(
-    api: &Arc<A>,
-    ctx: &ToolCtx,
-    params: &Value,
-) -> ToolResult {
+pub async fn analyze_chat<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> ToolResult {
     let mut missing = Vec::new();
     let chat_id = req_i64(params, "chat_id", &mut missing);
     let top = opt_i64(params, "limit").unwrap_or(10).clamp(1, 50) as usize;

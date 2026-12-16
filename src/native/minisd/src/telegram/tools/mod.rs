@@ -192,10 +192,7 @@ pub(crate) fn gate(
     }
 }
 
-pub(crate) fn fmt_one(
-    raw: &crate::telegram::format::RawMessage,
-    tz_offset_secs: i32,
-) -> Value {
+pub(crate) fn fmt_one(raw: &crate::telegram::format::RawMessage, tz_offset_secs: i32) -> Value {
     serde_json::to_value(crate::telegram::format::format_message(raw, tz_offset_secs))
         .unwrap_or(Value::Null)
 }
@@ -270,7 +267,12 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name} missing"));
             let declared: Vec<String> = schema["inputSchema"]["required"]
                 .as_array()
-                .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(String::from)
+                        .collect()
+                })
                 .unwrap_or_default();
             let expected: Vec<String> = required.iter().map(|s| s.to_string()).collect();
             assert_eq!(declared, expected, "schema of {name}");
@@ -281,7 +283,8 @@ mod tests {
     fn the_mcp_envelope_wraps_the_payload_as_a_text_block() {
         let env = mcp_success(&json!({"count": 2}));
         assert_eq!(env["content"][0]["type"], "text");
-        let inner: Value = serde_json::from_str(env["content"][0]["text"].as_str().unwrap()).unwrap();
+        let inner: Value =
+            serde_json::from_str(env["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(inner["count"], 2);
     }
 
@@ -290,10 +293,7 @@ mod tests {
         let env = mcp_error(&ToolError("Chat 5 is blocked in blacklist.".into()));
         let inner: Value =
             serde_json::from_str(env["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(
-            inner["error"],
-            "Chat 5 is blocked in blacklist."
-        );
+        assert_eq!(inner["error"], "Chat 5 is blocked in blacklist.");
     }
 
     #[test]

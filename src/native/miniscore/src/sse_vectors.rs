@@ -40,7 +40,11 @@ fn kotlin_vectors_are_what_the_scanner_emits() {
         let rec = crate::sse::parse_event(payload)
             .record_for_bridge()
             .unwrap_or_else(|| panic!("no record for {payload}"));
-        assert_eq!(to_hex(&rec).as_str(), hex.as_str(), "record drift for {payload}");
+        assert_eq!(
+            to_hex(&rec).as_str(),
+            hex.as_str(),
+            "record drift for {payload}"
+        );
     }
 }
 

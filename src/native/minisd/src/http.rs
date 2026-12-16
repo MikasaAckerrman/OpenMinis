@@ -33,7 +33,9 @@ pub fn parse_request(buf: &[u8]) -> Option<Request> {
     let mut authorization: Option<String> = None;
     let mut content_length: usize = 0;
     for line in lines {
-        let Some((name, value)) = line.split_once(':') else { continue };
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
         match name.trim().to_ascii_lowercase().as_str() {
             "authorization" => authorization = Some(value.trim().to_string()),
             "content-length" => content_length = value.trim().parse().unwrap_or(0),
@@ -46,7 +48,12 @@ pub fn parse_request(buf: &[u8]) -> Option<Request> {
     }
     body.truncate(content_length);
 
-    Some(Request { method, path, authorization, body })
+    Some(Request {
+        method,
+        path,
+        authorization,
+        body,
+    })
 }
 
 /// The skeleton always answers `Connection: close` — no keep-alive

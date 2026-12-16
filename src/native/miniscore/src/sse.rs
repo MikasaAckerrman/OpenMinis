@@ -174,7 +174,13 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn new(b: &'a [u8]) -> Self {
-        Reader { b, i: 0, skip_depth: 0, keys: [0; MAX_PATH_KEYS], key_top: 0 }
+        Reader {
+            b,
+            i: 0,
+            skip_depth: 0,
+            keys: [0; MAX_PATH_KEYS],
+            key_top: 0,
+        }
     }
 
     /// Record a key of the object whose keys begin at `mark`. Err when that
@@ -271,7 +277,11 @@ impl<'a> Reader<'a> {
                     return Err(());
                 }
                 self.skip_depth += 1;
-                let r = if is_object { self.skip_object_rest() } else { self.skip_array_rest() };
+                let r = if is_object {
+                    self.skip_object_rest()
+                } else {
+                    self.skip_array_rest()
+                };
                 self.skip_depth -= 1;
                 r
             }
@@ -416,7 +426,8 @@ fn decode_json_string(raw: &[u8]) -> Option<String> {
             '\\' => out.push('\\'),
             '/' => out.push('/'),
             'u' => {
-                let cp = u32::from_str_radix(it.by_ref().take(4).collect::<String>().as_str(), 16).ok()?;
+                let cp = u32::from_str_radix(it.by_ref().take(4).collect::<String>().as_str(), 16)
+                    .ok()?;
                 if (0xDC00..=0xDFFF).contains(&cp) {
                     return None; // lone low surrogate
                 }
@@ -425,11 +436,15 @@ fn decode_json_string(raw: &[u8]) -> Option<String> {
                     if it.next()? != '\\' || it.next()? != 'u' {
                         return None;
                     }
-                    let lo = u32::from_str_radix(it.by_ref().take(4).collect::<String>().as_str(), 16).ok()?;
+                    let lo =
+                        u32::from_str_radix(it.by_ref().take(4).collect::<String>().as_str(), 16)
+                            .ok()?;
                     if !(0xDC00..=0xDFFF).contains(&lo) {
                         return None;
                     }
-                    out.push(char::from_u32(0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00))?);
+                    out.push(char::from_u32(
+                        0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00),
+                    )?);
                 } else {
                     out.push(char::from_u32(cp)?);
                 }
@@ -478,7 +493,10 @@ fn read_index(r: &mut Reader) -> Result<Field<i32>, ()> {
     if matches!(s.get(j), Some(b'.' | b'e' | b'E')) {
         return Err(());
     }
-    let v = std::str::from_utf8(&s[..j]).ok().and_then(|t| t.parse::<i32>().ok()).ok_or(())?;
+    let v = std::str::from_utf8(&s[..j])
+        .ok()
+        .and_then(|t| t.parse::<i32>().ok())
+        .ok_or(())?;
     r.i += j;
     Ok(Field::Value(v))
 }
@@ -488,12 +506,18 @@ fn read_index(r: &mut Reader) -> Result<Field<i32>, ()> {
 pub fn parse_event(payload: &str) -> SseEvent {
     let payload_t = payload.trim();
     if payload_t == "[DONE]" {
-        return SseEvent { kind: Kind::DoneMarker, ..Default::default() };
+        return SseEvent {
+            kind: Kind::DoneMarker,
+            ..Default::default()
+        };
     }
     let mut r = Reader::new(payload_t.as_bytes());
     let mut ev = SseEvent::default();
     if scan_event(&mut r, &mut ev).is_err() {
-        ev = SseEvent { fallback_needed: true, ..Default::default() };
+        ev = SseEvent {
+            fallback_needed: true,
+            ..Default::default()
+        };
     }
     ev
 }
@@ -663,7 +687,9 @@ fn read_usage(r: &mut Reader) -> Result<Field, ()> {
     }
     let start = r.i;
     r.skip_value()?;
-    Ok(Field::Value(String::from_utf8_lossy(&r.b[start..r.i]).into_owned()))
+    Ok(Field::Value(
+        String::from_utf8_lossy(&r.b[start..r.i]).into_owned(),
+    ))
 }
 
 impl SseEvent {
@@ -708,23 +734,34 @@ impl SseEvent {
                 emit_field(e, record::DELTA, &c.delta, |e, d| {
                     e.member(record::DELTA, record::OBJECT);
                     e.slot();
-                    emit_field(e, record::CONTENT, &d.content, |e, s| e.put_string(record::CONTENT, s));
-                    emit_field(e, record::REASONING_CONTENT, &d.reasoning_content, |e, s| {
-                        e.put_string(record::REASONING_CONTENT, s)
+                    emit_field(e, record::CONTENT, &d.content, |e, s| {
+                        e.put_string(record::CONTENT, s)
                     });
-                    emit_field(e, record::REASONING, &d.reasoning, |e, s| e.put_string(record::REASONING, s));
+                    emit_field(
+                        e,
+                        record::REASONING_CONTENT,
+                        &d.reasoning_content,
+                        |e, s| e.put_string(record::REASONING_CONTENT, s),
+                    );
+                    emit_field(e, record::REASONING, &d.reasoning, |e, s| {
+                        e.put_string(record::REASONING, s)
+                    });
                     emit_field(e, record::TOOL_CALLS, &d.tool_calls, |e, calls| {
                         e.member(record::TOOL_CALLS, record::ARRAY);
                         e.slot();
                         for tc in calls {
                             e.element(record::OBJECT);
                             e.slot();
-                            emit_field(e, record::INDEX, &tc.index, |e, v| e.put_int(record::INDEX, *v));
+                            emit_field(e, record::INDEX, &tc.index, |e, v| {
+                                e.put_int(record::INDEX, *v)
+                            });
                             emit_field(e, record::ID, &tc.id, |e, s| e.put_string(record::ID, s));
                             emit_field(e, record::FUNCTION, &tc.function, |e, f| {
                                 e.member(record::FUNCTION, record::OBJECT);
                                 e.slot();
-                                emit_field(e, record::NAME, &f.name, |e, s| e.put_string(record::NAME, s));
+                                emit_field(e, record::NAME, &f.name, |e, s| {
+                                    e.put_string(record::NAME, s)
+                                });
                                 emit_field(e, record::ARGUMENTS, &f.arguments, |e, s| {
                                     e.put_string(record::ARGUMENTS, s)
                                 });
@@ -770,7 +807,10 @@ struct Encoder {
 
 impl Encoder {
     fn root() -> Encoder {
-        let mut e = Encoder { out: vec![record::FORMAT, record::OBJECT], open: Vec::with_capacity(4) };
+        let mut e = Encoder {
+            out: vec![record::FORMAT, record::OBJECT],
+            open: Vec::with_capacity(4),
+        };
         e.slot();
         e
     }
@@ -821,7 +861,8 @@ impl Encoder {
 
     fn put_bytes(&mut self, key: u8, tag: u8, bytes: &[u8]) {
         self.member(key, tag);
-        self.out.extend_from_slice(&(bytes.len() as i32).to_le_bytes());
+        self.out
+            .extend_from_slice(&(bytes.len() as i32).to_le_bytes());
         self.out.extend_from_slice(bytes);
     }
 }

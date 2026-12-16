@@ -3,9 +3,9 @@
 //! `GrammersApi` impl maps MTProto onto these; the legacy daemon's
 //! JSON shapes are defined against these.
 
-use crate::telegram::whitelist::ChatType;
 #[allow(unused_imports)]
 pub use crate::telegram::format::{FormattedMessage, MediaKind, RawMessage};
+use crate::telegram::whitelist::ChatType;
 use serde::{Deserialize, Serialize};
 
 /// The chat-class token family of `blocked_types` and the `"type"`
