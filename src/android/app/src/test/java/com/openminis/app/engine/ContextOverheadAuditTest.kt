@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -70,6 +71,11 @@ private class AuditProvider : LLMProvider {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ContextOverheadAuditTest {
+
+    @After
+    fun clearStaticHooks() {
+        ExecutionCoordinator.envVarRepository = null
+    }
 
     private data class PromptResult(val vm: ChatViewModel, val prompt: String)
 
