@@ -6,12 +6,14 @@ database under src/android/app/schemas against a reviewed baseline snapshot in
 config/room/schema-baseline.json.
 
 Policy:
-  * version == baseline version -> schema must be identical at table/column
-    level; any schema edit without a version bump fails.
-  * version > baseline version -> additive only: every baseline table and
-    column must still exist with the same affinity / notNull / primary-key
-    membership. New tables/columns are allowed; removals or incompatible type
-    or nullability changes fail.
+  * version == baseline version -> schema must be identical at table/column/
+    index/foreign-key/primary-key level; any schema edit without a version bump
+    fails.
+  * version > baseline version -> additive only: every baseline table, column,
+    index, foreign key and primary-key definition must still exist with the
+    same definition (affinity, notNull, primary-key membership, default value,
+    index columns/orders/uniqueness, foreign-key actions). New tables, columns,
+    indices and foreign keys are allowed; removals or incompatible changes fail.
   * version < baseline version -> fail (schema downgraded).
 
 A deliberate destructive migration is allowed only by updating the baseline in
@@ -30,9 +32,11 @@ DEFAULT_BASELINE = REPO_ROOT / "config" / "room" / "schema-baseline.json"
 REASON = (
     "P-04 additive-only Room schema ratchet baseline: current exported Room "
     "schemas (AppDatabase v17, ProviderDatabase v7). Future migrations may add "
-    "tables/columns; dropping tables/columns or changing affinity/nullability "
-    "requires a reviewed baseline update."
+    "tables/columns/indices/foreign keys; dropping them or changing affinities, "
+    "nullability, defaults, uniqueness, index order, foreign-key actions or "
+    "primary-key definitions requires a reviewed baseline update."
 )
+BASELINE_SCHEMA = 2
 
 
 class SchemaError(Exception):
@@ -76,22 +80,82 @@ def load_current_database(directory: Path) -> dict:
     return {"version": latest, "entities": entities}
 
 
+def string_list(value, context: str) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise SchemaError(f"{context}: expected a list, got {value!r}")
+    return [str(item) for item in value]
+
+
 def entity_signature(entity: dict) -> dict:
+    table = entity.get("tableName")
     primary_key = entity.get("primaryKey") or {}
-    pk_columns = {
-        str(column).lower() for column in primary_key.get("columnNames", [])
-    }
+    pk_columns = string_list(primary_key.get("columnNames"), f"{table}.primaryKey")
+    pk_columns_lower = {column.lower() for column in pk_columns}
     columns = {}
     for field in entity.get("fields", []):
         name = field.get("columnName")
         if not isinstance(name, str) or not name:
-            raise SchemaError(f"entity {entity.get('tableName')!r}: invalid field {field!r}")
+            raise SchemaError(f"entity {table!r}: invalid field {field!r}")
         columns[name] = {
             "affinity": field.get("affinity"),
             "notNull": bool(field.get("notNull")),
-            "primaryKey": name.lower() in pk_columns,
+            "primaryKey": name.lower() in pk_columns_lower,
+            "defaultValue": field.get("defaultValue"),
         }
-    return {"columns": columns}
+
+    indices = []
+    for index in entity.get("indices") or []:
+        name = index.get("name")
+        if not isinstance(name, str) or not name:
+            raise SchemaError(f"entity {table!r}: invalid index {index!r}")
+        indices.append({
+            "name": name,
+            "unique": bool(index.get("unique")),
+            "columnNames": string_list(
+                index.get("columnNames"), f"{table}.{name}.columnNames"
+            ),
+            "orders": string_list(index.get("orders"), f"{table}.{name}.orders"),
+        })
+    indices.sort(key=lambda item: (
+        item["name"], item["columnNames"], item["orders"], item["unique"],
+    ))
+
+    foreign_keys = []
+    for foreign_key in entity.get("foreignKeys") or []:
+        referenced_table = foreign_key.get("table")
+        if not isinstance(referenced_table, str) or not referenced_table:
+            raise SchemaError(f"entity {table!r}: invalid foreign key {foreign_key!r}")
+        foreign_keys.append({
+            "table": referenced_table,
+            "columns": string_list(
+                foreign_key.get("columns"), f"{table}.foreignKey.columns"
+            ),
+            "referencedColumns": string_list(
+                foreign_key.get("referencedColumns"),
+                f"{table}.foreignKey.referencedColumns",
+            ),
+            "onDelete": foreign_key.get("onDelete"),
+            "onUpdate": foreign_key.get("onUpdate"),
+        })
+    foreign_keys.sort(key=lambda item: (
+        item["table"],
+        item["columns"],
+        item["referencedColumns"],
+        str(item["onDelete"]),
+        str(item["onUpdate"]),
+    ))
+
+    return {
+        "columns": columns,
+        "indices": indices,
+        "foreignKeys": foreign_keys,
+        "primaryKey": {
+            "autoGenerate": bool(primary_key.get("autoGenerate")),
+            "columnNames": pk_columns,
+        },
+    }
 
 
 def snapshot_from_entities(entities: list) -> dict:
@@ -122,7 +186,7 @@ def load_current_schemas(schemas_root: Path) -> dict:
 def make_baseline(schemas_root: Path) -> dict:
     databases = load_current_schemas(schemas_root)
     return {
-        "schema": 1,
+        "schema": BASELINE_SCHEMA,
         "created_at": date.today().isoformat(),
         "reason": REASON,
         "databases": databases,
@@ -151,11 +215,12 @@ def compare_database(name: str, current: dict, baseline: dict) -> list:
     for table, base_entity in sorted(base_entities.items()):
         if table not in current_entities:
             continue
+        current_entity = current_entities[table]
         base_columns = (base_entity or {}).get("columns")
         if not isinstance(base_columns, dict):
             errors.append(f"{name}.{table}: baseline table has no columns map")
             continue
-        current_columns = current_entities[table]["columns"]
+        current_columns = current_entity["columns"]
         for column in sorted(set(base_columns) - set(current_columns)):
             errors.append(f"{name}.{table}: column removed: {column}")
         for column, base_sig in sorted(base_columns.items()):
@@ -168,6 +233,40 @@ def compare_database(name: str, current: dict, baseline: dict) -> list:
                     f"(baseline {base_sig} -> current {current_sig})"
                 )
 
+        base_indices = {
+            item["name"]: item for item in (base_entity or {}).get("indices", [])
+        }
+        current_indices = {
+            item["name"]: item for item in current_entity.get("indices", [])
+        }
+        for index_name in sorted(set(base_indices) - set(current_indices)):
+            errors.append(f"{name}.{table}: index removed: {index_name}")
+        for index_name, base_index in sorted(base_indices.items()):
+            if index_name not in current_indices:
+                continue
+            if current_indices[index_name] != base_index:
+                errors.append(
+                    f"{name}.{table}.{index_name}: incompatible index change "
+                    f"(baseline {base_index} -> current {current_indices[index_name]})"
+                )
+
+        base_foreign_keys = (base_entity or {}).get("foreignKeys", [])
+        current_foreign_keys = current_entity.get("foreignKeys", [])
+        for base_foreign_key in base_foreign_keys:
+            if base_foreign_key not in current_foreign_keys:
+                errors.append(
+                    f"{name}.{table}: foreign key changed or removed "
+                    f"(baseline {base_foreign_key}, current {current_foreign_keys})"
+                )
+
+        base_primary_key = (base_entity or {}).get("primaryKey")
+        current_primary_key = current_entity.get("primaryKey")
+        if base_primary_key is not None and current_primary_key != base_primary_key:
+            errors.append(
+                f"{name}.{table}: incompatible primary key change "
+                f"(baseline {base_primary_key} -> current {current_primary_key})"
+            )
+
     if current_version == base_version:
         for table in sorted(set(current_entities) - set(base_entities)):
             errors.append(
@@ -176,11 +275,29 @@ def compare_database(name: str, current: dict, baseline: dict) -> list:
         for table, current_entity in sorted(current_entities.items()):
             if table not in base_entities:
                 continue
-            base_columns = base_entities[table].get("columns", {})
+            base_entity = base_entities[table] or {}
+            base_columns = base_entity.get("columns", {})
             for column in sorted(set(current_entity["columns"]) - set(base_columns)):
                 errors.append(
                     f"{name}.{table}: column {column} appeared without a schema version bump"
                 )
+            base_index_names = {
+                item["name"] for item in base_entity.get("indices", [])
+            }
+            for index_name in sorted(
+                {item["name"] for item in current_entity.get("indices", [])}
+                - base_index_names
+            ):
+                errors.append(
+                    f"{name}.{table}: index {index_name} appeared without a schema version bump"
+                )
+            base_foreign_keys = base_entity.get("foreignKeys", [])
+            for foreign_key in current_entity.get("foreignKeys", []):
+                if foreign_key not in base_foreign_keys:
+                    errors.append(
+                        f"{name}.{table}: foreign key {foreign_key} appeared "
+                        "without a schema version bump"
+                    )
     return errors
 
 
@@ -212,6 +329,12 @@ def evaluate(schemas_root: Path, baseline_doc: dict) -> dict:
             "tables": len(current["entities"]),
             "columns": sum(
                 len(entity["columns"]) for entity in current["entities"].values()
+            ),
+            "indices": sum(
+                len(entity["indices"]) for entity in current["entities"].values()
+            ),
+            "foreignKeys": sum(
+                len(entity["foreignKeys"]) for entity in current["entities"].values()
             ),
             "errors": [],
         }
@@ -266,7 +389,8 @@ def main() -> int:
             print(
                 f"{name}: current v{detail['version']} / baseline "
                 f"v{detail['baseline_version']}; tables={detail['tables']} "
-                f"columns={detail['columns']}"
+                f"columns={detail['columns']} indices={detail['indices']} "
+                f"foreignKeys={detail['foreignKeys']}"
             )
         if report["status"] == "ok":
             print(

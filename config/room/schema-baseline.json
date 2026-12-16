@@ -7,350 +7,559 @@
           "columns": {
             "boundary_message_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "compacted_count": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "first_kept_message_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "first_kept_sort_order": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "last_compacted_message_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "session_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "summary": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "ui_boundary_sort_order": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "version": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [
+            {
+              "columns": [
+                "session_id"
+              ],
+              "onDelete": "CASCADE",
+              "onUpdate": "NO ACTION",
+              "referencedColumns": [
+                "id"
+              ],
+              "table": "sessions"
+            }
+          ],
+          "indices": [
+            {
+              "columnNames": [
+                "first_kept_message_id"
+              ],
+              "name": "index_compact_markers_first_kept_message_id",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "session_id"
+              ],
+              "name": "index_compact_markers_session_id",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "deleted_messages": {
           "columns": {
             "archive_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "archive_reason": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "deleted_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "error_info": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "message_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "parts_json": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "reasoning_content": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "role": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "session_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "sort_order": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "stream_interrupt_count": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "token_usage": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "updated_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [
+            {
+              "columnNames": [
+                "deleted_at"
+              ],
+              "name": "index_deleted_messages_deleted_at",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "message_id"
+              ],
+              "name": "index_deleted_messages_message_id",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "session_id",
+                "sort_order"
+              ],
+              "name": "index_deleted_messages_session_id_sort_order",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "archive_id"
+            ]
           }
         },
         "messages": {
           "columns": {
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "error_info": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "parts_json": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "reasoning_content": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "role": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "session_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "sort_order": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "source_prompt_ids": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "stream_interrupt_count": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "token_usage": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "updated_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [
+            {
+              "columns": [
+                "session_id"
+              ],
+              "onDelete": "CASCADE",
+              "onUpdate": "NO ACTION",
+              "referencedColumns": [
+                "id"
+              ],
+              "table": "sessions"
+            }
+          ],
+          "indices": [
+            {
+              "columnNames": [
+                "role",
+                "created_at"
+              ],
+              "name": "index_messages_role_created_at",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "session_id",
+                "sort_order"
+              ],
+              "name": "index_messages_session_id_sort_order",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "sessions": {
           "columns": {
             "agent_role": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "agent_run_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "auto_mode_armed": {
               "affinity": "INTEGER",
+              "defaultValue": "0",
               "notNull": true,
               "primaryKey": false
             },
             "auto_mode_enabled": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "auto_mode_state": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "category": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "edit_count": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "is_agent_showcase": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "last_message": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "memory_enabled": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "model_binding": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "model_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "pinned_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "source": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "subagents_enabled": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "thinking_override": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "title": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "updated_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [
+            {
+              "columnNames": [
+                "agent_run_id"
+              ],
+              "name": "index_sessions_agent_run_id",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "updated_at"
+              ],
+              "name": "index_sessions_updated_at",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "webapp_shortcuts": {
           "columns": {
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "html_path": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "icon_cache_path": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "icon_ref": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "path_scope": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "scope_context": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "source_session_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "title": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         }
       },
@@ -362,421 +571,718 @@
           "columns": {
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "json_config": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "name": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "updated_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "version": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [
+            {
+              "columnNames": [
+                "name"
+              ],
+              "name": "idx_agent_graphs_name",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "updated_at"
+              ],
+              "name": "idx_agent_graphs_updated",
+              "orders": [
+                "DESC"
+              ],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "agent_mailbox": {
           "columns": {
             "body": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "from_agent_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "message_type": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "task_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "to_agent_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [
+            {
+              "columns": [
+                "task_id"
+              ],
+              "onDelete": "SET NULL",
+              "onUpdate": "NO ACTION",
+              "referencedColumns": [
+                "id"
+              ],
+              "table": "agent_tasks"
+            }
+          ],
+          "indices": [
+            {
+              "columnNames": [
+                "task_id"
+              ],
+              "name": "index_agent_mailbox_task_id",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "to_agent_id"
+              ],
+              "name": "index_agent_mailbox_to_agent_id",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": true,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "agent_tasks": {
           "columns": {
             "assigned_agent_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "depends_on_task_ids": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "description": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "result_artifact": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "role_required": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "status": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "team_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "title": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "updated_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "workspace_dir": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [
+            {
+              "columnNames": [
+                "status"
+              ],
+              "name": "index_agent_tasks_status",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "team_id"
+              ],
+              "name": "index_agent_tasks_team_id",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "mission_log": {
           "columns": {
             "agent_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "event_type": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "payload": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "task_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "timestamp": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [
+            {
+              "columnNames": [
+                "agent_id"
+              ],
+              "name": "index_mission_log_agent_id",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "task_id"
+              ],
+              "name": "index_mission_log_task_id",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "timestamp"
+              ],
+              "name": "index_mission_log_timestamp",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": true,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "provider_agent_loop_ids": {
           "columns": {
             "kind": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "sort_order": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "target_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             }
+          },
+          "foreignKeys": [],
+          "indices": [],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "kind",
+              "target_id"
+            ]
           }
         },
         "provider_config_meta": {
           "columns": {
             "key": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "value": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "key"
+            ]
           }
         },
         "provider_instances": {
           "columns": {
             "append_v1_suffix": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "azure_mode": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "created_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "credential_type": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "custom_base_url": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "custom_user_agent": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "folder": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "image_endpoint_mode": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "image_endpoint_resolved": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "is_enabled": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "label": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "provider_type": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "sort_order": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "use_responses_api": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "provider_model_entries": {
           "columns": {
             "base_model_json": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "is_custom": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "is_hidden": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "overrides_json": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "provider_instance_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "sort_order": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "user_modified_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [
+            {
+              "columns": [
+                "provider_instance_id"
+              ],
+              "onDelete": "CASCADE",
+              "onUpdate": "NO ACTION",
+              "referencedColumns": [
+                "id"
+              ],
+              "table": "provider_instances"
+            }
+          ],
+          "indices": [
+            {
+              "columnNames": [
+                "provider_instance_id"
+              ],
+              "name": "index_provider_model_entries_provider_instance_id",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "provider_model_groups": {
           "columns": {
             "context_limit_tokens": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "default_thinking_level": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "fallback_strategy": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "last_context_limit_tokens": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "member_entry_ids_json": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "name": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "sort_order": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "strategy": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [],
+          "indices": [],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
           }
         },
         "task_status_history": {
           "columns": {
             "changed_at": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "changed_by_agent_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": false,
               "primaryKey": false
             },
             "from_status": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "id": {
               "affinity": "INTEGER",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": true
             },
             "reason": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "task_id": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             },
             "to_status": {
               "affinity": "TEXT",
+              "defaultValue": null,
               "notNull": true,
               "primaryKey": false
             }
+          },
+          "foreignKeys": [
+            {
+              "columns": [
+                "task_id"
+              ],
+              "onDelete": "CASCADE",
+              "onUpdate": "NO ACTION",
+              "referencedColumns": [
+                "id"
+              ],
+              "table": "agent_tasks"
+            }
+          ],
+          "indices": [
+            {
+              "columnNames": [
+                "task_id"
+              ],
+              "name": "index_task_status_history_task_id",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "task_id",
+                "changed_at"
+              ],
+              "name": "index_task_status_history_task_id_changed_at",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": true,
+            "columnNames": [
+              "id"
+            ]
           }
         }
       },
       "version": 7
     }
   },
-  "reason": "P-04 additive-only Room schema ratchet baseline: current exported Room schemas (AppDatabase v17, ProviderDatabase v7). Future migrations may add tables/columns; dropping tables/columns or changing affinity/nullability requires a reviewed baseline update.",
-  "schema": 1
+  "reason": "P-04 additive-only Room schema ratchet baseline: current exported Room schemas (AppDatabase v17, ProviderDatabase v7). Future migrations may add tables/columns/indices/foreign keys; dropping them or changing affinities, nullability, defaults, uniqueness, index order, foreign-key actions or primary-key definitions requires a reviewed baseline update.",
+  "schema": 2
 }

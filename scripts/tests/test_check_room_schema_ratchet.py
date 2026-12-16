@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """[P-04] Regression tests for scripts/check_room_schema_ratchet.py.
 
-Covers: clean fixture passes; additive version bump passes; deleting a column
-or table fails; incompatible affinity/nullability change fails; adding a
-column in-place without a version bump fails; non-contiguous versions fail.
+Covers: clean fixture passes; additive version bump passes; deleting a column,
+table or index fails; incompatible affinity/nullability/default/uniqueness/
+foreign-key/primary-key change fails; adding a column, index or foreign key
+in-place without a version bump fails; non-contiguous versions fail.
 """
 import json
 import subprocess
@@ -17,22 +18,28 @@ SCRIPT = REPO_ROOT / "scripts" / "check_room_schema_ratchet.py"
 DB_NAME = "com.example.TestDatabase"
 
 
-def entity(table: str, columns: list) -> dict:
+def entity(table: str, columns: list, indices=None, foreign_keys=None) -> dict:
     fields = []
     primary = None
-    for name, affinity, not_null, is_pk in columns:
-        fields.append({
+    for column in columns:
+        name, affinity, not_null, is_pk = column[:4]
+        field = {
             "fieldPath": name,
             "columnName": name,
             "affinity": affinity,
             "notNull": not_null,
-        })
+        }
+        if len(column) > 4 and column[4] is not None:
+            field["defaultValue"] = column[4]
+        fields.append(field)
         if is_pk:
             primary = name
     return {
         "tableName": table,
         "fields": fields,
         "primaryKey": {"autoGenerate": False, "columnNames": [primary or columns[0][0]]},
+        "indices": indices or [],
+        "foreignKeys": foreign_keys or [],
     }
 
 
@@ -59,6 +66,19 @@ BASE_COLUMNS = [
     ("title", "TEXT", False, False),
     ("body", "TEXT", True, False),
 ]
+
+TITLE_INDEX = {
+    "name": "index_notes_title",
+    "unique": False,
+    "columnNames": ["title"],
+    "orders": [],
+    "createSql": "CREATE INDEX IF NOT EXISTS `index_notes_title` ON `${TABLE_NAME}` (`title`)",
+}
+
+
+def rewrite_baseline(test, schemas: Path, baseline: Path) -> None:
+    result = test.run_script("--schemas", schemas, "--write-baseline", baseline)
+    test.assertEqual(result.returncode, 0, result.stderr)
 
 
 class TestRoomSchemaRatchet(unittest.TestCase):
@@ -197,6 +217,144 @@ class TestRoomSchemaRatchet(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 1)
             self.assertIn("not contiguous", result.stdout)
+
+    def test_removing_index_or_unique_flag_without_bump_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            schemas = Path(tmp) / "schemas"
+            baseline = Path(tmp) / "baseline.json"
+            write_version(schemas, 1, [entity("notes", BASE_COLUMNS, [TITLE_INDEX])])
+            rewrite_baseline(self, schemas, baseline)
+
+            write_version(schemas, 1, [entity("notes", BASE_COLUMNS)])
+            removed = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(removed.returncode, 1)
+            self.assertIn("index removed: index_notes_title", removed.stdout)
+
+            unique_index = dict(TITLE_INDEX, unique=True)
+            write_version(schemas, 1, [entity("notes", BASE_COLUMNS, [unique_index])])
+            changed = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(changed.returncode, 1)
+            self.assertIn("incompatible index change", changed.stdout)
+            self.assertIn("'unique': True", changed.stdout)
+
+    def test_adding_index_without_bump_fails_but_bump_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            schemas, baseline = self.make_fixture(Path(tmp))
+            write_version(schemas, 1, [entity("notes", BASE_COLUMNS, [TITLE_INDEX])])
+            same_version = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(same_version.returncode, 1)
+            self.assertIn(
+                "index index_notes_title appeared without a schema version bump",
+                same_version.stdout,
+            )
+
+            write_version(schemas, 2, [entity("notes", BASE_COLUMNS, [TITLE_INDEX])])
+            bumped = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(bumped.returncode, 0, bumped.stderr)
+
+    def test_default_value_change_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            schemas = Path(tmp) / "schemas"
+            baseline = Path(tmp) / "baseline.json"
+            with_default = [
+                ("id", "TEXT", True, True),
+                ("title", "TEXT", False, False, "'old'"),
+                ("body", "TEXT", True, False),
+            ]
+            write_version(schemas, 1, [entity("notes", with_default)])
+            rewrite_baseline(self, schemas, baseline)
+
+            changed_default = [
+                ("id", "TEXT", True, True),
+                ("title", "TEXT", False, False, "'new'"),
+                ("body", "TEXT", True, False),
+            ]
+            write_version(schemas, 2, [entity("notes", changed_default)])
+            result = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(result.returncode, 1)
+            report = json.loads(result.stdout)
+            self.assertTrue(any(
+                "incompatible column change" in error
+                and "defaultValue" in error
+                and "'old'" in error
+                for error in report["errors"]
+            ), report["errors"])
+
+    def test_foreign_key_change_or_addition_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            schemas = Path(tmp) / "schemas"
+            baseline = Path(tmp) / "baseline.json"
+            fk_columns = BASE_COLUMNS + [("parent_id", "TEXT", False, False)]
+            cascade_fk = {
+                "table": "notes",
+                "columns": ["parent_id"],
+                "referencedColumns": ["id"],
+                "onDelete": "CASCADE",
+                "onUpdate": "NO ACTION",
+            }
+            write_version(
+                schemas, 1, [entity("notes", fk_columns, foreign_keys=[cascade_fk])]
+            )
+            rewrite_baseline(self, schemas, baseline)
+
+            set_null_fk = dict(cascade_fk, onDelete="SET NULL")
+            write_version(
+                schemas, 2, [entity("notes", fk_columns, foreign_keys=[set_null_fk])]
+            )
+            changed = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(changed.returncode, 1)
+            self.assertIn("foreign key changed or removed", changed.stdout)
+
+            (schemas / DB_NAME / "2.json").unlink()
+            write_version(schemas, 1, [entity("notes", fk_columns)])
+            removed = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(removed.returncode, 1)
+            self.assertIn("foreign key changed or removed", removed.stdout)
+
+            rewrite_baseline(self, schemas, baseline)
+            write_version(
+                schemas, 1, [entity("notes", fk_columns, foreign_keys=[set_null_fk])]
+            )
+            added = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(added.returncode, 1)
+            self.assertIn(
+                "foreign key",
+                added.stdout,
+            )
+            self.assertIn("appeared without a schema version bump", added.stdout)
+
+    def test_primary_key_definition_change_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            schemas = Path(tmp) / "schemas"
+            baseline = Path(tmp) / "baseline.json"
+            base_entity = entity("notes", BASE_COLUMNS)
+            write_version(schemas, 1, [base_entity])
+            rewrite_baseline(self, schemas, baseline)
+
+            changed_pk = entity("notes", BASE_COLUMNS)
+            changed_pk["primaryKey"] = {"autoGenerate": True, "columnNames": ["id"]}
+            write_version(schemas, 2, [changed_pk])
+            result = self.run_script(
+                "--schemas", schemas, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("incompatible primary key change", result.stdout)
 
 
 if __name__ == "__main__":
