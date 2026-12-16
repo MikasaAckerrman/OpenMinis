@@ -48,9 +48,10 @@ data class TurnInput(
  * contains ZERO user messages: the pipeline lost the user's input
  * (converter regression, diet bug, history rebuild gap) and sending the
  * request would make the model answer blind — pattern-continuing the
- * last assistant turn instead of the user. Call sites catch this and
- * degrade the turn onto the legacy loop, which builds the request
- * directly from the same agentHistory.
+ * last assistant turn instead of the user. Since B39 the engine chain is
+ * the only turn pipeline: the exception surfaces to the turn's catch,
+ * which shows the inline error and lets the auto-resume/fallback
+ * decisions own the next move — there is no legacy loop to degrade to.
  */
 class EngineHistoryContractException(message: String) :
     IllegalStateException(message)
