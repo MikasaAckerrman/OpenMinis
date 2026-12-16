@@ -92,7 +92,7 @@ pub async fn multi_search<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value)
     let chat_ids = crate::telegram::tools::params::opt_i64_list(params, "chat_ids");
     let query = req_str(params, "query", &mut missing);
     let limit = opt_i64(params, "limit").unwrap_or(10).clamp(1, 100) as u32;
-    let ids_ok = chat_ids.as_ref().map_or(false, |v| !v.is_empty());
+    let ids_ok = chat_ids.as_ref().is_some_and(|v| !v.is_empty());
     if query.is_none() {
         missing.push("query".into());
     }
@@ -159,7 +159,7 @@ pub async fn search_parallel<A: TgApi + 'static>(
     let chat_ids = crate::telegram::tools::params::opt_i64_list(params, "chat_ids");
     let query = req_str(params, "query", &mut missing);
     let limit = opt_i64(params, "limit").unwrap_or(10).clamp(1, 100) as u32;
-    let ids_ok = chat_ids.as_ref().map_or(false, |v| !v.is_empty());
+    let ids_ok = chat_ids.as_ref().is_some_and(|v| !v.is_empty());
     if query.is_none() {
         missing.push("query".into());
     }

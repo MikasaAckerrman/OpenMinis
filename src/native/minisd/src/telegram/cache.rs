@@ -78,7 +78,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("minisd-cache-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let cache = DialogsCache::new(&dir);
-        let chats = vec![dialog(-100_1, "one"), dialog(-100_2, "two")];
+        let chats = vec![dialog(-1_001, "one"), dialog(-1_002, "two")];
         cache.save(1_000, &chats).unwrap();
         let loaded = cache.load(1_000 + CACHE_TTL_SECS - 1).unwrap();
         assert_eq!(loaded.len(), 2);

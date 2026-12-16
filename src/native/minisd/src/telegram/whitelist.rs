@@ -137,7 +137,7 @@ mod tests {
         .0;
         assert_eq!(cfg.check(12_345_678, ChatType::Private), Verdict::Allowed);
         assert_eq!(
-            cfg.check(-100_123_456_78, ChatType::Channel),
+            cfg.check(-10_012_345_678, ChatType::Channel),
             Verdict::Allowed
         );
         let verdict = cfg.check(987_654_321, ChatType::Channel);

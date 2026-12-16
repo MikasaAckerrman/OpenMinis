@@ -33,7 +33,7 @@ pub fn req_i32(params: &Value, name: &str, missing: &mut Vec<String>) -> Option<
     req_i64(params, name, missing).map(|n| n as i32)
 }
 
-pub fn req_str<'a>(params: &'a Value, name: &str, missing: &mut Vec<String>) -> Option<String> {
+pub fn req_str(params: &Value, name: &str, missing: &mut Vec<String>) -> Option<String> {
     match params.get(name).and_then(Value::as_str) {
         Some(s) => Some(s.to_string()),
         None => {

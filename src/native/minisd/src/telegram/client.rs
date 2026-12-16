@@ -1,7 +1,7 @@
 //! [M-R2] The `GrammersApi` adapter — the ONLY file that touches the
 //! grammers surface. It maps MTProto onto the domain types
 //! (crate::telegram::types) and carries the read policy (0.3 s spacing
-//! + FloodWait backoff) as a transport property, so handlers and tests
+//! plus FloodWait backoff) as a transport property, so handlers and tests
 //! stay policy-free.
 
 use crate::telegram::api::{with_read_policy, TgApi, TgError};
@@ -219,17 +219,15 @@ struct SenderView<'a> {
 /// Sender line of one message, resolved from the SAME response
 /// container (free, one request) — the legacy _fmt_msg mechanics.
 fn sender_of(raw: &tl::types::Message, view: &SenderView) -> (String, Option<String>) {
-    if let Some(peer) = &raw.from_id {
-        if let tl::enums::Peer::User(u) = peer {
-            for user in view.users {
-                if let Some((id, name, username, _bot)) = user_display(user) {
-                    if id == u.user_id {
-                        return (name, username);
-                    }
+    if let Some(tl::enums::Peer::User(u)) = &raw.from_id {
+        for user in view.users {
+            if let Some((id, name, username, _bot)) = user_display(user) {
+                if id == u.user_id {
+                    return (name, username);
                 }
             }
-            return (format!("user {}", u.user_id), None);
         }
+        return (format!("user {}", u.user_id), None);
     }
     // Channel posts: the signature first, then the channel title.
     if let Some(author) = &raw.post_author {
@@ -609,9 +607,7 @@ impl TgApi for GrammersApi {
                     })
                     .await
                     .map_err(invocation_err)?;
-                let full = match resp {
-                    tl::enums::messages::ChatFull::Full(f) => f,
-                };
+                let tl::enums::messages::ChatFull::Full(full) = resp;
                 self.cache_response_peers(&full.users, &full.chats).await;
                 let (title, username, megagroup) = describe_from_chats(&full.chats, ch.channel_id);
                 let (about, members) = match full.full_chat {
@@ -643,9 +639,7 @@ impl TgApi for GrammersApi {
                     })
                     .await
                     .map_err(invocation_err)?;
-                let full = match resp {
-                    tl::enums::users::UserFull::Full(f) => f,
-                };
+                let tl::enums::users::UserFull::Full(full) = resp;
                 self.cache_response_peers(&full.users, &full.chats).await;
                 let (title, username, _) = describe_from_users(&full.users, u.user_id);
                 let about = match full.full_user {
@@ -668,9 +662,7 @@ impl TgApi for GrammersApi {
                     .invoke(&tl::functions::messages::GetFullChat { chat_id: c.chat_id })
                     .await
                     .map_err(invocation_err)?;
-                let full = match resp {
-                    tl::enums::messages::ChatFull::Full(f) => f,
-                };
+                let tl::enums::messages::ChatFull::Full(full) = resp;
                 self.cache_response_peers(&full.users, &full.chats).await;
                 let (title, username, _) = describe_from_chats(&full.chats, c.chat_id);
                 Ok(ChatFull {

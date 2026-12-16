@@ -58,10 +58,7 @@ pub(crate) async fn dialog_kind<A: TgApi>(
     chat_id: i64,
 ) -> Option<ChatType> {
     let dialogs = dialogs(api, ctx, whitelist).await.ok()?;
-    dialogs
-        .iter()
-        .find(|d| d.id == chat_id)
-        .map(|d| d.kind.clone())
+    dialogs.iter().find(|d| d.id == chat_id).map(|d| d.kind)
 }
 
 /// Kinds for a batch in ONE cache pass.
@@ -76,7 +73,7 @@ pub(crate) async fn dialog_kinds<A: TgApi>(
     if let Ok(dialogs) = dialogs(api, ctx, whitelist).await {
         for d in dialogs {
             if chat_ids.contains(&d.id) {
-                map.insert(d.id, d.kind.clone());
+                map.insert(d.id, d.kind);
             }
         }
     }
@@ -109,7 +106,7 @@ pub async fn list_chats<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -
         // The dialogs LIST is informational: a blacklist verdict is
         // rendered as a blocked marker instead of an error, a
         // whitelist verdict hides the chat entirely.
-        match whitelist.check(d.id, d.kind.clone()) {
+        match whitelist.check(d.id, d.kind) {
             Verdict::Allowed => chats_out.push(chat_json(d)),
             Verdict::BlockedId | Verdict::BlockedType => {
                 whitelist_active = true;
@@ -182,7 +179,7 @@ pub async fn get_chat<A: TgApi>(api: &Arc<A>, ctx: &ToolCtx, params: &Value) -> 
         .await
         .unwrap_or(ChatType::Private);
     if let Some(err) = whitelist
-        .check(chat_id, kind.clone())
+        .check(chat_id, kind)
         .error_text(chat_id, kind.token())
     {
         return Err(ToolError(err));

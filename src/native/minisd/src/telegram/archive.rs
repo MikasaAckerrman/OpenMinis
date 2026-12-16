@@ -159,7 +159,7 @@ mod tests {
         let c = conn();
         c.execute_batch(SCHEMA).unwrap();
         let rows = vec![ArchiveRow {
-            chat_id: -100_1,
+            chat_id: -1_001,
             msg_id: 5,
             date: "2026-11-07T18:42:00".into(),
             sender: "John Doe (@johndoe)".into(),
@@ -174,8 +174,8 @@ mod tests {
             ..rows[0].clone()
         }];
         upsert(&c, &refreshed).unwrap();
-        assert_eq!(total_for_chat(&c, -100_1).unwrap(), 1);
-        let back = rows_for_chat(&c, -100_1, 10).unwrap();
+        assert_eq!(total_for_chat(&c, -1_001).unwrap(), 1);
+        let back = rows_for_chat(&c, -1_001, 10).unwrap();
         assert_eq!(back[0].text, "edited");
     }
 

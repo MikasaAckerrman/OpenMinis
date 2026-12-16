@@ -53,10 +53,8 @@ fn resolve_workspace_path(ctx: &ToolCtx, raw: &str) -> Result<PathBuf, String> {
     if normalized.is_empty() {
         return Err("minisd error: empty path".into());
     }
-    let rel: String = if normalized.starts_with(GUEST_WORKSPACE_PREFIX) {
-        normalized[GUEST_WORKSPACE_PREFIX.len()..]
-            .trim_start_matches('/')
-            .to_string()
+    let rel: String = if let Some(stripped) = normalized.strip_prefix(GUEST_WORKSPACE_PREFIX) {
+        stripped.trim_start_matches('/').to_string()
     } else if normalized.starts_with('/') {
         return Err(format!(
             "minisd error: path '{raw}' is outside the workspace"
@@ -216,7 +214,7 @@ fn resolve_search_root(ctx: &ToolCtx, raw: &str) -> Result<PathBuf, String> {
         .map(|s| s.trim_start_matches('/'))
         .unwrap_or(normalized.as_str());
     if stripped.is_empty() {
-        return ctx.workspace.as_ref().map(|w| w.clone()).ok_or_else(|| {
+        return ctx.workspace.clone().ok_or_else(|| {
             "minisd error: workspace root is not configured (pass --workspace)".to_string()
         });
     }

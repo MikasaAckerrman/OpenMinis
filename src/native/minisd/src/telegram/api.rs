@@ -19,6 +19,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 // `Pin` is re-imported at the use site of `fetch_bounded`.
 
+type BoxedCallFuture<T> = Pin<Box<dyn Future<Output = Result<T, TgError>> + Send>>;
+
 /// Every failure a tool can surface, before the MCP envelope wraps it.
 #[derive(Debug, Clone)]
 pub enum TgError {
@@ -169,7 +171,7 @@ pub async fn fetch_bounded<A, Arg, T>(
     api: Arc<A>,
     permits: usize,
     items: Vec<(i64, Arg)>,
-    call: fn(Arc<A>, i64, Arg) -> Pin<Box<dyn Future<Output = Result<T, TgError>> + Send>>,
+    call: fn(Arc<A>, i64, Arg) -> BoxedCallFuture<T>,
 ) -> Vec<(i64, Result<T, TgError>)>
 where
     A: TgApi + 'static,

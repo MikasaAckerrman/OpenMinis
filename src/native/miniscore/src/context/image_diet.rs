@@ -77,7 +77,7 @@ pub fn placeholder(linux_path: Option<&str>, bytes: i32) -> String {
     let path = linux_path
         .map(|p| p.trim())
         .filter(|p| !p.is_empty())
-        .map(|p| p.replace('\n', " ").replace('\r', " "));
+        .map(|p| p.replace(['\n', '\r'], " "));
     let where_part = match path {
         Some(p) => format!("; original at {p} — re-fetch with `read_image {p}` if needed"),
         None => "; original path unknown — re-attach the image if needed".to_string(),
