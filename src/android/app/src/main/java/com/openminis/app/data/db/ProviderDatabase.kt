@@ -41,7 +41,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MissionLogEntity::class,
     ],
     version = 6,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class ProviderDatabase : RoomDatabase() {
     abstract fun providerConfigDao(): ProviderConfigDao

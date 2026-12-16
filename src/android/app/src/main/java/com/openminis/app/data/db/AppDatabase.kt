@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DeletedMessageEntity::class,
     ],
     version = 17,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
@@ -235,7 +235,7 @@ abstract class AppDatabase : RoomDatabase() {
          * preserved; auto_mode_armed coerces NULL→0 (it is volatile state
          * — losing it only means no auto-resume, never data loss).
          */
-        private val MIGRATION_14_15 = object : Migration(14, 15) {
+        val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS sessions_repair (" +
@@ -281,7 +281,7 @@ abstract class AppDatabase : RoomDatabase() {
          * scans walked the whole table. Index names follow Room's generated
          * convention so the post-migration schema validation passes exactly.
          */
-        private val MIGRATION_16_17 = object : Migration(16, 17) {
+        val MIGRATION_16_17 = object : Migration(16, 17) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_sessions_updated_at` ON sessions (`updated_at`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_sessions_agent_run_id` ON sessions (`agent_run_id`)")

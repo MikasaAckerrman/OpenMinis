@@ -1,0 +1,172 @@
+package com.openminis.app.data.db
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * [P-04] Room migration tests against the exported + historical schema JSON.
+ *
+ * Runs on the JVM through Robolectric (no device, no APK). Every adjacent
+ * migration is validated together with the full 1->17 and 1->6 chains, and the
+ * full-chain tests pin row preservation across the upgrade.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class)
+class DatabaseMigrationTest {
+
+    @get:Rule
+    val appHelper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        AppDatabase::class.java,
+    )
+
+    @get:Rule
+    val providerHelper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        ProviderDatabase::class.java,
+    )
+
+    private companion object {
+        const val APP_VERSION = 17
+        const val PROVIDER_VERSION = 6
+    }
+
+    private val appMigrations = arrayOf(
+        AppDatabase.MIGRATION_1_2,
+        AppDatabase.MIGRATION_2_3,
+        AppDatabase.MIGRATION_3_4,
+        AppDatabase.MIGRATION_4_5,
+        AppDatabase.MIGRATION_5_6,
+        AppDatabase.MIGRATION_6_7,
+        AppDatabase.MIGRATION_7_8,
+        AppDatabase.MIGRATION_8_9,
+        AppDatabase.MIGRATION_9_10,
+        AppDatabase.MIGRATION_10_11,
+        AppDatabase.MIGRATION_11_12,
+        AppDatabase.MIGRATION_12_13,
+        AppDatabase.MIGRATION_13_14,
+        AppDatabase.MIGRATION_14_15,
+        AppDatabase.MIGRATION_15_16,
+        AppDatabase.MIGRATION_16_17,
+    )
+
+    private val providerMigrations = arrayOf(
+        ProviderDatabase.MIGRATION_1_2,
+        ProviderDatabase.MIGRATION_2_3,
+        ProviderDatabase.MIGRATION_3_4,
+        ProviderDatabase.MIGRATION_4_5,
+        ProviderDatabase.MIGRATION_5_6,
+    )
+
+    @Test
+    fun `app database migrates every adjacent version`() {
+        for (version in 1 until APP_VERSION) {
+            val name = "app-step-$version-${version + 1}.db"
+            val migration = appMigrations.single { it.startVersion == version }
+            assertEquals(version + 1, migration.endVersion)
+            appHelper.createDatabase(name, version).close()
+            val migrated = appHelper.runMigrationsAndValidate(
+                name,
+                version + 1,
+                true,
+                migration,
+            )
+            migrated.close()
+        }
+    }
+
+    @Test
+    fun `app database migrates 1 to 17 and preserves rows`() {
+        val name = "app-full-1-17.db"
+        appHelper.createDatabase(name, 1).apply {
+            execSQL(
+                "INSERT INTO sessions (id, title, model_id, created_at, updated_at, category) " +
+                    "VALUES ('s1', 'title', 'model', 10, 20, 'cat')",
+            )
+            execSQL(
+                "INSERT INTO messages (id, session_id, role, parts_json, created_at, " +
+                    "token_usage, sort_order) VALUES ('m1', 's1', 'user', '[]', 30, '{}', 0)",
+            )
+            close()
+        }
+
+        val migrated = appHelper.runMigrationsAndValidate(
+            name,
+            APP_VERSION,
+            true,
+            *appMigrations,
+        )
+        migrated.query("SELECT title, model_id, memory_enabled, edit_count FROM sessions " +
+            "WHERE id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("title", cursor.getString(0))
+            assertEquals("model", cursor.getString(1))
+            assertEquals(1, cursor.getInt(2))
+            assertEquals(0, cursor.getInt(3))
+        }
+        migrated.query("SELECT role, parts_json, stream_interrupt_count, error_info " +
+            "FROM messages WHERE id = 'm1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("user", cursor.getString(0))
+            assertEquals("[]", cursor.getString(1))
+            assertEquals(0, cursor.getInt(2))
+            assertTrue(cursor.isNull(3))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun `provider database migrates every adjacent version`() {
+        for (version in 1 until PROVIDER_VERSION) {
+            val name = "provider-step-$version-${version + 1}.db"
+            val migration = providerMigrations.single { it.startVersion == version }
+            assertEquals(version + 1, migration.endVersion)
+            providerHelper.createDatabase(name, version).close()
+            val migrated: SupportSQLiteDatabase = providerHelper.runMigrationsAndValidate(
+                name,
+                version + 1,
+                true,
+                migration,
+            )
+            migrated.close()
+        }
+    }
+
+    @Test
+    fun `provider database migrates 1 to 6 and preserves rows`() {
+        val name = "provider-full-1-6.db"
+        providerHelper.createDatabase(name, 1).apply {
+            execSQL(
+                "INSERT INTO provider_instances (id, label, provider_type, credential_type, " +
+                    "custom_base_url, append_v1_suffix, use_responses_api, custom_user_agent, " +
+                    "is_enabled, sort_order, created_at) VALUES " +
+                    "('p1', 'Label', 'openai', 'apiKey', NULL, 1, 0, NULL, 1, 0, 40)",
+            )
+            close()
+        }
+
+        val migrated = providerHelper.runMigrationsAndValidate(
+            name,
+            PROVIDER_VERSION,
+            true,
+            *providerMigrations,
+        )
+        migrated.query("SELECT label, azure_mode, image_endpoint_mode, folder " +
+            "FROM provider_instances WHERE id = 'p1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Label", cursor.getString(0))
+            assertEquals(0, cursor.getInt(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+        }
+        migrated.close()
+    }
+}

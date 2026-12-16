@@ -23,6 +23,13 @@ val appCustomization = Properties().apply {
 fun customizationValue(key: String): String =
     (appCustomization.getProperty(key) ?: "").replace("\"", "\\\"")
 
+// [P-04] Room schema export goes to src/android/app/schemas/<db-fqn>/<version>.json.
+// The same directory is mounted as androidTest assets so MigrationTestHelper can
+// load every historical schema version.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "com.openminis.app"
     // [T-android-dynamic-island] Bumped 35→36 so the Android 16 (Baklava)
@@ -254,7 +261,14 @@ android {
     // output per variant.
     sourceSets {
         getByName("clone") {
-            assets.srcDirs("src/debug/assets")
+            // [P-04] "schemas" is also mounted here so the clone-unit-test
+            // Robolectric asset merger exposes Room schema JSON to
+            // MigrationTestHelper; release variants never include it.
+            assets.srcDirs("src/debug/assets", "schemas")
+        }
+        // [P-04] Room exported schemas are test assets for MigrationTestHelper.
+        getByName("androidTest") {
+            assets.srcDirs("schemas")
         }
     }
 
@@ -441,6 +455,8 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.json:json:20231013")
+    // [P-04] Room migration testing (MigrationTestHelper + schema validation).
+    testImplementation("androidx.room:room-testing:2.6.1")
     // [test-hardening] Robolectric: Compose/UI-adjacent ViewModel logic on the
     // JVM (no device, no APK build). Pinned to a 4.14.x line that supports
     // compileSdk 36 resource merging.
