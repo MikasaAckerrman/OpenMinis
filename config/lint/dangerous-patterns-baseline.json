@@ -1,0 +1,696 @@
+{
+  "schema": 1,
+  "created_at": "2026-12-16",
+  "reason": "Legacy baseline captured in P-02 before enabling the CI gate. These hits are existing code debt, not an allow-list for new code. Growth is forbidden; removals are welcome and should lower this file. Do not add entries without recording why in review.",
+  "root": "src/android/app/src/main",
+  "files_scanned": 678,
+  "totals": {
+    "SWALLOW": 530,
+    "GETDEFAULT": 68,
+    "EMPTYCATCH": 79,
+    "BANGBANG": 101,
+    "CANCELCATCH": 35
+  },
+  "grand_total": 813,
+  "by_file": {
+    "/java/com/openminis/app/MainActivity.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/MinisApp.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 14
+    },
+    "/java/com/openminis/app/accessibility/MinisAccessibilityService.kt": {
+      "EMPTYCATCH": 5
+    },
+    "/java/com/openminis/app/agent/AgentAutoMode.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/agent/shell/BashismDetector.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/auth/GeminiOAuthManager.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/auth/OAuthCallbackServer.kt": {
+      "BANGBANG": 1,
+      "EMPTYCATCH": 2
+    },
+    "/java/com/openminis/app/auth/OpenAIOAuthManager.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/auth/XAIOAuthManager.kt": {
+      "EMPTYCATCH": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/browser/BrowserActionInput.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/browser/BrowserTabPool.kt": {
+      "BANGBANG": 2,
+      "CANCELCATCH": 2,
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/browser/BrowserUseJS.kt": {
+      "EMPTYCATCH": 2
+    },
+    "/java/com/openminis/app/browser/BrowserUseManager.kt": {
+      "BANGBANG": 1,
+      "EMPTYCATCH": 4,
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/browser/GoogleAuthRouter.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/config/ConfigBridge.kt": {
+      "BANGBANG": 2
+    },
+    "/java/com/openminis/app/config/ConfigBuiltins.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/config/collections/GraphsCollection.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/config/collections/GroupsCollection.kt": {
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/config/collections/ProvidersCollection.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/crash/CrashFrequencyDetector.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/daemon/DaemonSupervisor.kt": {
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/data/CompactDiskCache.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/data/ContextCodec.kt": {
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/data/CoreMemoryStore.kt": {
+      "BANGBANG": 2,
+      "GETDEFAULT": 1,
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/data/InstallHistory.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/data/JournalTimestamp.kt": {
+      "BANGBANG": 2
+    },
+    "/java/com/openminis/app/data/MountedFoldersStore.kt": {
+      "GETDEFAULT": 2,
+      "SWALLOW": 7
+    },
+    "/java/com/openminis/app/data/MutationJournal.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/data/NetworkJournal.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/data/PendingUpdateStore.kt": {
+      "BANGBANG": 1,
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/data/SessionGC.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/data/SessionPlanStore.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/data/StreamHeartbeat.kt": {
+      "SWALLOW": 7
+    },
+    "/java/com/openminis/app/data/UpdateChecker.kt": {
+      "BANGBANG": 1,
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/data/db/ProviderConfigMapping.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/data/model/LLMError.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/data/model/LLMModel.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/data/model/ProviderConfig.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/data/repository/ChatRepository.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/data/repository/ProviderRepository.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/data/repository/SkillRepository.kt": {
+      "BANGBANG": 1,
+      "EMPTYCATCH": 2,
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/data/storage/MediaStore.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/debug/DebugInspectorMethods.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/debug/DebugRPCHandler.kt": {
+      "GETDEFAULT": 7,
+      "SWALLOW": 8
+    },
+    "/java/com/openminis/app/debug/DebugServer.kt": {
+      "EMPTYCATCH": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/debug/HeadlessChatRunner.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/debug/ProviderDebugMethods.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/diagnostics/DeviceLoadMonitor.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/diagnostics/JankMonitor.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/diagnostics/ThreadWatch.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/engine/ContextLiveDiet.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/engine/EngineAgentLoop.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/engine/HookEngine.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/engine/PermissionGate.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/engine/ProviderModelGateway.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/engine/TodoStore.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/engine/ToolPreflight.kt": {
+      "BANGBANG": 2
+    },
+    "/java/com/openminis/app/feedback/CompletionSound.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/logging/AppLogger.kt": {
+      "BANGBANG": 5,
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/logging/LogcatTailer.kt": {
+      "EMPTYCATCH": 3
+    },
+    "/java/com/openminis/app/mcp/oauth/MCPOAuthController.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/mcp/oauth/MCPOAuthStore.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/mcp/oauth/McpPkce.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/memory/SupermemoryAutostart.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/memory/SupermemoryBridge.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/nativecore/MinisCore.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/offload/AgentBoardRecorder.kt": {
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/offload/AgentGraphRunner.kt": {
+      "CANCELCATCH": 1,
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/offload/AgentSessionManager.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/offload/ConditionEvaluator.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/offload/HandoffValidator.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/offload/MinisNotificationListenerService.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/offload/ShizukuBackend.kt": {
+      "GETDEFAULT": 7,
+      "SWALLOW": 22
+    },
+    "/java/com/openminis/app/offload/ShizukuManager.kt": {
+      "BANGBANG": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/offload/SubagentExecutor.kt": {
+      "CANCELCATCH": 3,
+      "SWALLOW": 13
+    },
+    "/java/com/openminis/app/offload/TurnMemoryDistiller.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/provider/GatewayDowntimeDetection.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/provider/ProviderModelsCache.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/provider/anthropic/AnthropicModelsCache.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/provider/anthropic/AnthropicProvider.kt": {
+      "BANGBANG": 4,
+      "CANCELCATCH": 1,
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/provider/gemini/GeminiProvider.kt": {
+      "BANGBANG": 1,
+      "CANCELCATCH": 1,
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/provider/openai/BodyNative.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/provider/openai/OpenAIProvider.kt": {
+      "BANGBANG": 2,
+      "CANCELCATCH": 2,
+      "EMPTYCATCH": 5,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/provider/openai/SseNative.kt": {
+      "BANGBANG": 2
+    },
+    "/java/com/openminis/app/provider/voice/VoiceModels.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/provider/voice/VoiceProvider.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/provider/voice/VoiceProviderVendors.kt": {
+      "SWALLOW": 15
+    },
+    "/java/com/openminis/app/sandbox/ExecutionCoordinator.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/sandbox/MinisdLoginRunner.kt": {
+      "GETDEFAULT": 2,
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/sandbox/MinisdToolClient.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/sandbox/NativeOffload.kt": {
+      "EMPTYCATCH": 2
+    },
+    "/java/com/openminis/app/sandbox/NativeSearch.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/sandbox/PRootKernel.kt": {
+      "BANGBANG": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/sandbox/PersistentShell.kt": {
+      "BANGBANG": 12,
+      "EMPTYCATCH": 6,
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/sandbox/TelegramLoginRunner.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/sandbox/TelegramProfileSync.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/sandbox/TelegramVaultManager.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/sandbox/offload/AlarmOffloadHandler.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/sandbox/offload/BrowserUseOffloadHandler.kt": {
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/sandbox/offload/CalendarOffloadHandler.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/sandbox/offload/DebugOffloadHandler.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/sandbox/offload/DeviceOffloadHandler.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/sandbox/offload/LocationOffloadHandler.kt": {
+      "EMPTYCATCH": 1,
+      "GETDEFAULT": 1,
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/sandbox/offload/ModelUseOffloadHandler.kt": {
+      "BANGBANG": 2
+    },
+    "/java/com/openminis/app/sandbox/offload/NotificationOffloadHandler.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/sandbox/offload/PhotosOffloadHandler.kt": {
+      "BANGBANG": 1,
+      "EMPTYCATCH": 1,
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/sandbox/offload/SessionsOffloadHandler.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/sandbox/offload/ShizukuOffloadHandler.kt": {
+      "BANGBANG": 4
+    },
+    "/java/com/openminis/app/sandbox/offload/SpeakOffloadHandler.kt": {
+      "EMPTYCATCH": 2
+    },
+    "/java/com/openminis/app/sandbox/offload/WeatherOffloadHandler.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/scheduled/ScheduledAgentRunner.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/scheduled/ScheduledTask.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/scheduled/ScheduledTaskStore.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/service/AgentForegroundService.kt": {
+      "EMPTYCATCH": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/service/BackgroundExemptionPolicy.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/service/CompactProgressStore.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/service/SessionBadgeStore.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/service/SessionConcurrencyManager.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/service/SessionOverlayView.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/service/SessionPurge.kt": {
+      "SWALLOW": 12
+    },
+    "/java/com/openminis/app/service/ToolOverlayController.kt": {
+      "EMPTYCATCH": 2
+    },
+    "/java/com/openminis/app/share/ChatExporter.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/share/SharedShareStore.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/speech/ProviderSpeechRecognitionEngine.kt": {
+      "CANCELCATCH": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/speech/ReadAloudPlayer.kt": {
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/speech/SpeechRecognitionManager.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/speech/SystemSpeechRecognitionEngine.kt": {
+      "EMPTYCATCH": 1,
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/speech/correction/CorrectionContextBuilder.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/speech/correction/PhoneticNormalizer.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/speech/correction/TypedVocabularyBuilder.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/speech/correction/VocabularyFilter.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/speech/correction/VoiceCorrection.kt": {
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/speech/correction/VoiceCorrectionDb.kt": {
+      "SWALLOW": 15
+    },
+    "/java/com/openminis/app/speech/correction/VoiceCorrectionDiff.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/speech/correction/VoiceCorrectionEngine.kt": {
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/terminal/MinisOpenUrlBroker.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/tools/AgentWritePolicyStore.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/tools/AskUserTool.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/tools/BgTaskTools.kt": {
+      "CANCELCATCH": 1,
+      "SWALLOW": 6
+    },
+    "/java/com/openminis/app/tools/FileReadTool.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/tools/JsonPathExtractor.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/tools/McpCallTool.kt": {
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/tools/PlanSubmitTool.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/tools/SearchTools.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/tools/TodoTool.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/tools/WebFetchTool.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/tools/WebSearchTool.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/translate/TranslateTileService.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/browser/BrowserExternalSchemeHandler.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/ui/chat/ChatAssistantMessageUI.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/ui/chat/ChatLinkResolver.kt": {
+      "GETDEFAULT": 3,
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/ui/chat/ChatScreen.kt": {
+      "BANGBANG": 2,
+      "EMPTYCATCH": 1,
+      "SWALLOW": 6
+    },
+    "/java/com/openminis/app/ui/chat/ChatViewModel.kt": {
+      "BANGBANG": 3,
+      "CANCELCATCH": 22,
+      "EMPTYCATCH": 1,
+      "GETDEFAULT": 19,
+      "SWALLOW": 102
+    },
+    "/java/com/openminis/app/ui/chat/KatexWebViewPool.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/chat/MinisMarkdownTextToolbar.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/ui/chat/MinisTextKitGesture.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/ui/chat/MinisTextKitSelection.kt": {
+      "BANGBANG": 1,
+      "SWALLOW": 7
+    },
+    "/java/com/openminis/app/ui/chat/PermissionModePrefs.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/chat/StreamingMarkdownText.kt": {
+      "EMPTYCATCH": 5,
+      "GETDEFAULT": 3,
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/ui/chat/SubagentToolCard.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/ui/chat/SystemResourceMonitor.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/chat/voice/InlineVoiceInputPanel.kt": {
+      "BANGBANG": 1,
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/components/InAppBrowserLauncher.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/components/QuickTestSheet.kt": {
+      "SWALLOW": 12
+    },
+    "/java/com/openminis/app/ui/markdown/KaTeXView.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/ui/markdown/MarkdownParser.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/markdown/MarkdownText.kt": {
+      "EMPTYCATCH": 5,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/media/InlineMediaPlayer.kt": {
+      "BANGBANG": 1,
+      "EMPTYCATCH": 9
+    },
+    "/java/com/openminis/app/ui/media/MediaMetadataCaches.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/navigation/AppNavigation.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/ui/preview/WebPreviewBottomSheet.kt": {
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/ui/preview/WebViewHolder.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/ui/sandbox/FilePreviewScreen.kt": {
+      "BANGBANG": 17,
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/ui/sandbox/RootfsManagementViewModel.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/ui/scheduled/ScheduledTaskEditScreen.kt": {
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/ui/scheduled/ScheduledTaskRunsScreen.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/ui/scheduled/ScheduledTasksViewModel.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/ui/sessions/SessionListScreen.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/sessions/SessionListViewModel.kt": {
+      "EMPTYCATCH": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/settings/AddProviderScreen.kt": {
+      "BANGBANG": 6,
+      "CANCELCATCH": 1
+    },
+    "/java/com/openminis/app/ui/settings/BackgroundSettingsScreen.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/ui/settings/CheckUpdateSection.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/settings/CustomAgentsScreen.kt": {
+      "BANGBANG": 1,
+      "GETDEFAULT": 2,
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/ui/settings/EnvironmentVariablesScreen.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/ui/settings/LogManagementScreen.kt": {
+      "BANGBANG": 1,
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/ui/settings/MCPIntegrationsScreen.kt": {
+      "BANGBANG": 3,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/settings/MemoryManagementScreen.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/ui/settings/ModelGroupDetailScreen.kt": {
+      "BANGBANG": 1
+    },
+    "/java/com/openminis/app/ui/settings/MountedFoldersScreen.kt": {
+      "SWALLOW": 3
+    },
+    "/java/com/openminis/app/ui/settings/OffloadPermissionScreen.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/ui/settings/ProviderDetailScreen.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/settings/ProviderImportZip.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/settings/SkillsManagementScreen.kt": {
+      "BANGBANG": 1,
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/ui/settings/SystemPermissionsScreen.kt": {
+      "EMPTYCATCH": 1
+    },
+    "/java/com/openminis/app/ui/settings/TelegramLoginScreen.kt": {
+      "GETDEFAULT": 1,
+      "SWALLOW": 2
+    },
+    "/java/com/openminis/app/util/EncryptedPrefsFactory.kt": {
+      "SWALLOW": 4
+    },
+    "/java/com/openminis/app/webapp/AddToHomeSheet.kt": {
+      "BANGBANG": 1,
+      "SWALLOW": 5
+    },
+    "/java/com/openminis/app/webapp/ShortcutPinner.kt": {
+      "SWALLOW": 1
+    },
+    "/java/com/openminis/app/webapp/WebAppIconExtractor.kt": {
+      "SWALLOW": 1
+    }
+  }
+}

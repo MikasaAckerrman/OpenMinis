@@ -1,0 +1,220 @@
+{
+  "schema": 1,
+  "created_at": "2026-12-16",
+  "reason": "Legacy Kotlin compiler warnings captured in P-02 before enabling the CI gate. Global allWarningsAsErrors is intentionally not enabled in P-02 because the 53 existing warnings include UI/protected files that this particle must not edit. This ledger fails CI on any new warning; line/column shifts are ignored. Reduce entries as warnings are fixed; never add entries without review.",
+  "command": "./gradlew :app:compileCloneKotlin :app:compileCloneUnitTestKotlin --rerun-tasks --no-daemon -Dorg.gradle.jvmargs=\"-Xmx4g\" --console=plain",
+  "total": 53,
+  "files_with_warnings": 35,
+  "entries": [
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/MainActivity.kt",
+      "message": "'val defaultDisplay: Display!' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/data/ContextUsageAttribution.kt",
+      "message": "Non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/data/repository/ProviderRepository.kt",
+      "message": "This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/diagnostics/JankMonitor.kt",
+      "message": "'val defaultDisplay: Display!' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/i18n/LocaleWrap.kt",
+      "message": "'constructor(p0: String!): Locale' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/memory/FtsMemoryIndex.kt",
+      "message": "Type argument for reified type parameter 'T' was inferred to the intersection of ['kotlin.Comparable<*>' & 'java.io.Serializable']. Reification of an intersection type results in the common supertype being used. This may lead to subtle issues and an explicit type argument is encouraged. This will become an error in a future release.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/sandbox/offload/AccessibilityOffloadHandler.kt",
+      "message": "'var isChecked: Boolean' is deprecated. Deprecated in Java.",
+      "count": 3
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/sandbox/offload/PhotosOffloadHandler.kt",
+      "message": "'fun getLatLong(p0: FloatArray!): Boolean' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/scheduled/ScheduledTask.kt",
+      "message": "Java type mismatch: inferred type is 'kotlin.Nothing?', but 'kotlin.String' was expected.",
+      "count": 7
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/service/SessionOverlayView.kt",
+      "message": "'static field VIBRATOR_SERVICE: String' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/browser/BrowserDownloadsSheet.kt",
+      "message": "'val Icons.Filled.OpenInNew: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.OpenInNew.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatAssistantMessageUI.kt",
+      "message": "'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatMiscViews.kt",
+      "message": "'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatToolDetailUI.kt",
+      "message": "'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.",
+      "count": 2
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatViewModelSlashExt.kt",
+      "message": "Duplicate branch condition in 'when'.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/chat/MinisTextKitGesture.kt",
+      "message": "'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/chat/StreamingMarkdownText.kt",
+      "message": "'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.",
+      "count": 2
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/components/IosBounceOverscrollEffect.kt",
+      "message": "This declaration overrides a deprecated member but is not marked as deprecated itself. Please add the '@Deprecated' annotation or suppress the diagnostic.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/components/SectionDropdown.kt",
+      "message": "'fun ContainerBox(enabled: Boolean, isError: Boolean, interactionSource: InteractionSource, colors: TextFieldColors = ..., shape: Shape = ..., focusedBorderThickness: Dp = ..., unfocusedBorderThickness: Dp = ...): Unit' is deprecated. Renamed to OutlinedTextFieldDefaults.Container.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/components/SectionDropdown.kt",
+      "message": "'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes MenuAnchorType and enabled parameters.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/components/SectionTextField.kt",
+      "message": "'fun ContainerBox(enabled: Boolean, isError: Boolean, interactionSource: InteractionSource, colors: TextFieldColors = ..., shape: Shape = ..., focusedBorderThickness: Dp = ..., unfocusedBorderThickness: Dp = ...): Unit' is deprecated. Renamed to OutlinedTextFieldDefaults.Container.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/media/InlineMediaPlayer.kt",
+      "message": "'var navigationBarColor: Int' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/media/InlineMediaPlayer.kt",
+      "message": "'var statusBarColor: Int' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/preview/WebPreviewBottomSheet.kt",
+      "message": "'val Icons.Filled.AddToHomeScreen: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.AddToHomeScreen.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/AddProviderScreen.kt",
+      "message": "'val Icons.Filled.AltRoute: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.AltRoute.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/BackgroundSettingsScreen.kt",
+      "message": "'val LocalLifecycleOwner: ProvidableCompositionLocal<LifecycleOwner>' is deprecated. Moved to lifecycle-runtime-compose library in androidx.lifecycle.compose package.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/CheckUpdateSection.kt",
+      "message": "'fun ClickableText(text: AnnotatedString, modifier: Modifier = ..., style: TextStyle = ..., softWrap: Boolean = ..., overflow: TextOverflow = ..., maxLines: Int = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., onClick: (Int) -> Unit): Unit' is deprecated. Use Text or BasicText and pass an AnnotatedString that contains a LinkAnnotation. Check LinkAnnotation's documentation for more details and samples.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/CheckUpdateSection.kt",
+      "message": "'val LocalLifecycleOwner: ProvidableCompositionLocal<LifecycleOwner>' is deprecated. Moved to lifecycle-runtime-compose library in androidx.lifecycle.compose package.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/EnvironmentVariablesScreen.kt",
+      "message": "'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/KimiDeviceLoginDialog.kt",
+      "message": "'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/MCPIntegrationsScreen.kt",
+      "message": "'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/ModelGroupsScreen.kt",
+      "message": "'val Icons.Filled.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.VolumeUp.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/MountedFoldersScreen.kt",
+      "message": "'val LocalLifecycleOwner: ProvidableCompositionLocal<LifecycleOwner>' is deprecated. Moved to lifecycle-runtime-compose library in androidx.lifecycle.compose package.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/ProviderDetailScreen.kt",
+      "message": "'val Icons.Filled.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.VolumeUp.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/TelegramLoginScreen.kt",
+      "message": "'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/settings/TelegramLoginScreen.kt",
+      "message": "'val Icons.Filled.Send: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Send.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/ui/terminal/canvas/TerminalNativeView.kt",
+      "message": "'field scaledDensity: Float' is deprecated. Deprecated in Java.",
+      "count": 2
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/webapp/WebAppActivity.kt",
+      "message": "'var allowFileAccessFromFileURLs: Boolean' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/webapp/WebAppActivity.kt",
+      "message": "'var allowUniversalAccessFromFileURLs: Boolean' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/webapp/WebAppActivity.kt",
+      "message": "'var navigationBarColor: Int' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/main/java/com/openminis/app/webapp/WebAppActivity.kt",
+      "message": "'var statusBarColor: Int' is deprecated. Deprecated in Java.",
+      "count": 1
+    },
+    {
+      "file": "src/android/app/src/test/java/com/openminis/app/data/model/LLMErrorTest.kt",
+      "message": "Check for instance is always 'false'.",
+      "count": 1
+    }
+  ]
+}
