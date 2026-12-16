@@ -34,8 +34,11 @@ only shrink (regenerate + review the diff when fixed), never grow silently.
 - Measured 16.12.2026 with a clean rerun compile
   (`:app:compileCloneKotlin :app:compileCloneUnitTestKotlin --rerun-tasks`):
   **53** legacy Kotlin compiler warnings (52 main + 1 test) in **35** files.
-  [P-03] Coverage now includes all three source sets: `:app:compileDebugAndroidTestKotlin`
-  is required in the CI log/ledger and `src/androidTest` currently emits **0**
+  [P-03] Coverage now includes all three source sets: CI logs
+  `:app:testCloneUnitTest :app:compileDebugAndroidTestKotlin --no-daemon
+  -Dorg.gradle.jvmargs="-Xmx4g"` to `/tmp/jvm-unit-tests.log`; the ledger
+  requires `:app:compileCloneKotlin`, `:app:compileCloneUnitTestKotlin` and
+  `:app:compileDebugAndroidTestKotlin`. `src/androidTest` currently emits **0**
   warnings; identical warnings emitted by clone/debug variant compiles are
   de-duplicated. The gate is fail-closed: empty logs or logs without Gradle
   `> Task` lines fail instead of reporting `0/53 OK`.
@@ -43,9 +46,10 @@ only shrink (regenerate + review the diff when fixed), never grow silently.
   edit, so global `allWarningsAsErrors` is not enabled in this particle.
   Instead the ledger fails CI on any new warning message or an extra instance
   in the same file; line/column shifts are ignored. Reductions are welcome.
-- Regenerate after a clean compile log:
-  `python3 scripts/check_kotlin_warnings.py --log /tmp/jvm.log --write-baseline config/lint/kotlin-warnings-baseline.json`
-- Gate: `python3 scripts/check_kotlin_warnings.py --log /tmp/jvm.log --baseline config/lint/kotlin-warnings-baseline.json`
+- Regenerate after a clean compile log
+  (`cd src/android && ./gradlew :app:testCloneUnitTest :app:compileDebugAndroidTestKotlin --no-daemon -Dorg.gradle.jvmargs="-Xmx4g" 2>&1 | tee /tmp/jvm-unit-tests.log`):
+  `python3 scripts/check_kotlin_warnings.py --log /tmp/jvm-unit-tests.log --write-baseline config/lint/kotlin-warnings-baseline.json`
+- Gate: `python3 scripts/check_kotlin_warnings.py --log /tmp/jvm-unit-tests.log --baseline config/lint/kotlin-warnings-baseline.json`
 
 ## Rust
 
