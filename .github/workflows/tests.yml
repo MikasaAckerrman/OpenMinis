@@ -24,6 +24,11 @@ name: Unit Tests
 # cargo fmt --check and cargo clippy --all-targets -- -D warnings. Swift has no
 # toolchain on ubuntu-latest: `swift` is intentionally skipped and marked [НП].
 #
+# [P-03] The `lint` job also runs the architecture policy gate (layers,
+# deep-import, cycles, max-file-lines, changed closure) and the gate-script
+# regression tests in scripts/tests/. The JVM job additionally compiles
+# androidTest Kotlin so the warning ledger covers main + unit test + androidTest.
+#
 # Branch protection / required status check is an OWNER-side repository
 # setting, not enforced by this file: without it a failing job does not block
 # merge.
@@ -101,14 +106,15 @@ jobs:
 
       # Full suite on purpose: no --tests filter here, unlike build.yml's
       # [quick] smoke list. A green run means every clone unit test passed.
-      # The log is teed for the P-02 Kotlin compiler-warning ledger step below.
+      # The log is teed for the P-02/P-03 Kotlin compiler-warning ledger below;
+      # compileDebugAndroidTestKotlin extends coverage to src/androidTest.
       - name: Run unit tests
         run: |
           set -o pipefail
           cd src/android
-          ./gradlew :app:testCloneUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4g" 2>&1 | tee /tmp/jvm-unit-tests.log
+          ./gradlew :app:testCloneUnitTest :app:compileDebugAndroidTestKotlin --no-daemon -Dorg.gradle.jvmargs="-Xmx4g" 2>&1 | tee /tmp/jvm-unit-tests.log
 
-      - name: Kotlin compiler warnings ledger (P-02)
+      - name: Kotlin compiler warnings ledger (P-02/P-03)
         if: always()
         run: |
           python3 scripts/check_kotlin_warnings.py \
@@ -188,10 +194,25 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      - name: Gate script regression tests (P-03)
+        run: |
+          python3 -m unittest discover -s scripts/tests -v
+
       - name: Dangerous Kotlin patterns baseline (P-02)
         run: |
           python3 scripts/check_dangerous_patterns.py \
             --baseline config/lint/dangerous-patterns-baseline.json
+
+      - name: Architecture policy + changed closure (P-03)
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE="$(git rev-parse HEAD~1 2>/dev/null || echo HEAD)"
+          fi
+          echo "changed-closure base: $BASE"
+          python3 scripts/check_architecture.py \
+            --baseline config/architecture/baseline.json \
+            --changed-from "$BASE"
 
       - name: Grant Gradle permission
         run: chmod +x src/android/gradlew

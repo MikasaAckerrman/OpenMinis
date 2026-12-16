@@ -15,6 +15,9 @@ CONFIG = REPO_ROOT / "config" / "lint"
 def main() -> int:
     dangerous = json.loads((CONFIG / "dangerous-patterns-baseline.json").read_text(encoding="utf-8"))
     warnings = json.loads((CONFIG / "kotlin-warnings-baseline.json").read_text(encoding="utf-8"))
+    arch_baseline = json.loads(
+        (CONFIG.parent / "architecture" / "baseline.json").read_text(encoding="utf-8")
+    )
     detekt_xml = (CONFIG / "detekt-baseline.xml").read_text(encoding="utf-8")
     detekt_ids = re.findall(r"<ID>([^<]+)</ID>", detekt_xml)
     detekt_rules = sorted({i.split(":", 1)[0] for i in detekt_ids})
@@ -24,15 +27,24 @@ def main() -> int:
     totals = dangerous["totals"]
     patterns = ", ".join(f"{k}={v}" for k, v in totals.items())
 
-    print("### Lint gate coverage (P-02)")
+    print("### Lint gate coverage (P-02/P-03)")
     print(f"- dangerous patterns: {len(totals)} patterns, {dangerous['files_scanned']} Kotlin files scanned, "
           f"{dangerous['grand_total']} legacy hits frozen ({patterns}); "
           "gate: `python3 scripts/check_dangerous_patterns.py --baseline config/lint/dangerous-patterns-baseline.json`")
     print(f"- detekt: 1.23.8 default config (`buildUponDefaultConfig=true`), {len(detekt_ids)} legacy findings "
           f"frozen across {len(detekt_rules)} rules; gate: `cd src/android && ./gradlew :app:detekt --no-daemon`")
     print(f"- Kotlin compiler warnings ledger: {warnings['total']} legacy warnings in "
-          f"{warnings['files_with_warnings']} files; gate: `scripts/check_kotlin_warnings.py` on the JVM job log "
-          "(new warning fails, line/column shifts ignored)")
+          f"{warnings['files_with_warnings']} files across main + unit test + androidTest; "
+          "gate: `scripts/check_kotlin_warnings.py` on the JVM job log "
+          "(new warning fails, line/column shifts ignored, empty/taskless log fail-closed)")
+    arch_counts = arch_baseline.get("summary", {}).get("by_rule", {})
+    kt_main = len(list((REPO_ROOT / "src/android/app/src/main/java").rglob("*.kt")))
+    print(f"- architecture (P-03): 5 rules (unmanaged-package, layer-direction, deep-import, cycles, "
+          f"max-file-lines=800), {kt_main} Kotlin files; {len(arch_baseline.get('exceptions', []))} "
+          f"legacy exceptions (layer={arch_counts.get('layer-direction', 0)}, "
+          f"cycles={arch_counts.get('cycles', 0)}, size={arch_counts.get('max-file-lines', 0)}); "
+          "gate: `python3 scripts/check_architecture.py --baseline config/architecture/baseline.json` "
+          "+ changed closure; tests: `python3 -m unittest discover -s scripts/tests -v`")
     print(f"- Rust: miniscore ({rust_core} .rs files) + minisd ({rust_daemon} .rs files); "
           "gates: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` "
           "(miniscore also `--features jni`)")
