@@ -14,7 +14,7 @@ plugins {
 // PUBLISH_MANIFEST.yml so it is never synced; the public repo ships only
 // `provider-customization.properties.example` (empty values). A build without a
 // configured value compiles fine but fails at runtime the first time the
-// value is required (see ClaudeOAuthManager). See docs/PUBLISH_POLICY.md.
+// value is required (see ClaudeOAuthManager).
 val appCustomization = Properties().apply {
     val f = rootProject.file("app/provider-customization.properties")
     if (f.exists()) f.inputStream().use { load(it) }
