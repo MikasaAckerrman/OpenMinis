@@ -1,24 +1,36 @@
 name: Unit Tests
 
-# [T-test-only-ci] Test verification WITHOUT building any APK.
+# [T-test-only-ci][P-01] Mandatory full JVM + Rust gate on every code push /
+# pull request, WITHOUT building any APK (G3):
 #
-# Runs the JVM unit-test gate WITHOUT building any APK: the COMPLETE
-# :app:testCloneUnitTest suite (no --tests filter — unlike build.yml's
-# [quick] smoke list), with the same proven-green setup steps, and stops
-# there: no assembleClone, no artifact upload. This exists so the agent
-# workflow can be "verify the code works BEFORE the user authorizes an
-# APK build":
-#
-#   - push with `[test]` in the commit message, or
+#   - push to any branch (including feature branches), except docs/assets-only
+#     changes filtered by paths-ignore
+#   - pull_request
 #   - manual workflow_dispatch
 #
-# build.yml is untouched: it still only fires on `[quick]`, which stays
-# reserved for pushes the user has authorized to produce an installable APK.
+# The JVM job always runs the COMPLETE :app:testCloneUnitTest suite (no
+# --tests filter — unlike build.yml's [quick] smoke list), with the same
+# proven-green setup steps, and stops there: no assembleClone, no APK artifact
+# upload. No commit-message marker is required. The Rust jobs (miniscore +
+# minisd daemon) run on the same push/PR triggers.
+#
+# build.yml is separate: [quick] is an explicitly marked smoke + APK path
+# (not a full gate); [full] runs the COMPLETE JVM suite + APK. A plain push/PR
+# without markers never builds an APK.
+#
+# Branch protection / required status check is an OWNER-side repository
+# setting, not enforced by this file: without it a failing job does not block
+# merge.
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/message-rewrite-visual]
+    branches: ['**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'assets/**'
+  pull_request:
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -29,7 +41,6 @@ jobs:
     name: JVM unit tests (no APK)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: contains(github.event.head_commit.message, '[test]') || github.event_name == 'workflow_dispatch'
 
     steps:
       - name: Checkout repository
@@ -89,6 +100,31 @@ jobs:
           cd src/android
           ./gradlew :app:testCloneUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"
 
+      - name: Unit test summary (suites / tests counts)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob('src/android/app/build/test-results/testCloneUnitTest/TEST-*.xml')
+          suites = tests = failures = errors = skipped = 0
+          for path in files:
+              root = ET.parse(path).getroot()
+              suites += 1
+              tests += int(root.attrib.get('tests', 0))
+              failures += int(root.attrib.get('failures', 0))
+              errors += int(root.attrib.get('errors', 0))
+              skipped += int(root.attrib.get('skipped', 0))
+          line = f'JVM test results: suites={suites} tests={tests} failures={failures} errors={errors} skipped={skipped}'
+          print(line)
+          summary = os.environ.get('GITHUB_STEP_SUMMARY')
+          if summary:
+              with open(summary, 'a', encoding='utf-8') as fh:
+                  fh.write(f'### {line}\n')
+          PY
+
       - name: Upload unit test report on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -99,12 +135,11 @@ jobs:
 
   # [M-R1] The Rust daemon's gate: request parsing, Bearer validation,
   # JSON-RPC dispatch and a real-socket roundtrip — host cargo test, no
-  # Android SDK, no NDK. Same [test]/dispatch gate as the JVM job.
+  # Android SDK, no NDK. Same push/PR/dispatch triggers as the JVM job.
   rustcore:
     name: Rust core tests (miniscore)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: contains(github.event.head_commit.message, '[test]') || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -160,7 +195,6 @@ jobs:
     name: Rust daemon tests (minisd)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: contains(github.event.head_commit.message, '[test]') || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

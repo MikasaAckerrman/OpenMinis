@@ -7,7 +7,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, feat/message-rewrite-visual]
-    # Trigger on [quick] marker in commit message
+    # [P-01] [quick] is an explicitly marked smoke + APK path (job-level if),
+    # [full] is the complete JVM suite + APK. A plain push/PR without markers
+    # runs tests.yml (full JVM + Rust, no APK) and skips this build job.
     #
     # NOTE: `paths-ignore` also filters out commits that touch NO files at all,
     # so an empty commit cannot be used to re-trigger a run — GitHub skips the
@@ -19,13 +21,15 @@ on:
 
 jobs:
   build:
-    name: Build arm64 Clone APK
+    name: Build arm64 Clone APK ([quick] smoke — не полный гейт; полный JVM — tests.yml)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     
-    # Only run if commit message contains [quick] (smoke gate + build) or
-    # [full] (COMPLETE unit-test suite + build — no --tests filter) or
-    # manual dispatch (dispatch = [quick] semantics).
+    # [P-01] Only run if commit message contains [quick] (explicitly marked
+    # smoke + build — NOT a full gate) or [full] (COMPLETE unit-test suite +
+    # build — no --tests filter) or manual dispatch (dispatch = [quick]
+    # semantics). Plain push/PR without markers skips this job and never
+    # builds an APK.
     if: contains(github.event.head_commit.message, '[quick]') || contains(github.event.head_commit.message, '[full]') || github.event_name == 'workflow_dispatch'
     
     steps:
@@ -196,6 +200,11 @@ jobs:
       # pure-JVM and finish in seconds, and they run BEFORE the APK build so a
       # broken invariant fails fast instead of after a 5-minute assemble.
       #
+      # [P-01] The filtered [quick] list below is an explicitly marked smoke/APK
+      # path — NOT the full gate. The COMPLETE :app:testCloneUnitTest suite runs
+      # unfiltered in tests.yml on every push/PR. [full] below keeps its
+      # existing complete-suite + APK semantics.
+      #
       # Scoped to the agent/offload suites on purpose. Turning the gate on
       # revealed 39 tests that were already red before this step existed:
       #   OpenAIProviderTest     11 — TransientError "Server returned an empty
@@ -251,7 +260,6 @@ jobs:
             --tests 'com.openminis.app.data.MessageTimestampTest' \
             --tests 'com.openminis.app.agent.EngineeringDisciplineTest' \
             --tests 'com.openminis.app.ui.chat.ResidentEvictionPolicyTest' \
-            --tests 'com.openminis.app.ui.chat.VmCacheLruTest' \
             --tests 'com.openminis.app.provider.QuotaErrorDetectionTest' \
             --tests 'com.openminis.app.provider.AnthropicProviderTest' \
             --tests 'com.openminis.app.provider.ContentFilterDetectionTest' \
@@ -264,7 +272,6 @@ jobs:
             --tests 'com.openminis.app.logging.AppLoggerFormattersCacheTest' \
             --tests 'com.openminis.app.logging.AppLoggerTailDedupTest' \
             --tests 'com.openminis.app.ui.chat.PartialJsonToolArgsTest' \
-            --tests 'com.openminis.app.ui.chat.VmCacheLruTest' \
             --tests 'com.openminis.app.ui.chat.PartsJsonCacheTest' \
             --tests 'com.openminis.app.ui.chat.AgentModePrefsTest' \
             --tests 'com.openminis.app.offload.AgentRunProgressTest' \
