@@ -34,6 +34,11 @@ only shrink (regenerate + review the diff when fixed), never grow silently.
 - Measured 16.12.2026 with a clean rerun compile
   (`:app:compileCloneKotlin :app:compileCloneUnitTestKotlin --rerun-tasks`):
   **53** legacy Kotlin compiler warnings (52 main + 1 test) in **35** files.
+  [P-03] Coverage now includes all three source sets: `:app:compileDebugAndroidTestKotlin`
+  is required in the CI log/ledger and `src/androidTest` currently emits **0**
+  warnings; identical warnings emitted by clone/debug variant compiles are
+  de-duplicated. The gate is fail-closed: empty logs or logs without Gradle
+  `> Task` lines fail instead of reporting `0/53 OK`.
 - Reason: the warnings include UI/protected legacy files that P-02 must not
   edit, so global `allWarningsAsErrors` is not enabled in this particle.
   Instead the ledger fails CI on any new warning message or an extra instance

@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """[P-02] Kotlin compiler-warning ledger gate.
 
-The project has 53 legacy Kotlin compiler warnings (52 main + 1 unit test)
-measured on 16.12.2026. Enabling `allWarningsAsErrors` globally would require
-touching legacy UI/protected files in P-02, so this gate freezes the old
-warnings in a ledger instead: any new warning message (or an extra instance
-of an existing message in the same file) fails CI. Line/column shifts are
-ignored so unrelated edits do not trip the ledger. Removing warnings is
+The project has 53 legacy Kotlin compiler warnings (52 main + 1 unit test +
+0 androidTest) measured on 16.12.2026. Enabling `allWarningsAsErrors` globally
+would require touching legacy UI/protected files in P-02, so this gate freezes
+the old warnings in a ledger instead: any new warning message (or an extra
+instance of an existing message in the same file) fails CI. Line/column shifts
+are ignored so unrelated edits do not trip the ledger. Removing warnings is
 welcome and makes the ledger shrink.
+
+[P-03] Coverage includes all three Kotlin source sets: main, unit test and
+androidTest (`:app:compileDebugAndroidTestKotlin`). Identical warnings emitted
+by two variant compiles of the same source location are de-duplicated. The
+gate is fail-closed: an empty log or a log without any Gradle `> Task` lines is
+an error, never a silent `0/53 OK`.
 
 Usage:
   python3 scripts/check_kotlin_warnings.py --log /tmp/jvm.log \
@@ -27,7 +33,11 @@ APP_MARKER = "src/android/app/"
 WARNING_RE = re.compile(r"^w: (?:file://)?(.+?):(\d+):(\d+) (.*)$")
 TASK_RE = re.compile(r"^> Task (:[A-Za-z0-9_:]+)(?:\s+(.*))?$")
 SKIPPED_STATUS = {"UP-TO-DATE", "FROM-CACHE", "SKIPPED", "NO-SOURCE"}
-REQUIRED_TASKS = (":app:compileCloneKotlin", ":app:compileCloneUnitTestKotlin")
+REQUIRED_TASKS = (
+    ":app:compileCloneKotlin",
+    ":app:compileCloneUnitTestKotlin",
+    ":app:compileDebugAndroidTestKotlin",
+)
 
 
 def normalize_path(raw: str) -> str:
@@ -38,6 +48,7 @@ def normalize_path(raw: str) -> str:
 
 def parse_log(text: str) -> tuple:
     warnings = []
+    seen_warnings = set()
     executed_tasks = set()
     gradle_tasks_seen = False
     for line in text.splitlines():
@@ -55,6 +66,11 @@ def parse_log(text: str) -> tuple:
         rel = normalize_path(raw_path)
         if not rel.startswith("src/android/app/src/"):
             continue
+        key = (rel, int(line_no), int(col_no), message.strip())
+        if key in seen_warnings:
+            # clone/debug variant compiles report the same source location twice
+            continue
+        seen_warnings.add(key)
         warnings.append({
             "file": rel,
             "line": int(line_no),
@@ -82,15 +98,16 @@ def baseline_document(summary: dict) -> dict:
         "schema": 1,
         "created_at": "2026-12-16",
         "reason": (
-            "Legacy Kotlin compiler warnings captured in P-02 before enabling the CI gate. "
-            "Global allWarningsAsErrors is intentionally not enabled in P-02 because the "
-            "53 existing warnings include UI/protected files that this particle must not edit. "
-            "This ledger fails CI on any new warning; line/column shifts are ignored. "
-            "Reduce entries as warnings are fixed; never add entries without review."
+            "Legacy Kotlin compiler warnings captured in P-02 before enabling the CI gate; "
+            "P-03 extends coverage to all three source sets (main, unit test, androidTest; "
+            "androidTest currently emits 0 warnings). Global allWarningsAsErrors is not "
+            "enabled because the 53 existing warnings include UI/protected files. This "
+            "ledger fails CI on any new warning; line/column shifts are ignored. Reduce "
+            "entries as warnings are fixed; never add entries without review."
         ),
         "command": (
-            "./gradlew :app:compileCloneKotlin :app:compileCloneUnitTestKotlin "
-            "--rerun-tasks --no-daemon -Dorg.gradle.jvmargs=\"-Xmx4g\" --console=plain"
+            "./gradlew :app:testCloneUnitTest :app:compileDebugAndroidTestKotlin "
+            "--no-daemon -Dorg.gradle.jvmargs=\"-Xmx4g\" (clean/rerun so compile tasks execute)"
         ),
         "total": summary["total"],
         "files_with_warnings": summary["by_file"],
@@ -101,13 +118,13 @@ def baseline_document(summary: dict) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", required=True, type=Path,
-                    help="Gradle build/test log captured from a run that compiled both Kotlin tasks")
+                    help="Gradle log captured from a run that compiled all three required Kotlin tasks")
     ap.add_argument("--baseline", type=Path, default=None,
                     help="ledger JSON to compare against")
     ap.add_argument("--write-baseline", type=Path, default=None, metavar="PATH",
                     help="write current warnings as a baseline JSON file")
     ap.add_argument("--allow-skipped-compile", action="store_true",
-                    help="do not fail if the two required compile tasks did not execute")
+                    help="do not fail if required compile tasks did not execute (log still needs > Task lines)")
     args = ap.parse_args()
 
     try:
@@ -117,8 +134,15 @@ def main() -> int:
         return 1
 
     warnings, executed, tasks_seen = parse_log(text)
+    if not tasks_seen:
+        print(
+            "WARNING LEDGER ERROR: log has no Gradle '> Task' lines "
+            "(empty or truncated log); refusing to report 0 warnings",
+            file=sys.stderr,
+        )
+        return 1
     missing = [t for t in REQUIRED_TASKS if t not in executed]
-    if missing and tasks_seen and not args.allow_skipped_compile:
+    if missing and not args.allow_skipped_compile:
         print(
             "WARNING LEDGER ERROR: required compile task(s) did not execute in log: "
             + ", ".join(missing)
