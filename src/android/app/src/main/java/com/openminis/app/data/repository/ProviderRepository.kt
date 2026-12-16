@@ -196,6 +196,27 @@ class ProviderRepository(private val context: Context) {
     private val _configLoaded = MutableStateFlow(false)
     val configLoaded: StateFlow<Boolean> = _configLoaded.asStateFlow()
 
+    /**
+     * Lock guarding all mutate-and-save sequences against concurrent writers
+     * (notably the `for instance in enabled { scope.launch { autoRefreshModels(...) } }`
+     * fan-out in [refreshAllModelsIfNeeded] / [triggerBackgroundRefreshIfStale]).
+     *
+     * Without this lock, two parallel `replaceEntries(instanceA, …)` and
+     * `replaceEntries(instanceB, …)` calls share the same `_config.value`
+     * reference (its inner ArrayLists are the same objects across reads),
+     * so one's `removeAll` / `addAll` runs while the other's `saveConfig`
+     * is mid-`Json.encodeToString` — that's the
+     * `ConcurrentModificationException → ArrayList.next` crash captured on
+     * Pixel 6 / 4a.
+     *
+     * MUST stay declared before [init]: the loader coroutine launched in
+     * [init] acquires it on Dispatchers.IO and can run before the constructor
+     * reaches the end of the class body. Declared later, it is still null on a
+     * loaded runner → NPE at `synchronized(configLock)` → [configLoadComplete]
+     * is never completed and `awaitConfigLoaded()` hangs forever.
+     */
+    private val configLock = Any()
+
     /** Internal scope for the one-shot async config load. */
     private val loadScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
@@ -227,19 +248,29 @@ class ProviderRepository(private val context: Context) {
 
     init {
         loadScope.launch {
-            val loaded = loadConfig()
-            synchronized(configLock) {
-                // Only adopt the disk config if nothing has written in the
-                // meantime. A write during the load window (rare — writes come
-                // from user/refresh actions that themselves need config) flips
-                // _configLoaded true and takes precedence; we must not clobber
-                // it with the stale on-disk snapshot.
-                if (!_configLoaded.value) {
-                    _config.value = loaded
-                    _configLoaded.value = true
+            val loaded = try {
+                loadConfig()
+            } catch (e: Exception) {
+                // A failed load must not strand awaitConfigLoaded() waiters:
+                // complete below and leave the empty placeholder in place.
+                android.util.Log.w("ProviderRepo", "initial config load failed: ${e.message}")
+                null
+            }
+            if (loaded != null) {
+                synchronized(configLock) {
+                    // Only adopt the disk config if nothing has written in the
+                    // meantime. A write during the load window (rare — writes come
+                    // from user/refresh actions that themselves need config) flips
+                    // _configLoaded true and takes precedence; we must not clobber
+                    // it with the stale on-disk snapshot.
+                    if (!_configLoaded.value) {
+                        _config.value = loaded
+                        _configLoaded.value = true
+                    }
                 }
             }
             if (!configLoadComplete.isCompleted) configLoadComplete.complete(Unit)
+            if (loaded == null) return@launch
             // [T-android-provider-voice] Reconcile voice-template seeds after
             // the initial load (add new template models, drop retired seeds,
             // heal corrupted modality). Mirrors iOS ProviderConfigStore.init.
@@ -259,21 +290,6 @@ class ProviderRepository(private val context: Context) {
             }
         }
     }
-
-    /**
-     * Lock guarding all mutate-and-save sequences against concurrent writers
-     * (notably the `for instance in enabled { scope.launch { autoRefreshModels(...) } }`
-     * fan-out in [refreshAllModelsIfNeeded] / [triggerBackgroundRefreshIfStale]).
-     *
-     * Without this lock, two parallel `replaceEntries(instanceA, …)` and
-     * `replaceEntries(instanceB, …)` calls share the same `_config.value`
-     * reference (its inner ArrayLists are the same objects across reads),
-     * so one's `removeAll` / `addAll` runs while the other's `saveConfig`
-     * is mid-`Json.encodeToString` — that's the
-     * `ConcurrentModificationException → ArrayList.next` crash captured on
-     * Pixel 6 / 4a.
-     */
-    private val configLock = Any()
 
     private fun loadConfig(): ProviderConfig = runBlocking { loadConfigSuspending() }
 

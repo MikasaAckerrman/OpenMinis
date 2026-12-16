@@ -91,7 +91,9 @@ class ContextOverheadAuditTest {
             .build()
         val chatRepo = ChatRepository(db.chatDao())
         val providerRepo = ProviderRepository(ctx)
-        runBlocking { providerRepo.awaitConfigLoaded() }
+        runBlocking {
+            kotlinx.coroutines.withTimeout(10_000) { providerRepo.awaitConfigLoaded() }
+        }
         val vm = ChatViewModel(
             sessionId = "__new__overhead-audit",
             chatRepository = chatRepo,
