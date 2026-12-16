@@ -18,6 +18,12 @@ name: Unit Tests
 # (not a full gate); [full] runs the COMPLETE JVM suite + APK. A plain push/PR
 # without markers never builds an APK.
 #
+# [P-02] Additional gates: the JVM job checks Kotlin compiler warnings against
+# config/lint/kotlin-warnings-baseline.json; the `lint` job checks dangerous
+# Kotlin patterns + detekt with legacy baselines (no APK); the Rust jobs run
+# cargo fmt --check and cargo clippy --all-targets -- -D warnings. Swift has no
+# toolchain on ubuntu-latest: `swift` is intentionally skipped and marked [НП].
+#
 # Branch protection / required status check is an OWNER-side repository
 # setting, not enforced by this file: without it a failing job does not block
 # merge.
@@ -95,10 +101,19 @@ jobs:
 
       # Full suite on purpose: no --tests filter here, unlike build.yml's
       # [quick] smoke list. A green run means every clone unit test passed.
+      # The log is teed for the P-02 Kotlin compiler-warning ledger step below.
       - name: Run unit tests
         run: |
+          set -o pipefail
           cd src/android
-          ./gradlew :app:testCloneUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"
+          ./gradlew :app:testCloneUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4g" 2>&1 | tee /tmp/jvm-unit-tests.log
+
+      - name: Kotlin compiler warnings ledger (P-02)
+        if: always()
+        run: |
+          python3 scripts/check_kotlin_warnings.py \
+            --log /tmp/jvm-unit-tests.log \
+            --baseline config/lint/kotlin-warnings-baseline.json
 
       - name: Unit test summary (suites / tests counts)
         if: always()
@@ -133,6 +148,64 @@ jobs:
           path: src/android/app/build/reports/tests/
           retention-days: 7
 
+  # [P-02] Static-analysis gates (no APK, no native/proot build needed).
+  lint:
+    name: Lint / dangerous-pattern / detekt gates (no APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 17
+          cache: gradle
+
+      - name: "Setup Android SDK (manual, action v3 has dead tools package)"
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
+          echo "sdkmanager at: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null 2>&1
+          "$SDKMANAGER" --list_installed | head -20
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Dangerous Kotlin patterns baseline (P-02)
+        run: |
+          python3 scripts/check_dangerous_patterns.py \
+            --baseline config/lint/dangerous-patterns-baseline.json
+
+      - name: Grant Gradle permission
+        run: chmod +x src/android/gradlew
+
+      - name: detekt analysis with legacy baseline (P-02)
+        run: |
+          cd src/android
+          ./gradlew :app:detekt --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"
+
+      - name: Lint gate rule coverage report
+        if: always()
+        run: |
+          python3 scripts/lint_coverage_report.py | tee -a "$GITHUB_STEP_SUMMARY"
+
   # [M-R1] The Rust daemon's gate: request parsing, Bearer validation,
   # JSON-RPC dispatch and a real-socket roundtrip — host cargo test, no
   # Android SDK, no NDK. Same push/PR/dispatch triggers as the JVM job.
@@ -146,11 +219,28 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/native/miniscore
+
+      - name: cargo fmt --check
+        run: |
+          cd src/native/miniscore
+          cargo fmt --check
+
+      - name: cargo clippy --all-targets -- -D warnings
+        run: |
+          cd src/native/miniscore
+          cargo clippy --all-targets -- -D warnings
+
+      - name: cargo clippy --all-targets --features jni -- -D warnings
+        run: |
+          cd src/native/miniscore
+          cargo clippy --all-targets --features jni -- -D warnings
 
       - name: cargo test
         run: |
@@ -201,13 +291,36 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/native/minisd
 
+      - name: cargo fmt --check
+        run: |
+          cd src/native/minisd
+          cargo fmt --check
+
+      - name: cargo clippy --all-targets -- -D warnings
+        run: |
+          cd src/native/minisd
+          cargo clippy --all-targets -- -D warnings
+
       - name: cargo test
         run: |
           cd src/native/minisd
           cargo test
+
+  # [P-02] Honest [НП]: ubuntu-latest has no swiftc/Xcode, so the Swift
+  # warnings-as-errors / strict-concurrency gate cannot run here. The job is
+  # intentionally skipped and named [НП] — never reported as a green gate.
+  swift:
+    name: Swift gate [НП] (no macOS runner/toolchain; not green)
+    runs-on: ubuntu-latest
+    if: ${{ false }}
+    steps:
+      - name: Swift gate status
+        run: echo "Swift warnings-as-errors / strict-concurrency gate is [НП] on Linux"
