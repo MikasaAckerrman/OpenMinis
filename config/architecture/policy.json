@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "root": "src/android/app/src/main/java",
+  "package_root": "com.openminis.app",
+  "exception_expires": "2027-06-30",
+  "layers": [
+    {
+      "name": "common",
+      "rank": 0,
+      "packages": ["shared", "util", "logging", "i18n", "crash"]
+    },
+    {
+      "name": "data",
+      "rank": 1,
+      "packages": ["data"]
+    },
+    {
+      "name": "core",
+      "rank": 2,
+      "packages": [
+        "accessibility", "agent", "auth", "browser", "config", "daemon",
+        "debug", "deeplink", "diagnostics", "engine", "feedback", "mcp",
+        "memory", "nativecore", "network", "notification", "offload",
+        "power", "provider", "sandbox", "scheduled", "service", "share",
+        "speech", "terminal", "tools", "translate", "webapp"
+      ]
+    },
+    {
+      "name": "entry",
+      "rank": 3,
+      "packages": ["", "ui"]
+    }
+  ],
+  "rules": {
+    "unmanaged-package": true,
+    "layer-direction": true,
+    "deep-import": {
+      "max_cross_domain_subpackage_depth": 1
+    },
+    "cycles": true,
+    "max-file-lines": {
+      "limit": 800
+    }
+  },
+  "ignore_imports": [
+    "com.openminis.app.R",
+    "com.openminis.app.BuildConfig"
+  ]
+}

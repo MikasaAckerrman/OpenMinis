@@ -1,0 +1,819 @@
+{
+  "schema": 1,
+  "created_at": "2026-12-16",
+  "updated_at": "2026-12-16",
+  "reason": "P-03 architecture legacy ledger: explicit exceptions for pre-existing layer/deep-import/cycle/size debt. The gate fails on any violation not listed here or exceeding its ceiling; entries may shrink, never grow without a reviewed baseline update. Exceptions expire so debt is revisited.",
+  "policy": "config/architecture/policy.json",
+  "exceptions": [
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/config/ConfigBuiltins.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-001"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/data/CompactRouteOrder.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-002"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/data/ContextCodec.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 3,
+      "id": "ARCH-LAYER-003"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/data/ContextNative.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 3,
+      "id": "ARCH-LAYER-004"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/data/repository/ProviderRepository.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 5,
+      "id": "ARCH-LAYER-005"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/debug/BrowserDebugMethods.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-006"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/debug/ChatDebugMethods.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-007"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/debug/ChatMutationMethods.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 2,
+      "id": "ARCH-LAYER-008"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/debug/DeletedMessagesMethods.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-009"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/debug/HeadlessChatRunner.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 5,
+      "id": "ARCH-LAYER-010"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/debug/ProviderDebugMethods.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-011"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/debug/ProviderMutationMethods.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-012"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/deeplink/DeepLinkHandler.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-013"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/i18n/LocaleWrap.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 2,
+      "id": "ARCH-LAYER-014"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/notification/ConfigConfirmNotifier.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-015"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/offload/AgentGraphRunner.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-016"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/offload/SubagentExecutor.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-017"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/offload/TurnMemoryDistiller.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-018"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/sandbox/offload/BrowserUseOffloadHandler.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-019"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/scheduled/ScheduledAgentRunner.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-020"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/service/AgentForegroundService.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-021"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/service/SessionPurge.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 2,
+      "id": "ARCH-LAYER-022"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/service/ToolOverlayController.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-023"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/speech/ProviderSpeechRecognitionEngine.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-024"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/speech/ReadAloudPlayer.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-025"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/speech/correction/VoiceCorrection.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-026"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/webapp/AddToHomeSheet.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 1,
+      "id": "ARCH-LAYER-027"
+    },
+    {
+      "rule": "layer-direction",
+      "paths": [
+        "com/openminis/app/webapp/WebAppActivity.kt"
+      ],
+      "reason": "Legacy cross-layer import frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "max_count": 2,
+      "id": "ARCH-LAYER-028"
+    },
+    {
+      "rule": "cycles",
+      "paths": [
+        "com/openminis/app/MinisApp.kt",
+        "com/openminis/app/sandbox/offload/BrowserUseOffloadHandler.kt"
+      ],
+      "reason": "Legacy import cycle frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "id": "ARCH-CYCLE-001"
+    },
+    {
+      "rule": "cycles",
+      "paths": [
+        "com/openminis/app/deeplink/DeepLinkHandler.kt",
+        "com/openminis/app/ui/navigation/AppNavigation.kt"
+      ],
+      "reason": "Legacy import cycle frozen in P-03; the exception may shrink, never grow. Refactor in a separate particle.",
+      "expires": "2027-06-30",
+      "id": "ARCH-CYCLE-002"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/MinisApp.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1287,
+      "id": "ARCH-SIZE-001"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/browser/BrowserTabPool.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1314,
+      "id": "ARCH-SIZE-002"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/browser/BrowserUseManager.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1847,
+      "id": "ARCH-SIZE-003"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/config/ConfigBridge.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 961,
+      "id": "ARCH-SIZE-004"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/config/ConfigBuiltins.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1092,
+      "id": "ARCH-SIZE-005"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/crash/CrashFrequencyDetector.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 920,
+      "id": "ARCH-SIZE-006"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/data/db/ChatDao.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 815,
+      "id": "ARCH-SIZE-007"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/data/repository/ChatRepository.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1115,
+      "id": "ARCH-SIZE-008"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/data/repository/MemoryRepository.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 938,
+      "id": "ARCH-SIZE-009"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/data/repository/ProviderRepository.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 2756,
+      "id": "ARCH-SIZE-010"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/data/repository/SkillRepository.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1660,
+      "id": "ARCH-SIZE-011"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/debug/DebugMethodRegistry.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1079,
+      "id": "ARCH-SIZE-012"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/debug/DebugRPCHandler.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1897,
+      "id": "ARCH-SIZE-013"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/debug/HeadlessChatRunner.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 837,
+      "id": "ARCH-SIZE-014"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/offload/AgentGraphRunner.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1580,
+      "id": "ARCH-SIZE-015"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/offload/SubagentExecutor.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 2050,
+      "id": "ARCH-SIZE-016"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/provider/anthropic/AnthropicProvider.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1309,
+      "id": "ARCH-SIZE-017"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/provider/openai/OpenAIProvider.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 3537,
+      "id": "ARCH-SIZE-018"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/sandbox/PRootKernel.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1126,
+      "id": "ARCH-SIZE-019"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/sandbox/offload/AccessibilityOffloadHandler.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1119,
+      "id": "ARCH-SIZE-020"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/sandbox/offload/ModelUseOffloadHandler.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1815,
+      "id": "ARCH-SIZE-021"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/sandbox/offload/PhotosOffloadHandler.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1008,
+      "id": "ARCH-SIZE-022"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/sandbox/offload/ShizukuOffloadHandler.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1278,
+      "id": "ARCH-SIZE-023"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/service/AgentForegroundService.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1124,
+      "id": "ARCH-SIZE-024"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/service/SessionOverlayView.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1182,
+      "id": "ARCH-SIZE-025"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatAssistantMessageUI.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1480,
+      "id": "ARCH-SIZE-026"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatComposerWidgets.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1175,
+      "id": "ARCH-SIZE-027"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatFlatItems.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1221,
+      "id": "ARCH-SIZE-028"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatMiscViews.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1188,
+      "id": "ARCH-SIZE-029"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatModelPickerSheet.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1240,
+      "id": "ARCH-SIZE-030"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 6955,
+      "id": "ARCH-SIZE-031"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatToolDetailUI.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1640,
+      "id": "ARCH-SIZE-032"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatUserMessageUI.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 856,
+      "id": "ARCH-SIZE-033"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/ChatViewModel.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 19196,
+      "id": "ARCH-SIZE-034"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/MinisTextKitGesture.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 979,
+      "id": "ARCH-SIZE-035"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/MinisTextKitSelection.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1220,
+      "id": "ARCH-SIZE-036"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/StreamingMarkdownText.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 3620,
+      "id": "ARCH-SIZE-037"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/chat/voice/InlineVoiceInputPanel.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1073,
+      "id": "ARCH-SIZE-038"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/markdown/MarkdownText.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 984,
+      "id": "ARCH-SIZE-039"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/navigation/AppNavigation.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1295,
+      "id": "ARCH-SIZE-040"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/sandbox/FilePreviewScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1280,
+      "id": "ARCH-SIZE-041"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/sandbox/MirrorSettingsScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 823,
+      "id": "ARCH-SIZE-042"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/scheduled/ScheduledTaskEditScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 853,
+      "id": "ARCH-SIZE-043"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/sessions/SessionListScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 2043,
+      "id": "ARCH-SIZE-044"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/settings/AddProviderScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1129,
+      "id": "ARCH-SIZE-045"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/settings/BackgroundSettingsScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 837,
+      "id": "ARCH-SIZE-046"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/settings/MCPIntegrationsScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1185,
+      "id": "ARCH-SIZE-047"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/settings/ModelGroupsScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 967,
+      "id": "ARCH-SIZE-048"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/settings/ProviderDetailScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1262,
+      "id": "ARCH-SIZE-049"
+    },
+    {
+      "rule": "max-file-lines",
+      "paths": [
+        "com/openminis/app/ui/settings/SkillsManagementScreen.kt"
+      ],
+      "reason": "Legacy oversized Kotlin file frozen in P-03; line count is a ratchet ceiling and may shrink, never grow.",
+      "expires": "2027-06-30",
+      "max_lines": 1227,
+      "id": "ARCH-SIZE-050"
+    }
+  ],
+  "summary": {
+    "total_exceptions": 80,
+    "by_rule": {
+      "layer-direction": 28,
+      "deep-import": 0,
+      "unmanaged-package": 0,
+      "cycles": 2,
+      "max-file-lines": 50
+    }
+  }
+}
