@@ -310,6 +310,9 @@ def scan_sources(root: Path, policy: dict) -> dict:
             if import_path.endswith(".*"):
                 target_pkg = resolve_target_package(import_path, known_packages)
                 if target_pkg:
+                    if import_path[:-2] != target_pkg:
+                        unresolved_internal.append({"file": rel, "import": import_path})
+                        continue
                     for target in package_files[target_pkg]:
                         if target != rel:
                             edges[rel].add(target)
@@ -333,6 +336,13 @@ def scan_sources(root: Path, policy: dict) -> dict:
                 continue
             target_pkg = resolve_target_package(import_path, known_packages)
             if target_pkg:
+                remainder = import_path[len(target_pkg) + 1:] if import_path != target_pkg else ""
+                if "." in remainder:
+                    # The longest known package prefix still leaves an unknown
+                    # package segment before the symbol: do not silently fall
+                    # back to a shorter package (which could hide the target).
+                    unresolved_internal.append({"file": rel, "import": import_path})
+                    continue
                 fallback_imports.append({"file": rel, "import": import_path, "package": target_pkg})
                 for target in package_files[target_pkg]:
                     if target != rel:
@@ -507,19 +517,20 @@ def validate_exceptions(exceptions: list, today: date) -> list:
                 errors.append(f"exception {exc_id}: duplicate exception for {rule} {paths}")
             seen_keys.add(key)
         expires = exc.get("expires")
-        if expires is not None:
-            if not isinstance(expires, str):
-                errors.append(f"exception {exc_id}: expires must be an ISO date or null")
+        if expires is None:
+            errors.append(f"exception {exc_id}: expires is required (ISO date)")
+        elif not isinstance(expires, str):
+            errors.append(f"exception {exc_id}: expires must be an ISO date")
+        else:
+            try:
+                expiry = date.fromisoformat(expires)
+            except ValueError:
+                errors.append(f"exception {exc_id}: invalid expires date {expires!r}")
             else:
-                try:
-                    expiry = date.fromisoformat(expires)
-                except ValueError:
-                    errors.append(f"exception {exc_id}: invalid expires date {expires!r}")
-                else:
-                    if expiry < today:
-                        errors.append(
-                            f"exception {exc_id}: expired on {expires}; review and remove or renew it"
-                        )
+                if expiry < today:
+                    errors.append(
+                        f"exception {exc_id}: expired on {expires}; review and remove or renew it"
+                    )
     return errors
 
 
@@ -897,6 +908,17 @@ def main() -> int:
             return 1
 
     evaluation = evaluate(analysis, exceptions, date.today())
+    for item in scan["unresolved_internal"]:
+        evaluation["violations"].append({
+            "rule": "unresolved-import",
+            "paths": [item["file"]],
+            "current": 1,
+            "allowed": 0,
+            "message": (
+                "internal import does not resolve to a known scanned package/symbol: "
+                f"{item['import']}"
+            ),
+        })
     failed = bool(evaluation["violations"] or evaluation["schema_errors"])
     report = {
         "status": "failed" if failed else "ok",

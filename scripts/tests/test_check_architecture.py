@@ -303,6 +303,58 @@ class TestArchitectureGate(unittest.TestCase):
             self.assertEqual(failed.returncode, 1)
             self.assertTrue(any("expired" in e for e in report["schema_errors"]))
 
+    def test_missing_or_null_expires_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root, policy, baseline = make_clean_fixture(tmp_path)
+            for name, extra in (("missing", {}), ("null", {"expires": None})):
+                exc = {
+                    "id": "ARCH-CYCLE-001",
+                    "rule": "cycles",
+                    "paths": ["a.kt", "b.kt"],
+                    "reason": "fixture without valid expiry",
+                    **extra,
+                }
+                baseline.write_text(
+                    json.dumps({"schema": 1, "exceptions": [exc]}), encoding="utf-8"
+                )
+                failed, report = self.run_arch(
+                    root, policy, "--baseline", baseline, "--json"
+                )
+                self.assertEqual(failed.returncode, 1, name)
+                self.assertTrue(
+                    any("expires is required" in e for e in report["schema_errors"]),
+                    name,
+                )
+
+    def test_unresolved_internal_import_fails_then_recovers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root, policy, baseline = make_clean_fixture(tmp_path)
+            self.assertEqual(
+                self.run_arch(root, policy, "--write-baseline", baseline)[0].returncode, 0
+            )
+            bad = add_file(
+                root, "com/openminis/app/ui/BadImport.kt",
+                "package com.openminis.app.ui\n"
+                "import com.openminis.app.missing.Missing\n"
+                "class BadImport(val missing: Missing? = null)\n",
+            )
+            failed, report = self.run_arch(
+                root, policy, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(failed.returncode, 1)
+            self.assertEqual(report["status"], "failed")
+            self.assertIn("unresolved-import", [v["rule"] for v in report["violations"]])
+            self.assertEqual(len(report["unresolved_internal_imports"]), 1)
+            self.assertEqual(report["fallback_imports"], [])
+
+            bad.unlink()
+            recovered, _ = self.run_arch(
+                root, policy, "--baseline", baseline, "--json"
+            )
+            self.assertEqual(recovered.returncode, 0, recovered.stderr)
+
     def test_changed_closure_and_scoped_baseline_update(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

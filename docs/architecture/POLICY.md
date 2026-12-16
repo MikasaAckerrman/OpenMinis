@@ -35,8 +35,14 @@ A layer may import itself or any lower rank (lower number). Upward imports
    ledger with their current line count as a hard ratchet ceiling (soft legacy
    debt: edits may shrink, never grow); a new file above 800 lines fails.
 
-Generated `com.openminis.app.R` / `BuildConfig` imports are ignored. Test
-sources, fixtures and scripts are outside this graph.
+Generated `com.openminis.app.R` / `BuildConfig` imports are ignored (via
+`ignore_imports`). Test sources, fixtures and scripts are outside this graph.
+
+An internal import under `com.openminis.app` that does not resolve to a known
+scanned package (including an unknown intermediate package segment) fails the
+gate as `unresolved-import`; it is never silently skipped. Package-level
+fallbacks where the package exists but the exact symbol was not indexed are
+reported as `fallback_imports` in `--json`.
 
 ## Ledger and changed closure
 
