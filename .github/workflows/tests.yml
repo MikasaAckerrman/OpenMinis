@@ -29,6 +29,12 @@ name: Unit Tests
 # regression tests in scripts/tests/. The JVM job additionally compiles
 # androidTest Kotlin so the warning ledger covers main + unit test + androidTest.
 #
+# [P-04] Room schema export is committed (main/historical JSON under
+# src/android/app/schemas) and verified by Robolectric MigrationTestHelper tests
+# in the JVM job; the JVM job also fails if compilation would rewrite the
+# committed schema JSON. The lint job runs the additive-only schema ratchet
+# against config/room/schema-baseline.json.
+#
 # Branch protection / required status check is an OWNER-side repository
 # setting, not enforced by this file: without it a failing job does not block
 # merge.
@@ -121,6 +127,16 @@ jobs:
             --log /tmp/jvm-unit-tests.log \
             --baseline config/lint/kotlin-warnings-baseline.json
 
+      - name: Room schema export matches committed JSON (P-04)
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain -- src/android/app/schemas)" ]; then
+            echo "Room schema JSON differs from committed files:"
+            git status --short -- src/android/app/schemas
+            git diff -- src/android/app/schemas
+            exit 1
+          fi
+
       - name: Unit test summary (suites / tests counts)
         if: always()
         run: |
@@ -194,9 +210,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Gate script regression tests (P-03)
+      - name: Gate script regression tests (P-03/P-04)
         run: |
           python3 -m unittest discover -s scripts/tests -v
+
+      - name: Room schema additive ratchet (P-04)
+        run: |
+          python3 scripts/check_room_schema_ratchet.py \
+            --baseline config/room/schema-baseline.json
 
       - name: Dangerous Kotlin patterns baseline (P-02)
         run: |

@@ -18,6 +18,9 @@ def main() -> int:
     arch_baseline = json.loads(
         (CONFIG.parent / "architecture" / "baseline.json").read_text(encoding="utf-8")
     )
+    room_baseline = json.loads(
+        (CONFIG.parent / "room" / "schema-baseline.json").read_text(encoding="utf-8")
+    )
     detekt_xml = (CONFIG / "detekt-baseline.xml").read_text(encoding="utf-8")
     detekt_ids = re.findall(r"<ID>([^<]+)</ID>", detekt_xml)
     detekt_rules = sorted({i.split(":", 1)[0] for i in detekt_ids})
@@ -27,7 +30,7 @@ def main() -> int:
     totals = dangerous["totals"]
     patterns = ", ".join(f"{k}={v}" for k, v in totals.items())
 
-    print("### Lint gate coverage (P-02/P-03)")
+    print("### Lint gate coverage (P-02/P-03/P-04)")
     print(f"- dangerous patterns: {len(totals)} patterns, {dangerous['files_scanned']} Kotlin files scanned, "
           f"{dangerous['grand_total']} legacy hits frozen ({patterns}); "
           "gate: `python3 scripts/check_dangerous_patterns.py --baseline config/lint/dangerous-patterns-baseline.json`")
@@ -45,6 +48,17 @@ def main() -> int:
           f"cycles={arch_counts.get('cycles', 0)}, size={arch_counts.get('max-file-lines', 0)}); "
           "gate: `python3 scripts/check_architecture.py --baseline config/architecture/baseline.json` "
           "+ changed closure; tests: `python3 -m unittest discover -s scripts/tests -v`")
+    room_summary = ", ".join(
+        f"{name.rsplit('.', 1)[-1]} v{meta['version']} "
+        f"({len(meta['entities'])} tables, "
+        f"{sum(len(entity['columns']) for entity in meta['entities'].values())} columns)"
+        for name, meta in sorted(room_baseline["databases"].items())
+    )
+    print(f"- Room schema (P-04): exportSchema=true; schema JSON 1..17 (AppDatabase) and "
+          f"1..6 (ProviderDatabase) in `src/android/app/schemas`; MigrationTestHelper "
+          f"migration tests run in JVM (Robolectric); baseline ratchet {room_summary}; "
+          "gate: `python3 scripts/check_room_schema_ratchet.py --baseline "
+          "config/room/schema-baseline.json`; committed schema diff check in JVM job")
     print(f"- Rust: miniscore ({rust_core} .rs files) + minisd ({rust_daemon} .rs files); "
           "gates: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` "
           "(miniscore also `--features jni`)")
