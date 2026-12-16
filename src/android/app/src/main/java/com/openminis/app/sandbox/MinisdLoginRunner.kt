@@ -213,9 +213,16 @@ object MinisdLoginRunner {
             } catch (_: Exception) {
                 // Stream torn down by kill() — the exit block below runs.
             }
+            // Pipe EOF can be observed before the JVM has reaped the child:
+            // exitValue() then throws IllegalThreadStateException and the old
+            // getOrDefault(-1) fabricated exit code -1 (CI flake: expected 2,
+            // got -1). waitFor() blocks the few ms until termination and
+            // returns the real exit code. Compute it outside the monitor so a
+            // long-lived child that closed its pipes cannot stall await().
+            val code = runCatching { proc.waitFor() }.getOrDefault(-1)
             synchronized(lock) {
                 exited = true
-                exitCode = runCatching { proc.exitValue() }.getOrDefault(-1)
+                exitCode = code
                 lock.notifyAll()
             }
         }
