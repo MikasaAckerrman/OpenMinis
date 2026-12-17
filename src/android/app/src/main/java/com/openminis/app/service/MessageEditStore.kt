@@ -119,7 +119,6 @@ object MessageEditStore {
             entries.add(k to obj.optLong(k, 0L))
         }
         entries.sortByDescending { it.second }
-        val keep = entries.take(MAX_ENTRIES).map { it.first }.toHashSet()
         val drop = entries.drop(MAX_ENTRIES)
         for (e in drop) obj.remove(e.first)
     }

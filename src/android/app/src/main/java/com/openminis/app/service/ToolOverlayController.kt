@@ -54,7 +54,6 @@ class ToolOverlayController(private val context: Context) {
 
     companion object {
         private const val TAG = "ToolOverlayController"
-        private const val DRAG_SLOP_DP = 8f
         private const val EDGE_PADDING_DP = 10
     }
 

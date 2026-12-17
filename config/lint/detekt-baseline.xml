@@ -6423,7 +6423,6 @@
     <ID>UnusedParameter:ToolOverlayController.kt$ToolOverlayController$toolName: String?</ID>
     <ID>UnusedParameter:ToolOverlayController.kt$ToolOverlayController$toolTitle: String?</ID>
     <ID>UnusedParameter:WebPreviewFullscreenScreen.kt$fallbackTitle: String = ""</ID>
-    <ID>UnusedPrivateMember:AgentForegroundService.kt$AgentForegroundService$private fun openSessionDeepLink(sessionId: String)</ID>
     <ID>UnusedPrivateMember:AlarmOffloadHandler.kt$AlarmOffloadHandler$private fun wrap(text: String, args: OffloadArgs): NativeOffloadResult</ID>
     <ID>UnusedPrivateMember:BodyNativeTest.kt$BodyNativeTest$private fun String.hexToBytes(): ByteArray</ID>
     <ID>UnusedPrivateMember:ChatMiscViews.kt$@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) @Composable private fun BorderedMarkdownTable( content: String, node: ASTNode, textStyle: TextStyle, )</ID>
@@ -6452,7 +6451,6 @@
     <ID>UnusedPrivateMember:SkillRepository.kt$SkillRepository$private fun httpGetBytes(url: String): ByteArray?</ID>
     <ID>UnusedPrivateMember:SkillsManagementScreen.kt$private fun downloadSkillFromUrl(url: String): String?</ID>
     <ID>UnusedPrivateMember:ToolSchedulerTest.kt$ToolSchedulerTest$private fun names(waves: List&lt;ToolScheduler.Wave&gt;)</ID>
-    <ID>UnusedPrivateProperty:AgentForegroundService.kt$AgentForegroundService.Companion$private const val CHANNEL_NAME = "Agent Status"</ID>
     <ID>UnusedPrivateProperty:AgentGraphScopesTest.kt$AgentGraphScopesTest$val child = Job(parent)</ID>
     <ID>UnusedPrivateProperty:AgentKeysCollection.kt$AgentKeysCollection$private val providerRepo: ProviderRepository</ID>
     <ID>UnusedPrivateProperty:ChatMiscViews.kt$index</ID>
@@ -6471,13 +6469,10 @@
     <ID>UnusedPrivateProperty:MCPIntegrationsScreen.kt$val scope = rememberCoroutineScope()</ID>
     <ID>UnusedPrivateProperty:MCPIntegrationsScreen.kt$var showPresetPicker by remember { mutableStateOf(false) }</ID>
     <ID>UnusedPrivateProperty:MarkdownParser.kt$MarkdownParser$val indent = line.indexOf('`')</ID>
-    <ID>UnusedPrivateProperty:MessageEditStore.kt$MessageEditStore$val keep = entries.take(MAX_ENTRIES).map { it.first }.toHashSet()</ID>
     <ID>UnusedPrivateProperty:MinisTextKitGesture.kt$/** * Edge-distance touch slop, px. Bigger → handles are easier to grab. * Pixel 4a is ~2.625x density; 96 px ≈ 36 dp, a generous thumb pad. The * grabHandleAt() check further multiplies by 1.5x so the effective grab * radius is ~54 dp around the dot center. */ private const val HANDLE_TOUCH_SLOP_PX = 96f</ID>
     <ID>UnusedPrivateProperty:MinisTextKitGesture.kt$var boxWindowOrigin by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }</ID>
     <ID>UnusedPrivateProperty:OAuthRedirectActivity.kt$OAuthRedirectActivity$val state = uri.getQueryParameter("state")</ID>
     <ID>UnusedPrivateProperty:RootfsManager.kt$RootfsManager.Companion$private const val PROOT_ASSET = "proot-aarch64"</ID>
-    <ID>UnusedPrivateProperty:SessionOverlayView.kt$SessionCapsuleView$val tilts = floatArrayOf(-18f, 24f, 62f)</ID>
-    <ID>UnusedPrivateProperty:SessionOverlayView.kt$SessionCapsuleView.Companion$private const val TAG = "SessionCapsuleView"</ID>
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$val cbA = arm(markerA)</ID>
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$val cbB = arm(markerB)</ID>
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$val chunk = "__MINIS_DONE_${marker}_EXIT_0__\n"</ID>
@@ -6496,7 +6491,6 @@
     <ID>UnusedPrivateProperty:Theme.kt$private val TealOutline = Color(0xFF6F7977)</ID>
     <ID>UnusedPrivateProperty:Theme.kt$private val TealSurface = Color(0xFFF5FAFA)</ID>
     <ID>UnusedPrivateProperty:Theme.kt$private val TealSurfaceVariant = Color(0xFFDAE5E2)</ID>
-    <ID>UnusedPrivateProperty:ToolOverlayController.kt$ToolOverlayController.Companion$private const val DRAG_SLOP_DP = 8f</ID>
     <ID>UnusedPrivateProperty:VoiceProviderVendors.kt$MimoVoiceProvider.Companion$private const val TAG = "MimoVoice"</ID>
     <ID>UnusedPrivateProperty:XAIOAuthManager.kt$XAIOAuthManager$val pref = context.getSharedPreferences("dummy", Context.MODE_PRIVATE)</ID>
     <ID>UseCheckOrError:AgentBoardTerminalWriteTest.kt$AgentBoardTerminalWriteTest.Board$throw IllegalStateException("boom")</ID>

@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -36,7 +35,6 @@ class AgentForegroundService : Service() {
     companion object {
         private const val TAG = "AgentForegroundService"
         private const val CHANNEL_ID = "agent_status"
-        private const val CHANNEL_NAME = "Agent Status"
         private const val NOTIFICATION_ID = 9001
 
         // [B27-C] Backstop ceiling for the inference wake lock: a leaked
@@ -509,28 +507,6 @@ class AgentForegroundService : Service() {
         overlayScope.launch {
             app.isAppForegroundFlow.collect {
                     }
-        }
-    }
-
-    /**
-     * [T-overlay-v3] Deep-link into a specific session from the v3
-     * sessions panel — same `minis://session/<id>` route the legacy
-     * capsule uses.
-     */
-    private fun openSessionDeepLink(sessionId: String) {
-        try {
-            val launchIntent = Intent(
-                this,
-                Class.forName("com.openminis.app.MainActivity"),
-            ).apply {
-                data = Uri.parse("minis://session/$sessionId")
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            startActivity(launchIntent)
-        } catch (e: Throwable) {
-            Log.w("BgDiag", "v3 panel open-session failed: ${e.message}")
         }
     }
 

@@ -148,7 +148,6 @@ class SessionCapsuleView(
     private val arcRect = android.graphics.RectF()
 
     companion object {
-        private const val TAG = "SessionCapsuleView"
         // Geometry (dp) — matches the tender render 1:1.
         const val WIDTH_DP = 272f
         const val HEIGHT_DP = 52f
@@ -971,7 +970,6 @@ class SessionCapsuleView(
         // ---- three orbital sparks (different speeds & tilts) ----
         val orbits = floatArrayOf(0.62f, 0.80f, 0.95f)
         val speeds = floatArrayOf(1f, -0.62f, 0.38f)
-        val tilts = floatArrayOf(-18f, 24f, 62f)
         for (i in orbits.indices) {
             val t = (now % 10000L) / 10000f
             val ang = t * Math.PI.toFloat() * 2f * speeds[i] * (if (i == 1) 4f else 3f) + i * 2.1f
