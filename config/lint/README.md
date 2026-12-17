@@ -20,9 +20,9 @@ only shrink (regenerate + review the diff when fixed), never grow silently.
 - Generated 16.12.2026 with detekt **1.23.8**, `buildUponDefaultConfig = true`,
   sources `src/main/java` + `src/test/java` + `src/androidTest/java`: **6 573**
   legacy findings across 40 distinct default rules, shrunk by the P-10 non-UI
-  A3 batches to **6 559** (see Dead-code policy below; top: MagicNumber 2 417,
-  MaxLineLength 1 172, ReturnCount 639, FunctionNaming 395,
-  CyclomaticComplexMethod 354, LongMethod 352).
+  A3 batches and the REM-22 baseline cleanup to **6 558** (see Dead-code
+  policy below; top: MagicNumber 2 417, MaxLineLength 1 171, ReturnCount 639,
+  FunctionNaming 395, CyclomaticComplexMethod 354, LongMethod 352).
 - Reason: legacy style/complexity debt; baseline uses line-independent
   signatures, so edits that only shift lines keep the baseline valid, while
   any new finding fails `:app:detekt`. No mass auto-format/auto-refactor in P-02.
@@ -80,7 +80,7 @@ Decision recorded 17.12.2026 (code session, P-10 non-UI part).
   decision time: 50 `UnusedParameter`, 47 `UnusedPrivateProperty`, 29
   `UnusedPrivateMember`). The P-10 non-UI A3 batches removed 14 of those
   declarations, so the baseline now has **112** unused entries (50 / 36 / 26)
-  and 6 559 total findings; any new finding fails `:app:detekt` in the `lint`
+  and 6 558 total findings; any new finding fails `:app:detekt` in the `lint`
   CI job. Removing dead declarations shrinks the baseline; it never grows for
   these rules.
 - **Whole-project unused-code analyzer rejected.** detekt works per file and
