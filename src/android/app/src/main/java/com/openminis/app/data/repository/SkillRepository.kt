@@ -1121,16 +1121,6 @@ class SkillRepository(private val context: Context) {
         null
     }
 
-    private fun httpGetBytes(url: String): ByteArray? = try {
-        val req = Request.Builder().url(url).get().build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) null else resp.body?.bytes()
-        }
-    } catch (e: Exception) {
-        Log.w(TAG, "httpGetBytes failed $url: ${e.message}")
-        null
-    }
-
 
     // -- Bundled Skills --
 

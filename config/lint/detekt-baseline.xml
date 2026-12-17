@@ -6448,7 +6448,6 @@
     <ID>UnusedPrivateMember:MinisTextKitGesture.kt$private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.handleDragLoop( controller: SelectionController, listState: LazyListState, rootCoordinates: () -&gt; LayoutCoordinates?, grabbed: SelectionController.Handle, pointerId: androidx.compose.ui.input.pointer.PointerId, reverseLayout: Boolean, )</ID>
     <ID>UnusedPrivateMember:MinisTextKitSelection.kt$SelectionController$private fun distance(a: Offset, b: Offset): Float</ID>
     <ID>UnusedPrivateMember:OffloadPermissionScreen.kt$private fun performShizukuAction(context: Context, state: ShizukuManager.State)</ID>
-    <ID>UnusedPrivateMember:SkillRepository.kt$SkillRepository$private fun httpGetBytes(url: String): ByteArray?</ID>
     <ID>UnusedPrivateMember:SkillsManagementScreen.kt$private fun downloadSkillFromUrl(url: String): String?</ID>
     <ID>UnusedPrivateMember:ToolSchedulerTest.kt$ToolSchedulerTest$private fun names(waves: List&lt;ToolScheduler.Wave&gt;)</ID>
     <ID>UnusedPrivateProperty:AgentGraphScopesTest.kt$AgentGraphScopesTest$val child = Job(parent)</ID>
