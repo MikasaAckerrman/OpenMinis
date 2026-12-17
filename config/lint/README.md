@@ -75,10 +75,13 @@ Decision recorded 17.12.2026 (code session, P-10 non-UI part).
 - **CI analyzer kept (detekt unused rules).** detekt 1.23.8 with
   `buildUponDefaultConfig = true` already activates `UnusedPrivateClass`,
   `UnusedPrivateMember`, `UnusedPrivateProperty` and `UnusedParameter`. Their
-  legacy findings are frozen in `detekt-baseline.xml` (**126** entries: 50
-  `UnusedParameter`, 47 `UnusedPrivateProperty`, 29 `UnusedPrivateMember`);
-  any new finding fails `:app:detekt` in the `lint` CI job. Removing dead
-  declarations shrinks the baseline; it never grows for these rules.
+  legacy findings were frozen in `detekt-baseline.xml` (**126** entries at
+  decision time: 50 `UnusedParameter`, 47 `UnusedPrivateProperty`, 29
+  `UnusedPrivateMember`). The P-10 non-UI A3 batches removed 14 of those
+  declarations, so the baseline now has **112** unused entries (50 / 36 / 26)
+  and 6 559 total findings; any new finding fails `:app:detekt` in the `lint`
+  CI job. Removing dead declarations shrinks the baseline; it never grows for
+  these rules.
 - **Whole-project unused-code analyzer rejected.** detekt works per file and
   cannot prove public/internal top-level declarations or whole files unused;
   no compiler plugin/IDE inspection is available in the Gradle/CI toolchain.
