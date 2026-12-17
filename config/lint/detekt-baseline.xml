@@ -6470,7 +6470,6 @@
     <ID>UnusedPrivateProperty:MinisTextKitGesture.kt$/** * Edge-distance touch slop, px. Bigger → handles are easier to grab. * Pixel 4a is ~2.625x density; 96 px ≈ 36 dp, a generous thumb pad. The * grabHandleAt() check further multiplies by 1.5x so the effective grab * radius is ~54 dp around the dot center. */ private const val HANDLE_TOUCH_SLOP_PX = 96f</ID>
     <ID>UnusedPrivateProperty:MinisTextKitGesture.kt$var boxWindowOrigin by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }</ID>
     <ID>UnusedPrivateProperty:OAuthRedirectActivity.kt$OAuthRedirectActivity$val state = uri.getQueryParameter("state")</ID>
-    <ID>UnusedPrivateProperty:RootfsManager.kt$RootfsManager.Companion$private const val PROOT_ASSET = "proot-aarch64"</ID>
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$val cbA = arm(markerA)</ID>
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$val cbB = arm(markerB)</ID>
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$val chunk = "__MINIS_DONE_${marker}_EXIT_0__\n"</ID>

@@ -659,7 +659,6 @@ class RootfsManager private constructor(private val context: Context) {
         private const val ARCH = "aarch64"
         private const val ROOTFS_ASSET = "alpine-minirootfs.tar.gz"
         private const val ROOTFS_ASSET_TAR = "alpine-minirootfs.tar"
-        private const val PROOT_ASSET = "proot-aarch64"
         private const val DEFAULT_MOUNT_ASSET = "default_mount"
 
         /**
