@@ -67,3 +67,38 @@ only shrink (regenerate + review the diff when fixed), never grow silently.
   runner has no `swiftc`/Xcode; the `swift` CI job is intentionally skipped and
   named `[НП]`, not reported as green. Enable warnings-as-errors/strict
   concurrency when a macOS runner is available.
+
+## Dead-code policy — P-10 / DQ-033
+
+Decision recorded 17.12.2026 (code session, P-10 non-UI part).
+
+- **CI analyzer kept (detekt unused rules).** detekt 1.23.8 with
+  `buildUponDefaultConfig = true` already activates `UnusedPrivateClass`,
+  `UnusedPrivateMember`, `UnusedPrivateProperty` and `UnusedParameter`. Their
+  legacy findings are frozen in `detekt-baseline.xml` (**126** entries: 50
+  `UnusedParameter`, 47 `UnusedPrivateProperty`, 29 `UnusedPrivateMember`);
+  any new finding fails `:app:detekt` in the `lint` CI job. Removing dead
+  declarations shrinks the baseline; it never grows for these rules.
+- **Whole-project unused-code analyzer rejected.** detekt works per file and
+  cannot prove public/internal top-level declarations or whole files unused;
+  no compiler plugin/IDE inspection is available in the Gradle/CI toolchain.
+  A heuristic identifier scan (P-10: 678 main Kotlin files → ~150 candidates)
+  cannot be fail-closed because legitimate uses hide in reflection,
+  `@Serializable`, Room, Compose, service loaders (e.g.
+  `CrashFileSenderFactory` in `META-INF/services`), AndroidManifest, JNI,
+  debug RPC and tests. Such candidates stay in the manual A3 queue with the
+  six checks from the master plan; no batch deletion of scan hits.
+- **Explicit exclusion — `UnusedImports` stays disabled.** Enabling it on
+  17.12.2026 produced **2 251** legacy findings (2 161 in `ui/**`, UI-owned;
+  65 non-UI main, 20 non-UI test, 3 UI test, 2 androidTest). A 2 251-entry
+  baseline dominated by UI files is not acceptable for this particle, and
+  unused imports are not dead declarations; enabling it belongs to a UI
+  cleanup. This rule is therefore an explicit exclusion, not an untested
+  assumption.
+- **Other platforms:** Rust uses `cargo fmt --check` + `cargo clippy
+  --all-targets -- -D warnings` in CI; Swift has no toolchain on the Linux
+  runner and remains `[НП]` (same as the warning ledger).
+- **Proof that the CI analyzer fails on new dead code:** add an unused
+  `private fun`/`private val` to a non-UI main file and run `:app:detekt` —
+  it fails with `UnusedPrivateMember`/`UnusedPrivateProperty`; the probe is
+  not committed.
