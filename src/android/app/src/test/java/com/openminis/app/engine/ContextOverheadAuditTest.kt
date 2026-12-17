@@ -239,13 +239,35 @@ class ContextOverheadAuditTest {
         val defaultWire = ToolWireCache.wire(defaultTools)
         val allOnWire = ToolWireCache.wire(allOnTools)
         val defaultOverhead = TokenEstimator.ofChars(basePrompt.length.toLong() + defaultWire.totalBytes)
-        val gatewayOverhead = ProviderModelGateway(AuditProvider(), systemPrompt = basePrompt)
-            .contextOverheadTokens(defaultTools)
+        val auditGateway = ProviderModelGateway(AuditProvider(), systemPrompt = basePrompt)
+        val gatewayOverhead = auditGateway.contextOverheadTokens(defaultTools)
         org.junit.Assert.assertEquals(
             "ProviderModelGateway [Context] overhead must match the audited prompt+schema bytes",
             defaultOverhead,
             gatewayOverhead,
         )
+        val auditBreakdown = auditGateway.contextBreakdown(defaultTools, historyChars = 0)
+        org.junit.Assert.assertEquals(
+            "breakdown prompt chars must cover the audited base prompt",
+            basePrompt.length,
+            auditBreakdown.promptChars,
+        )
+        org.junit.Assert.assertEquals(
+            "breakdown total must equal the [Context] overhead",
+            defaultOverhead,
+            auditBreakdown.totalTokens,
+        )
+        org.junit.Assert.assertEquals(
+            "breakdown overhead must equal provider gateway overhead",
+            gatewayOverhead,
+            auditBreakdown.overheadTokens,
+        )
+        org.junit.Assert.assertEquals(
+            "breakdown categories must sum to the total",
+            auditBreakdown.totalTokens,
+            auditBreakdown.parts.values.sumOf { it.tokens },
+        )
+        println("AUDIT breakdown default=${auditBreakdown.describe()}")
         println(
             "AUDIT TOTAL default systemChars=${basePrompt.length} schemaBytes=${defaultWire.totalBytes} " +
                 "overheadTokens=$defaultOverhead [Context]overhead=$gatewayOverhead",
@@ -387,6 +409,24 @@ class ContextOverheadAuditTest {
             "AUDIT TOTAL defaultTools+fragments systemChars=${maxPrompt.length} schemaBytes=${defaultWire.totalBytes} " +
                 "overheadTokens=${TokenEstimator.ofChars(maxPrompt.length.toLong() + defaultWire.totalBytes)}",
         )
+
+        val maxGateway = ProviderModelGateway(AuditProvider(), systemPrompt = maxPrompt)
+        val maxBreakdown = maxGateway.contextBreakdown(allOnTools, historyChars = 1_000)
+        org.junit.Assert.assertEquals(
+            "max breakdown prompt chars must cover the full prompt",
+            maxPrompt.length,
+            maxBreakdown.promptChars,
+        )
+        org.junit.Assert.assertEquals(
+            "max breakdown categories must sum to the total",
+            maxBreakdown.totalTokens,
+            maxBreakdown.parts.values.sumOf { it.tokens },
+        )
+        org.junit.Assert.assertTrue("skills slice missing", maxBreakdown.skills.chars > 0)
+        org.junit.Assert.assertTrue("mcp slice missing", maxBreakdown.mcp.chars > 0)
+        org.junit.Assert.assertTrue("memory slice missing", maxBreakdown.memory.chars > 0)
+        org.junit.Assert.assertTrue("runtime slice missing", maxBreakdown.runtime.chars > 0)
+        println("AUDIT breakdown all-on=${maxBreakdown.describe()}")
 
         // Acceptance target for the default profile (base + default schemas).
         org.junit.Assert.assertTrue(

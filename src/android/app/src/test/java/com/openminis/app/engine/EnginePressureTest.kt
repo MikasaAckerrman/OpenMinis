@@ -204,12 +204,59 @@ class EnginePressureTest {
         // no output ceiling (0 → 21K reserve on a 200K window).
         assertEquals(
             listOf(
-                "[Context] est=2 overhead=0 window=200000 reserve=21000 T=166000",
-                "[Context] est=862 overhead=0 window=200000 reserve=21000 T=166000",
+                "[Context] est=2 overhead=0 window=200000 reserve=21000 T=166000 " +
+                    "breakdown=system:0,tools:0,history:2,memory:0,skills:0,mcp:0," +
+                    "runtime:0,attachments:0,total:2",
+                "[Context] est=862 overhead=0 window=200000 reserve=21000 T=166000 " +
+                    "breakdown=system:0,tools:0,history:862,memory:0,skills:0,mcp:0," +
+                    "runtime:0,attachments:0,total:862",
             ),
             lines.filter { it.startsWith("[Context]") },
         )
         assertEquals(listOf(1, 3), gateway.requests.map { it.size })
+    }
+
+    @Test
+    fun `usage cache fields stay on the pressure api and next round line`() = runBlocking {
+        val p = TurnPressure.ofTokens(
+            nowTokens = 120,
+            lastUsage = 1_000,
+            estimateAtUsage = 100,
+            window = 200_000,
+        ).withCache(TurnPressure.CacheSplit(readTokens = 400, writeTokens = 50))
+        assertEquals(1_020, p.tokens)
+        assertEquals(20, p.delta)
+        assertEquals(400, p.cacheReadTokens)
+        assertEquals(50, p.cacheWriteTokens)
+        assertTrue(p.describe().contains("cacheRead=400 cacheWrite=50"))
+
+        val gateway = ScriptedGateway(
+            script = listOf(
+                listOf(
+                    StreamEvent.ToolCall(EngineToolCall("c1", "file_read", args)),
+                    StreamEvent.Usage(1_000, 10, cacheReadTokens = 400, cacheWriteTokens = 50),
+                    StreamEvent.Done,
+                ),
+                listOf(
+                    StreamEvent.Usage(2_000, 7),
+                    StreamEvent.Done,
+                ),
+            ),
+            contextWindowTokens = 200_000,
+        )
+        val lines = mutableListOf<String>()
+        EngineAgentLoop(gateway, registryWithFileRead(), onEngineEvent = { lines += it }) { _, _ ->
+            EngineAgentLoop.ToolOutcome("x".repeat(3000), true)
+        }.runTurn(
+            TurnInput(
+                sessionId = "s1",
+                userText = "",
+                history = listOf(EngineMessage(EngineRole.USER, text = "do it")),
+                mode = PermissionMode.AUTO,
+            ),
+        ).toList()
+        val round2 = lines.filter { it.startsWith("[Pressure]") }.last()
+        assertTrue(round2, round2.contains("cacheRead=400 cacheWrite=50"))
     }
 
     @Test

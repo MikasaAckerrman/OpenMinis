@@ -1,5 +1,6 @@
 package com.openminis.app.engine
 
+import com.openminis.app.data.ContextBreakdown
 import com.openminis.app.data.model.AgentToolDefinition
 import kotlinx.coroutines.flow.Flow
 
@@ -119,6 +120,23 @@ interface ModelGateway {
      * request rather than history alone.
      */
     fun contextOverheadTokens(tools: List<AgentToolDefinition>): Int = 0
+
+    /**
+     * [P-14] Category breakdown of the whole request estimate: system prompt
+     * (split into system/memory/skills/MCP/runtime), tool schemas, outbound
+     * history and turn attachments. The production gateway attributes the
+     * real system prompt and schema; headless/fake gateways report history
+     * only, matching their zero [contextOverheadTokens]. UI and P-22 consume
+     * this contract instead of re-deriving categories.
+     */
+    fun contextBreakdown(
+        tools: List<AgentToolDefinition>,
+        historyChars: Int = 0,
+    ): ContextBreakdown = ContextBreakdown.of(
+        systemPrompt = null,
+        toolsChars = 0,
+        historyChars = historyChars,
+    )
 
     /**
      * [W2-39] Called right before the loop retries a transient failure.

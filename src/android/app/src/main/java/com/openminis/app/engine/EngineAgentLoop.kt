@@ -104,6 +104,10 @@ class EngineAgentLoop(
         val pressureWindow = gateway.contextWindowTokens
         var pressureUsage: Int? = null
         var pressureUsageEstimate = 0
+        // [P-14] Cache split of the anchor request travels with the pressure
+        // API so P-22 can feed honest usage and the UI can display it.
+        var pressureCacheReadTokens = 0
+        var pressureCacheWriteTokens = 0
         // [F1-context-wire] The turn-start line describes the OUTBOUND list:
         // with the diet armed, the first request is the dieted view, not the
         // raw working history.
@@ -228,8 +232,12 @@ class EngineAgentLoop(
             // schemas), the model's answer reserve and the zcode-parity
             // threshold T = W − reserve − 13K. Log-only: nothing here
             // compacts (auto-mode is a separate product gate).
-            val overheadTokens = gateway.contextOverheadTokens(schema)
-            val contextEstimate = wireTokens + overheadTokens
+            // [P-14] One breakdown pass attributes the same estimate to
+            // system/tools/history/memory/skills/MCP/runtime/attachments and
+            // makes the real system prompt visible to [Wire]/[Context]/UI.
+            val breakdown = gateway.contextBreakdown(schema, wireStats.totalChars)
+            val overheadTokens = breakdown.overheadTokens
+            val contextEstimate = breakdown.totalTokens
             val contextMaxOutput = gateway.contextMaxOutputTokens
             val nativeBudget = ContextNative.budget(pressureWindow, contextMaxOutput)
             val reserveTokens = nativeBudget?.reserve
@@ -238,12 +246,15 @@ class EngineAgentLoop(
                 ?: ContextWindowBudget.threshold(pressureWindow, contextMaxOutput)
             onEngineEvent(
                 "[Context] est=$contextEstimate overhead=$overheadTokens " +
-                    "window=$pressureWindow reserve=$reserveTokens T=$thresholdTokens",
+                    "window=$pressureWindow reserve=$reserveTokens T=$thresholdTokens " +
+                    "breakdown=${breakdown.describe()}",
             )
             // [T-wire-stats] What this round puts on the wire, measured before
             // the request leaves; the outbound list is fixed across the
             // attempts below, so once per round.
-            onEngineEvent("[Wire] round=$round ${wireStats.describe()}")
+            onEngineEvent(
+                "[Wire] round=$round ${wireStats.describe(breakdown.promptChars)}",
+            )
             // [Pressure] Before the request leaves: measured usage of the last
             // round + estimated additions on the OUTBOUND list, or a
             // whole-outbound estimate until the first usage arrives.
@@ -255,6 +266,11 @@ class EngineAgentLoop(
                         pressureUsageEstimate,
                         pressureWindow,
                         contextMaxOutput,
+                    ).withCache(
+                        TurnPressure.CacheSplit(
+                            pressureCacheReadTokens,
+                            pressureCacheWriteTokens,
+                        ),
                     ).describe(),
             )
             attemptLoop@ while (true) {
@@ -387,12 +403,23 @@ class EngineAgentLoop(
                                 // zero erased the measured input and made the next
                                 // line read `usage=0 tokens=<delta>`. Only a
                                 // NON-ZERO input is a measurement.
-                                if (event.inputTokens > 0) {
+                                val measuredInput = event.inputTokens > 0
+                                if (measuredInput) {
                                     pressureUsage = event.inputTokens
                                     // [F1-context-wire] The request that produced
                                     // this usage is the OUTBOUND list, not the
                                     // working history behind the diet view.
                                     pressureUsageEstimate = wireTokens
+                                }
+                                if (measuredInput ||
+                                    event.cacheReadTokens > 0 ||
+                                    event.cacheWriteTokens > 0
+                                ) {
+                                    // [P-14] Keep the provider's cache split on
+                                    // the same anchor as usage; a zero-input
+                                    // follow-up event must not erase it.
+                                    pressureCacheReadTokens = event.cacheReadTokens
+                                    pressureCacheWriteTokens = event.cacheWriteTokens
                                 }
                                 onEngineEvent(
                                     "[Wire] round=$round usage attempt=$attempt " +

@@ -169,6 +169,50 @@ class EngineWireStatsTest {
         assertTrue(events.contains(AgentEvent.Usage(900, 7)))
     }
 
+    @Test
+    fun `the context lines expose the system prompt and category breakdown`() = runBlocking {
+        val prompt = "You are Minis.\n\n" +
+            "Skills:\nReusable instruction sets stored at /var/minis/skills/\n" +
+            "<available_skills></available_skills>\n\n" +
+            "Runtime context:\n- Current date: 2026-12-18"
+        val fake = FakeProvider(flowOf(LLMStreamChunk.Finished(stopReason = "stop")))
+        val gateway = ProviderModelGateway(fake, systemPrompt = prompt)
+        val lines = mutableListOf<String>()
+        EngineAgentLoop(
+            gateway,
+            ToolRegistry(),
+            onEngineEvent = { lines += it },
+        ).runTurn(
+            TurnInput(
+                sessionId = "s1",
+                userText = "hi",
+                history = emptyList(),
+                mode = PermissionMode.AUTO,
+            ),
+        ).toList()
+        val wire = lines.first { it.startsWith("[Wire] round=1 msgs=") }
+        val systemChars = Regex("system=(\\d+)").find(wire)!!.groupValues[1].toInt()
+        assertEquals(prompt.length, systemChars)
+        assertTrue(systemChars > 0)
+
+        val context = lines.first { it.startsWith("[Context]") }
+        val est = Regex("est=(\\d+)").find(context)!!.groupValues[1].toInt()
+        val breakdown = Regex("breakdown=([^\\s]+)").find(context)!!.groupValues[1]
+        val tokens = breakdown.split(',').associate { part ->
+            val (name, value) = part.split(':')
+            name to value.toInt()
+        }
+        assertEquals(est, tokens.getValue("total"))
+        assertEquals(
+            est,
+            listOf("system", "tools", "history", "memory", "skills", "mcp", "runtime", "attachments")
+                .sumOf { tokens.getValue(it) },
+        )
+        assertTrue(tokens.getValue("system") > 0)
+        assertTrue(tokens.getValue("skills") > 0)
+        assertTrue(tokens.getValue("runtime") > 0)
+    }
+
     private class FakeProvider(private val chunks: kotlinx.coroutines.flow.Flow<LLMStreamChunk>) : LLMProvider {
         override val name = "fake"
         override var model = LLMModel(id = "fake-model", displayName = "Fake", provider = "fake")

@@ -43,10 +43,34 @@ data class TurnPressure(
     val usage: Int?,
     val delta: Int,
     val window: Int,
+    /** [P-14] Provider cache split of the anchor request (0 when unreported). */
+    val cacheReadTokens: Int = 0,
+    val cacheWriteTokens: Int = 0,
 ) {
+    /** True when the number is a local estimate rather than provider usage. */
+    val isEstimated: Boolean get() = source == SOURCE_ESTIMATE
+
+    /** [P-14] Attach provider cache fields to a usage-anchored pressure value. */
+    fun withCache(cache: CacheSplit): TurnPressure = if (usage == null) {
+        this
+    } else {
+        copy(
+            cacheReadTokens = cache.readTokens.coerceAtLeast(0),
+            cacheWriteTokens = cache.writeTokens.coerceAtLeast(0),
+        )
+    }
+
     fun describe(): String =
         "tokens=$tokens threshold=$threshold source=$source " +
-            "usage=${usage ?: "-"} delta=$delta window=$window"
+            "usage=${usage ?: "-"} delta=$delta window=$window" +
+            if (cacheReadTokens == 0 && cacheWriteTokens == 0) {
+                ""
+            } else {
+                " cacheRead=$cacheReadTokens cacheWrite=$cacheWriteTokens"
+            }
+
+    /** [P-14] Provider cache split carried with usage for P-22 and the UI. */
+    data class CacheSplit(val readTokens: Int = 0, val writeTokens: Int = 0)
 
     companion object {
         /** Characters per token — the app's single wire ratio (see [TokenEstimator]). */

@@ -39,9 +39,15 @@ data class TurnWireStats(
         get() = systemChars + userChars + assistantChars +
             reasoningChars + toolCallChars + toolResultChars
 
-    /** One grep-able line: `msgs=.. system=.. user=.. asst=.. reasoning=.. toolCall=.. toolResult=.. olderTool=..`. */
-    fun describe(): String =
-        "msgs=$messages system=$systemChars user=$userChars asst=$assistantChars " +
+    /**
+     * One grep-able line: `msgs=.. system=.. user=.. asst=.. reasoning=.. toolCall=.. toolResult=.. olderTool=..`.
+     * [systemPromptChars] is the [P-14] system prompt length riding outside
+     * the engine history; it is folded into `system=` (which is otherwise 0
+     * for engine turns) without changing [totalChars], the history-only wire
+     * estimate used by [TurnPressure].
+     */
+    fun describe(systemPromptChars: Int = 0): String =
+        "msgs=$messages system=${systemChars + systemPromptChars} user=$userChars asst=$assistantChars " +
             "reasoning=$reasoningChars toolCall=$toolCallChars toolResult=$toolResultChars " +
             "olderTool=$olderToolChars"
 

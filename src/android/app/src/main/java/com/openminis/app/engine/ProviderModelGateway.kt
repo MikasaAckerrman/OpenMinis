@@ -1,5 +1,6 @@
 package com.openminis.app.engine
 
+import com.openminis.app.data.ContextBreakdown
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.LLMMessage
@@ -101,9 +102,30 @@ class ProviderModelGateway(
         val imageTokens = imageParts.sumOf { imageTokenCounter(it.data) }
         val overheadChars = systemChars.toLong() + schemaBytes
         // [P5-context-native] null (gate off) → Kotlin reference unchanged.
-        return (com.openminis.app.data.ContextNative.estimateTokens(overheadChars)
-            ?: com.openminis.app.data.TokenEstimator.ofChars(overheadChars)) + imageTokens
+        val textTokens = com.openminis.app.data.ContextNative.estimateTokens(overheadChars)
+            ?: com.openminis.app.data.TokenEstimator.ofChars(overheadChars)
+        return textTokens + imageTokens
     }
+
+    /**
+     * [P-14] Category breakdown of the request, with the same estimator path
+     * ([ContextNative] when armed, [TokenEstimator] otherwise) and the same
+     * schema/image inputs as [contextOverheadTokens]. The total therefore
+     * equals `[Context] est` by construction.
+     */
+    override fun contextBreakdown(
+        tools: List<AgentToolDefinition>,
+        historyChars: Int,
+    ): ContextBreakdown = ContextBreakdown.of(
+        systemPrompt = systemPrompt,
+        toolsChars = com.openminis.app.provider.openai.ToolWireCache.wire(tools).totalBytes,
+        historyChars = historyChars,
+        attachmentTokens = imageParts.sumOf { imageTokenCounter(it.data) },
+        estimator = { chars ->
+            com.openminis.app.data.ContextNative.estimateTokens(chars)
+                ?: com.openminis.app.data.TokenEstimator.ofChars(chars)
+        },
+    )
 
     /**
      * [W2-39] Evict the shared LLM pool before a retry whose failure means the
