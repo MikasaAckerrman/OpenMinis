@@ -23,6 +23,12 @@ import kotlin.math.max
  * callers, so the vocabulary/BPE branch was unreachable and is gone. A
  * future fidelity pass that actually ships the asset reintroduces both
  * together.
+ *
+ * [P-14] Explicitly outside the wire/budget contract: context/budget and
+ * pressure accounting uses [TokenEstimator] (3.5 chars/token); this object
+ * stays the per-part offload/tail-ranking counter (codepoints / 3) and the
+ * shared image-grid counter. TokenEstimatorContractTest pins the documented
+ * gap so the two cannot drift silently.
  */
 object BPETokenizer {
     const val TOKENS_PER_MESSAGE = 3

@@ -25,6 +25,14 @@ import kotlin.math.ceil
  *    codepoint walk and image-token formula answer a different question;
  *  - [com.openminis.app.offload.ContextBudget] — the subagent graph's
  *    digest budget, not the session context window.
+ *
+ * [P-14] That separation is the contract pinned by
+ * [com.openminis.app.data.TokenEstimatorContractTest]: wire/context-pressure
+ * counts use this object only, offload/tail ranking uses BPETokenizer only,
+ * and [ContextBreakdown] allocates this aggregate estimate across categories
+ * without changing the total. UI adoption of the shared contract happens in
+ * the UI particle (P-15); engine code must never fall back to `/ 4` or
+ * `/ 3` here.
  */
 object TokenEstimator {
 
