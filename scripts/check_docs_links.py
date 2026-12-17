@@ -14,6 +14,8 @@ import sys
 import urllib.parse
 from pathlib import Path
 
+import git_policy
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", "build", ".gradle", "target", "node_modules", "__pycache__"}
 INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
@@ -25,6 +27,29 @@ CODE_SPAN = re.compile(r"`+[^`\n]*`+")
 
 
 def markdown_files(root: Path) -> list:
+    # In a git repository the superproject's tracked Markdown is the source of
+    # truth: third-party files inside checked-out submodules (deps/ish/...)
+    # belong to their own repositories and must not fail this gate.
+    top = git_policy.run_git(root, "rev-parse", "--show-toplevel", check=False)
+    if top.returncode == 0:
+        try:
+            top_path = Path(top.stdout.strip()).resolve()
+        except OSError:
+            top_path = None
+        if top_path == root.resolve():
+            listed = git_policy.run_git(
+                root, "ls-files", "-z", "--", "*.md", check=False
+            )
+            if listed.returncode == 0:
+                files = []
+                for rel in listed.stdout.split("\0"):
+                    if not rel:
+                        continue
+                    path = root / rel
+                    if path.is_file():
+                        files.append(path)
+                return sorted(files)
+
     files = []
     for path in root.rglob("*.md"):
         if any(part in SKIP_DIRS for part in path.relative_to(root).parts):

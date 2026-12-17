@@ -64,6 +64,29 @@ class TestDocsLinks(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("docs link check OK", result.stdout)
 
+    def test_git_repo_scans_only_tracked_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("[ok](b.md)\n", encoding="utf-8")
+            (root / "b.md").write_text("# B\n", encoding="utf-8")
+            for args in (
+                ["init", "-q"],
+                ["config", "user.email", "test@example.com"],
+                ["config", "user.name", "Test"],
+                ["add", "README.md", "b.md"],
+                ["commit", "-q", "-m", "init"],
+            ):
+                subprocess.run(["git", "-C", str(root), *args], check=True,
+                               capture_output=True, text=True)
+            third_party = root / "third_party"
+            third_party.mkdir()
+            (third_party / "broken.md").write_text(
+                "[bad](missing.md)\n", encoding="utf-8"
+            )
+            result = self.run_check(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("docs link check OK: 2 markdown files", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
