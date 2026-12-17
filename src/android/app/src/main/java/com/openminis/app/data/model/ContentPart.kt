@@ -2,7 +2,6 @@ package com.openminis.app.data.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonContentPolymorphicSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
@@ -60,9 +59,4 @@ object ContentPartSerializer : JsonContentPolymorphicSerializer<ContentPart>(Con
             "toolResult" -> ContentPart.Result.serializer()
             else -> ContentPart.Text.serializer()
         }
-}
-
-val contentPartJson = Json {
-    ignoreUnknownKeys = true
-    encodeDefaults = true
 }
