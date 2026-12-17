@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# [P-08] Pre-push guard (DQ-016/DQ-017): clean worktree, target=HEAD and
+# workspace freshness. Enable once per clone/worktree:
+#   git config core.hooksPath .githooks
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+python3 "$ROOT/scripts/check_push_guard.py" --root "$ROOT" --pre-push
+python3 "$ROOT/scripts/check_workspace_freshness.py" --root "$ROOT"

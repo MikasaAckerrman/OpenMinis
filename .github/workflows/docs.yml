@@ -1,0 +1,29 @@
+name: Documentation checks
+
+# [P-08] Markdown-only pushes are skipped by tests.yml paths-ignore; this
+# lightweight workflow keeps the docs link check mandatory for them. No APK,
+# no device and no code build.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - '**.md'
+  pull_request:
+    paths:
+      - '**.md'
+
+jobs:
+  docs:
+    name: Docs link check (P-08)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Documentation link check
+        run: python3 scripts/check_docs_links.py --root .
+
+      - name: Docs link-check regression tests
+        run: python3 -m unittest scripts/tests/test_check_docs_links.py -v

@@ -36,7 +36,7 @@ def main() -> int:
     totals = dangerous["totals"]
     patterns = ", ".join(f"{k}={v}" for k, v in totals.items())
 
-    print("### Lint gate coverage (P-02/P-03/P-04/P-05/P-06)")
+    print("### Lint gate coverage (P-02/P-03/P-04/P-05/P-06/P-08)")
     print(f"- dangerous patterns: {len(totals)} patterns, {dangerous['files_scanned']} Kotlin files scanned, "
           f"{dangerous['grand_total']} legacy hits frozen ({patterns}); "
           "gate: `python3 scripts/check_dangerous_patterns.py --baseline config/lint/dangerous-patterns-baseline.json`")
@@ -99,6 +99,12 @@ def main() -> int:
           "release signing external/unsigned (no debug key); cleartext loopback-only; "
           "release lint enabled; shrinkResources + ABI splits (arm64-v8a present, no universal APK); "
           f"gate: `python3 scripts/check_release_boundary.py` ({release_test_count} regression tests)")
+    print(f"- docs/process (P-08): link-check `python3 scripts/check_docs_links.py`; "
+          "push/HEAD guard `python3 scripts/check_push_guard.py --target HEAD` "
+          "(pre-push hook `.githooks/pre-push`); freshness/default branch via "
+          "`python3 scripts/check_workspace_freshness.py` with the one resolver "
+          "in `scripts/git_policy.py`; tests in `scripts/tests/test_git_guard.py` "
+          "and `scripts/tests/test_check_docs_links.py`")
     print(f"- Rust: miniscore ({rust_core} .rs files) + minisd ({rust_daemon} .rs files); "
           "gates: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` "
           "(miniscore also `--features jni`); coverage via `scripts/rust_coverage.py`")

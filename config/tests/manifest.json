@@ -44,8 +44,8 @@
       "kind": "python-unittest",
       "root": "scripts/tests",
       "glob": "test_*.py",
-      "files": 7,
-      "tests": 55,
+      "files": 9,
+      "tests": 67,
       "execution": "full",
       "ci_job": "Lint / dangerous-pattern / detekt gates (no APK)",
       "status": "run (CI + local)",
@@ -289,7 +289,10 @@
         "scripts/tests/test_check_kotlin_warnings.py",
         "scripts/tests/test_check_room_schema_ratchet.py",
         "scripts/tests/test_check_test_manifest.py",
-        "scripts/tests/test_check_coverage.py"
+        "scripts/tests/test_check_coverage.py",
+        "scripts/tests/test_check_release_boundary.py",
+        "scripts/tests/test_check_docs_links.py",
+        "scripts/tests/test_git_guard.py"
       ],
       "status": "covered (Python unittest + CI lint job)",
       "note": "Counts are verified by scripts/check_test_manifest.py."

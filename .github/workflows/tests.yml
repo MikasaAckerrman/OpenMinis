@@ -48,6 +48,11 @@ name: Unit Tests
 # cleartext, release lint enabled, shrinkResources + ABI splits). JVM tests
 # cover the fail-closed credential path. No APK is built here (G3).
 #
+# [P-08] Docs/process: the lint job runs the push/HEAD guard, workspace
+# freshness (single default-branch resolver in scripts/git_policy.py) and the
+# documentation link check; docs.yml runs the link check for Markdown-only
+# pushes that tests.yml paths-ignore would otherwise skip. No APK is built.
+#
 # Branch protection / required status check is an OWNER-side repository
 # setting, not enforced by this file: without it a failing job does not block
 # merge.
@@ -212,6 +217,14 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Push/HEAD guard + workspace freshness (P-08)
+        run: |
+          python3 scripts/check_push_guard.py --root . --target "${GITHUB_SHA:-HEAD}" --strict-untracked
+          python3 scripts/check_workspace_freshness.py --root .
+
+      - name: Documentation link check (P-08)
+        run: python3 scripts/check_docs_links.py --root .
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
@@ -239,7 +252,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Gate script regression tests (P-03/P-04/P-05/P-06)
+      - name: Gate script regression tests (P-03/P-04/P-05/P-06/P-08)
         run: |
           python3 -m unittest discover -s scripts/tests -v
 

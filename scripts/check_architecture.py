@@ -30,11 +30,12 @@ Changed closure:
 import argparse
 import json
 import re
-import subprocess
 import sys
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
+
+import git_policy
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_POLICY = REPO_ROOT / "config" / "architecture" / "policy.json"
@@ -638,10 +639,7 @@ def evaluate(analysis: dict, exceptions: list, today: date) -> dict:
 
 def changed_closure(scan: dict, root: Path, base_ref: str) -> dict:
     root = root.resolve()
-    probe = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
-        capture_output=True, text=True,
-    )
+    probe = git_policy.run_git(root, "rev-parse", "--show-toplevel", check=False)
     if probe.returncode != 0:
         raise RuntimeError(f"not inside a git repository: {probe.stderr.strip()}")
     git_root = Path(probe.stdout.strip()).resolve()
@@ -649,17 +647,21 @@ def changed_closure(scan: dict, root: Path, base_ref: str) -> dict:
         prefix = root.relative_to(git_root).as_posix()
     except ValueError as exc:
         raise RuntimeError(f"source root {root} is outside git root {git_root}: {exc}")
-    check = subprocess.run(
-        ["git", "-C", str(git_root), "cat-file", "-e", base_ref + "^{commit}"],
-        capture_output=True, text=True,
+    check = git_policy.run_git(
+        git_root, "cat-file", "-e", base_ref + "^{commit}", check=False
     )
     if check.returncode != 0:
         raise RuntimeError(f"cannot resolve git base ref {base_ref!r}")
 
     changed = {}
-    diff = subprocess.run(
-        ["git", "-C", str(git_root), "diff", "--name-status", "--no-renames", base_ref, "--"],
-        capture_output=True, text=True,
+    diff = git_policy.run_git(
+        git_root,
+        "diff",
+        "--name-status",
+        "--no-renames",
+        base_ref,
+        "--",
+        check=False,
     )
     if diff.returncode != 0:
         raise RuntimeError(f"git diff failed: {diff.stderr.strip()}")
@@ -675,9 +677,12 @@ def changed_closure(scan: dict, root: Path, base_ref: str) -> dict:
         if rel.endswith(".kt"):
             changed[rel] = status
 
-    others = subprocess.run(
-        ["git", "-C", str(git_root), "ls-files", "--others", "--exclude-standard"],
-        capture_output=True, text=True,
+    others = git_policy.run_git(
+        git_root,
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        check=False,
     )
     if others.returncode == 0:
         for path in others.stdout.splitlines():
