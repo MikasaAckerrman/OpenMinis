@@ -26,9 +26,23 @@ case "$MODEL" in
 esac
 echo "[install] target: $SERIAL ($MODEL)"
 
+# [P-06] splits.abi emits per-ABI debug APKs; pick the split matching the
+# device ABI instead of the removed universal app-debug.apk path.
+DEVICE_ABI=$(adb -s "$SERIAL" shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')
+case "$DEVICE_ABI" in
+    arm64-v8a|x86_64) ;;
+    *) echo "ERROR: unsupported device ABI '$DEVICE_ABI' on $SERIAL — expected arm64-v8a or x86_64" >&2; exit 1 ;;
+esac
+APK_PATH="app/build/outputs/apk/debug/app-${DEVICE_ABI}-debug.apk"
+echo "[install] abi: $DEVICE_ABI ($APK_PATH)"
+
 cd "$ANDROID_DIR"
 ./gradlew -q assembleDebug 2>&1 | tail -6
-adb -s "$SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk 2>&1 | tail -2
+if [ ! -f "$APK_PATH" ]; then
+    echo "ERROR: split APK '$APK_PATH' not found after assembleDebug (splits.abi arm64-v8a/x86_64)" >&2
+    exit 1
+fi
+adb -s "$SERIAL" install -r "$APK_PATH" 2>&1 | tail -2
 
 # [guard-2] Build IDENTITY, not just freshness: sha256 of the locally built
 # APK must equal the sha256 of the INSTALLED one (pm path -> pull -> compare).
@@ -46,7 +60,7 @@ if [ -n "$UPD" ]; then
     fi
     echo "[install] freshness ok (updated ${AGE}s ago)"
 fi
-LOCAL_SHA=$(sha256sum app/build/outputs/apk/debug/app-debug.apk | cut -d' ' -f1)
+LOCAL_SHA=$(sha256sum "$APK_PATH" | cut -d' ' -f1)
 INSTALLED_PATH=$(adb -s "$SERIAL" shell pm path com.openminis.app.clone 2>/dev/null | sed 's/^package://' | tr -d '\r' | head -1)
 if [ -z "$INSTALLED_PATH" ]; then
     echo "ERROR: package not installed after install?" >&2; exit 1
