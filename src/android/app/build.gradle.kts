@@ -31,6 +31,20 @@ val appCustomization = Properties().apply {
 fun customizationValue(key: String): String =
     (appCustomization.getProperty(key) ?: "").replace("\"", "\\\"")
 
+// [P-06] Release signing material comes only from the environment or Gradle
+// properties; no release key is committed and release builds never reuse the
+// debug key. If absent, AGP produces an explicitly unsigned release APK.
+fun releaseSigningProperty(name: String): String? =
+    (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+
+val releaseSigningReady = listOf(
+    "MINIS_RELEASE_STORE_FILE",
+    "MINIS_RELEASE_STORE_PASSWORD",
+    "MINIS_RELEASE_KEY_ALIAS",
+    "MINIS_RELEASE_KEY_PASSWORD",
+).all { releaseSigningProperty(it) != null }
+
 // [P-04] Room schema export goes to src/android/app/schemas/<db-fqn>/<version>.json.
 // The same directory is mounted as androidTest assets so MigrationTestHelper can
 // load every historical schema version.
@@ -145,18 +159,26 @@ android {
             "\"${customizationValue("ANTHROPIC_OAUTH_IDENTIFIER_PROMPT")}\""
         )
 
-        ndk {
-            // [И8] Universal ABI: arm64 for the phone, x86_64 for the
-            // Waydroid PC stand. librg.so stays arm64-only (prebuilt) —
-            // native_search degrades on the PC stand, documented in И8.
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
-
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
                 arguments += "-DANDROID_STL=c++_shared"
             }
+        }
+    }
+
+    // [P-06] ABI split: arm64-v8a is the phone target and x86_64 stays for
+    // the Waydroid PC stand ([И8] universal ABI behavior, now split per ABI).
+    // armeabi-v7a is intentionally omitted: prebuilt librg.so is arm64-only
+    // and miniscore builds only arm64-v8a/x86_64. No universal APK. AGP
+    // rejects ndk.abiFilters together with splits, so this list is the single
+    // ABI source of truth.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
         }
     }
 
@@ -199,16 +221,38 @@ android {
                 )
             }
         }
+
+        // [P-06] External release key only; absent -> release stays unsigned.
+        if (releaseSigningReady) {
+            create("release") {
+                storeFile = rootProject.file(releaseSigningProperty("MINIS_RELEASE_STORE_FILE")!!)
+                storePassword = releaseSigningProperty("MINIS_RELEASE_STORE_PASSWORD")
+                keyAlias = releaseSigningProperty("MINIS_RELEASE_KEY_ALIAS")
+                keyPassword = releaseSigningProperty("MINIS_RELEASE_KEY_PASSWORD")
+            }
+        } else {
+            logger.lifecycle(
+                "[signing] release key not configured " +
+                    "(MINIS_RELEASE_STORE_FILE/PASSWORD/KEY_ALIAS/KEY_PASSWORD); " +
+                    "release APK will be unsigned"
+            )
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            // [P-06] Never sign release with the debug key. Sign only with the
+            // external release config when all four properties are present;
+            // otherwise release stays explicitly unsigned.
+            if (releaseSigningReady) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
 
         // [T-clone-variant] A side-by-side install for testing.
@@ -290,17 +334,12 @@ android {
     }
 
     lint {
-        // AGP 8.x ships a NonNullableMutableLiveData detector that throws
-        // IncompatibleClassChangeError on Kotlin source during
-        // lintVitalAnalyzeRelease, regardless of whether the project uses
-        // LiveData (this project does not). The crash happens in the
-        // detector's dispatch phase — before the configured `disable` list
-        // is consulted — so disabling the rule alone is not enough.
-        // checkReleaseBuilds=false skips lintVitalAnalyzeRelease entirely;
-        // debug-build lint coverage is unaffected. Re-enable once AGP ships
-        // a fixed detector (tracked at issuetracker.google.com/388538014).
-        checkReleaseBuilds = false
-        disable += "NonNullableMutableLiveData"
+        // [P-06] Release lint is enabled (lintVitalAnalyzeRelease runs for
+        // release builds) and no detector is silently disabled. If a future
+        // AGP detector regresses, pin/fix the toolchain instead of turning
+        // release lint off.
+        checkReleaseBuilds = true
+        abortOnError = true
     }
 }
 

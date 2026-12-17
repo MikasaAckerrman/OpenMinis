@@ -352,7 +352,7 @@ jobs:
       #     run: cd src/android && ./gradlew :app:assembleDebug --no-daemon
       #   - name: Upload APK artifact
       #     uses: actions/upload-artifact@v4
-      #     with: { name: app-debug-apk, path: src/android/app/build/outputs/apk/debug/app-debug.apk }
+      #     with: { name: app-debug-apk, path: src/android/app/build/outputs/apk/debug/app-debug-*.apk }
       #
       # Both variants share the committed debug keystore, so a debug APK built
       # later still installs over any earlier one.
@@ -371,8 +371,15 @@ jobs:
           # to a stale release title (vc153 would have landed on v152).
           TAG="v$(grep -oP 'versionCode = \K[0-9]+' src/android/app/build.gradle.kts | head -1)"
           echo "Publishing release $TAG"
+          # [P-06] ABI split produces per-ABI APKs; publish the arm64 phone split.
+          APK=$(find src/android/app/build/outputs/apk/clone -maxdepth 1 -name '*arm64-v8a*.apk' | head -1)
+          if [ -z "$APK" ]; then
+            APK=$(find src/android/app/build/outputs/apk/clone -maxdepth 1 -name '*.apk' | head -1)
+          fi
+          [ -n "$APK" ] || { echo "no clone APK found"; exit 1; }
+          echo "Publishing $APK"
           gh release delete "$TAG" --yes 2>/dev/null || true
-          gh release create "$TAG" src/android/app/build/outputs/apk/clone/app-clone.apk \
+          gh release create "$TAG" "$APK" \
             --title "OpenMinis Clone APK $TAG" \
             --notes "Automated release build for $TAG (B40 no-legacy-degrade + B34-UI session view + reviewer verdict contract)" \
             --target "$GITHUB_SHA" || true
@@ -382,7 +389,7 @@ jobs:
         continue-on-error: true
         with:
           name: app-clone-apk
-          path: src/android/app/build/outputs/apk/clone/app-clone.apk
+          path: src/android/app/build/outputs/apk/clone/*.apk
           retention-days: 7
 
       # [evidence-pipeline] (2026-11-05, external review) Tombstone
@@ -407,7 +414,7 @@ jobs:
               cp "$f" "symbol-libs/$REL"
             done <<< "$FOUND"
           fi
-          sha256sum src/android/app/build/outputs/apk/clone/app-clone.apk | tee sha256.txt
+          sha256sum src/android/app/build/outputs/apk/clone/*.apk | tee sha256.txt
           echo "### APK sha256" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           cat sha256.txt >> "$GITHUB_STEP_SUMMARY"
@@ -473,4 +480,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
-          path: src/android/app/build/outputs/apk/release/app-release.apk
+          path: src/android/app/build/outputs/apk/release/*.apk
