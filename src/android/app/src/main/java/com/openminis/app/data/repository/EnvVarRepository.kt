@@ -3,6 +3,7 @@ package com.openminis.app.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.openminis.app.util.EncryptedPrefsFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +18,12 @@ import java.util.UUID
  * Values stored in EncryptedSharedPreferences (AES256-GCM).
  * Mirrors iOS EnvVarStore.
  */
-class EnvVarRepository(private val context: Context) {
+class EnvVarRepository internal constructor(
+    private val context: Context,
+    private val prefsFactory: (Context, String) -> SharedPreferences,
+) {
+
+    constructor(context: Context) : this(context, EncryptedPrefsFactory::safeCreate)
 
     companion object {
         private const val TAG = "EnvVarRepository"
@@ -53,8 +59,8 @@ class EnvVarRepository(private val context: Context) {
     val revision: Int get() = _revision
 
     private val encryptedPrefs: SharedPreferences by lazy {
-        // T-android-keystore-aead-fail: self-healing wrapper.
-        com.openminis.app.util.EncryptedPrefsFactory.safeCreate(context, ENCRYPTED_PREFS_NAME)
+        // [P-06] fail-closed encrypted storage; tests may inject a backend.
+        prefsFactory(context, ENCRYPTED_PREFS_NAME)
     }
 
     private val metadataFile: File

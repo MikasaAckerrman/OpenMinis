@@ -6,53 +6,104 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.io.File
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 
 /**
- * T-android-keystore-aead-fail: self-healing wrapper around
+ * [P-06] Raised when encrypted credential storage cannot be opened.
+ *
+ * The message names the logical preference file (never a credential value) and
+ * states the policy: the factory refuses to fall back to plaintext storage.
+ */
+class EncryptedPrefsUnavailableException(
+    val fileName: String,
+    cause: Throwable,
+) : IllegalStateException(
+    "Encrypted credential storage '$fileName' is unavailable " +
+        "(${cause.javaClass.simpleName}); refusing plaintext fallback.",
+    cause,
+)
+
+/**
+ * T-android-keystore-aead-fail / P-06: fail-closed wrapper around
  * [EncryptedSharedPreferences.create].
  *
- * The default flow throws `AEADBadTagException` (wrapped as
- * `GeneralSecurityException`) on launch when the AndroidKeystore master
- * key can no longer decrypt the Tink keyset blob — observed on Samsung
- * One UI / Android 16 after backup-restore or biometric re-enroll. The
- * exception bubbles to the main thread and the app dies in a relaunch
- * loop because every cold start hits the same lazy init.
+ * The default create flow throws `AEADBadTagException` (wrapped as
+ * `GeneralSecurityException`) when the AndroidKeystore master key can no
+ * longer decrypt the Tink keyset blob — observed on Samsung One UI /
+ * Android 16 after backup-restore or biometric re-enroll.
  *
  * Strategy:
  *  1. Try the normal create.
- *  2. On any crypto error: drop the encrypted XML file + the on-disk
- *     Tink keyset prefs file + the AndroidKeystore alias, then retry
- *     once. The user loses stored credentials (they need to re-paste
- *     their API key / re-login OAuth) but the app boots.
- *  3. If recreate still fails: fall back to a PLAIN-TEXT
- *     SharedPreferences so the rest of the app sees an empty,
- *     read-write store and never crashes. Plain-text fallback is a
- *     last-resort safety net — the on-disk file is named with a
- *     "_plain_fallback" suffix so it's distinguishable from real
- *     encrypted state and never gets promoted back to the encrypted
- *     slot on the next launch.
+ *  2. Only when the failure is corrupt key material (`AEADBadTagException` /
+ *     `BadPaddingException`): drop the encrypted XML file + the on-disk Tink
+ *     keyset prefs file + the AndroidKeystore alias, then retry once. The
+ *     user loses stored credentials (they need to re-paste their API key /
+ *     re-login OAuth) but the app boots.
+ *  3. If create still fails (or failed for any non-corruption reason, e.g.
+ *     unavailable keystore): log a secret-free error and throw
+ *     [EncryptedPrefsUnavailableException]. There is NO plaintext fallback,
+ *     and legacy unencrypted preference files are never read automatically.
  */
 object EncryptedPrefsFactory {
     private const val TAG = "EncryptedPrefsFactory"
+    private const val MAX_CAUSE_DEPTH = 16
+
+    private sealed interface BuildResult {
+        data class Ok(val prefs: SharedPreferences) : BuildResult
+        data class Failed(val error: Exception) : BuildResult
+    }
 
     fun safeCreate(context: Context, fileName: String): SharedPreferences {
-        runCatching { return build(context, fileName) }
-            .onFailure { Log.w(TAG, "first create($fileName) failed: ${it.message}") }
-
-        // First wipe attempt — the encrypted XML + Tink keyset blob +
-        // master-key alias all need to go. The Tink keyset lives in its
-        // own __androidx_security_crypto_encrypted_prefs__ file keyed
-        // by the SP file name; drop both so create() regenerates them.
-        wipeEncryptedState(context, fileName)
-
-        runCatching { return build(context, fileName) }
-            .onFailure {
-                Log.e(TAG, "rebuild($fileName) after wipe failed: ${it.message}", it)
+        return when (val first = attemptBuild(context, fileName)) {
+            is BuildResult.Ok -> first.prefs
+            is BuildResult.Failed -> {
+                Log.w(TAG, "create('$fileName') failed (${first.error.javaClass.simpleName})")
+                if (isCorruptKeyMaterial(first.error)) {
+                    // The encrypted XML + Tink keyset blob + master-key alias
+                    // all need to go. The Tink keyset lives in its own
+                    // __androidx_security_crypto_encrypted_prefs__ file keyed
+                    // by the SP file name; drop both so create() regenerates.
+                    wipeEncryptedState(context, fileName)
+                    when (val retry = attemptBuild(context, fileName)) {
+                        is BuildResult.Ok -> retry.prefs
+                        is BuildResult.Failed -> {
+                            Log.e(
+                                TAG,
+                                "rebuild('$fileName') after wipe failed " +
+                                    "(${retry.error.javaClass.simpleName})",
+                                retry.error,
+                            )
+                            throw EncryptedPrefsUnavailableException(fileName, retry.error)
+                        }
+                    }
+                } else {
+                    Log.e(
+                        TAG,
+                        "encrypted prefs '$fileName' unavailable " +
+                            "(${first.error.javaClass.simpleName}); refusing plaintext fallback",
+                        first.error,
+                    )
+                    throw EncryptedPrefsUnavailableException(fileName, first.error)
+                }
             }
+        }
+    }
 
-        Log.w(TAG, "falling back to plain SharedPreferences for $fileName — credentials lost")
-        return context.getSharedPreferences("${fileName}_plain_fallback", Context.MODE_PRIVATE)
+    private fun attemptBuild(context: Context, fileName: String): BuildResult = try {
+        BuildResult.Ok(build(context, fileName))
+    } catch (e: GeneralSecurityException) {
+        BuildResult.Failed(e)
+    } catch (e: IOException) {
+        BuildResult.Failed(e)
+    } catch (e: ProviderException) {
+        BuildResult.Failed(e)
+    } catch (e: IllegalStateException) {
+        BuildResult.Failed(e)
     }
 
     private fun build(context: Context, fileName: String): SharedPreferences {
@@ -66,6 +117,19 @@ object EncryptedPrefsFactory {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
+    }
+
+    internal fun isCorruptKeyMaterial(failure: Throwable): Boolean {
+        var current: Throwable? = failure
+        var depth = 0
+        while (current != null && depth < MAX_CAUSE_DEPTH) {
+            if (current is AEADBadTagException || current is BadPaddingException) {
+                return true
+            }
+            current = current.cause
+            depth++
+        }
+        return false
     }
 
     private fun wipeEncryptedState(context: Context, fileName: String) {

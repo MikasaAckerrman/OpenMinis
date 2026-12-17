@@ -13,19 +13,25 @@ import org.robolectric.annotation.Config
  * [W2-14] The change counter the sandbox uses to skip re-reading (and
  * re-decrypting) the environment on every shell call.
  *
- * Robolectric's application has no AndroidKeyStore, so
- * EncryptedPrefsFactory falls back to plain preferences — exactly the
- * "never crash" path the store ships with; the revision contract is
- * independent of the storage backend.
+ * Robolectric's application has no AndroidKeyStore and P-06 makes the
+ * production factory fail closed there; this test injects a plain
+ * SharedPreferences backend through the internal constructor because the
+ * revision contract is independent of the storage backend. The fail-closed
+ * production path is covered by EncryptedPrefsFactoryTest.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class EnvVarRepositoryRevisionTest {
 
+    private fun repository(context: Context): EnvVarRepository {
+        val prefs = context.getSharedPreferences("env_var_revision_test", Context.MODE_PRIVATE)
+        return EnvVarRepository(context) { _, _ -> prefs }
+    }
+
     @Test
     fun `every mutation bumps the revision`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val repo = EnvVarRepository(context)
+        val repo = repository(context)
         val start = repo.revision
 
         assertTrue(repo.add("OPENMINIS_REVISION_TEST", "v1"))
@@ -45,7 +51,7 @@ class EnvVarRepositoryRevisionTest {
     @Test
     fun `a rejected mutation leaves the revision alone`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val repo = EnvVarRepository(context)
+        val repo = repository(context)
         val start = repo.revision
         // lower-case is normalized, but a leading digit is invalid
         assertTrue(!repo.add("1BAD", "x"))
