@@ -19,7 +19,8 @@ only shrink (regenerate + review the diff when fixed), never grow silently.
 
 - Generated 16.12.2026 with detekt **1.23.8**, `buildUponDefaultConfig = true`,
   sources `src/main/java` + `src/test/java` + `src/androidTest/java`: **6 573**
-  legacy findings across 40 distinct default rules (top: MagicNumber 2 417,
+  legacy findings across 40 distinct default rules, shrunk by the P-10 non-UI
+  A3 batches to **6 559** (see Dead-code policy below; top: MagicNumber 2 417,
   MaxLineLength 1 172, ReturnCount 639, FunctionNaming 395,
   CyclomaticComplexMethod 354, LongMethod 352).
 - Reason: legacy style/complexity debt; baseline uses line-independent

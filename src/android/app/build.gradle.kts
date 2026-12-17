@@ -344,7 +344,8 @@ android {
 }
 
 // [P-02] Legacy static-analysis debt lives in config/lint/detekt-baseline.xml
-// (line-independent signatures; 6 573 legacy findings across main/test/androidTest).
+// (line-independent signatures; the baseline shrinks as dead code is removed
+// and must never grow silently — see config/lint/README.md).
 // Any new finding fails `detekt` in CI. No mass auto-format / auto-refactor in P-02.
 detekt {
     toolVersion = "1.23.8"
