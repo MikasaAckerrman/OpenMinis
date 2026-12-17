@@ -70,7 +70,7 @@ class ShizukuOffloadHandler(private val context: Context) : NativeOffloadHandler
 
         // Every other group needs binder + permission.
         ShizukuManager.refresh()
-        when (val st = ShizukuManager.snapshot.value.state) {
+        when (ShizukuManager.snapshot.value.state) {
             ShizukuManager.State.NOT_INSTALLED ->
                 return errEnvelope("SERVICE_NOT_RUNNING", "Shizuku is not installed. Open Settings → Permissions → Shizuku.", args)
             ShizukuManager.State.NOT_RUNNING ->
@@ -1223,16 +1223,6 @@ Usage:
   android-shizuku-cli device info
   android-shizuku-cli device battery
   android-shizuku-cli device usage [--package pkg] [--top N]
-"""
- 
-
-
-
-        private const val PROC_HELP = """proc — read /proc, /sys, /dev kernel pseudofiles (read-only).
-
-Usage:
-  android-shizuku-cli proc ls [path]
-  android-shizuku-cli proc cat <path-relative-to-/proc>
 """
     }
 

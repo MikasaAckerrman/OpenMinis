@@ -6423,7 +6423,6 @@
     <ID>UnusedParameter:ToolOverlayController.kt$ToolOverlayController$toolName: String?</ID>
     <ID>UnusedParameter:ToolOverlayController.kt$ToolOverlayController$toolTitle: String?</ID>
     <ID>UnusedParameter:WebPreviewFullscreenScreen.kt$fallbackTitle: String = ""</ID>
-    <ID>UnusedPrivateMember:AlarmOffloadHandler.kt$AlarmOffloadHandler$private fun wrap(text: String, args: OffloadArgs): NativeOffloadResult</ID>
     <ID>UnusedPrivateMember:BodyNativeTest.kt$BodyNativeTest$private fun String.hexToBytes(): ByteArray</ID>
     <ID>UnusedPrivateMember:ChatMiscViews.kt$@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) @Composable private fun BorderedMarkdownTable( content: String, node: ASTNode, textStyle: TextStyle, )</ID>
     <ID>UnusedPrivateMember:ChatUserMessageUI.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun ImageGalleryDialog( uris: List&lt;Uri&gt;, startIndex: Int, onDismiss: () -&gt; Unit, )</ID>
@@ -6473,8 +6472,6 @@
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$val cbB = arm(markerB)</ID>
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$val chunk = "__MINIS_DONE_${marker}_EXIT_0__\n"</ID>
     <ID>UnusedPrivateProperty:ShellProtocolEngineTest.kt$ShellProtocolEngineTest$var contaminated = false</ID>
-    <ID>UnusedPrivateProperty:ShizukuOffloadHandler.kt$ShizukuOffloadHandler$val st = ShizukuManager.snapshot.value.state</ID>
-    <ID>UnusedPrivateProperty:ShizukuOffloadHandler.kt$ShizukuOffloadHandler.Companion$private const val PROC_HELP = """proc — read /proc, /sys, /dev kernel pseudofiles (read-only). Usage: android-shizuku-cli proc ls [path] android-shizuku-cli proc cat &lt;path-relative-to-/proc&gt; """</ID>
     <ID>UnusedPrivateProperty:StreamingFade.kt$FadeController$var cursor = 0</ID>
     <ID>UnusedPrivateProperty:TarExtractionTest.kt$TarExtractionTest$private lateinit var manager: Any // We'll use reflection to call internal methods</ID>
     <ID>UnusedPrivateProperty:TerminalCanvasView.kt$val defaultBg = TerminalPalette.defaultBackground</ID>
