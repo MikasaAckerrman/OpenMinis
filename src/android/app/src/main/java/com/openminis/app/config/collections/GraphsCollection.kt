@@ -12,7 +12,6 @@ import com.openminis.app.data.model.AgentNode
 import com.openminis.app.data.model.AgentRole
 import com.openminis.app.data.model.EdgeType
 import com.openminis.app.data.repository.ProviderRepository
-import kotlinx.serialization.json.Json
 
 /**
  * Exposes AgentGraph fields under `graphs.<id>…`. Mirrors GroupsCollection.
@@ -51,8 +50,6 @@ class GraphsCollection(
             ?: throw ConfigError.InvalidValue("`name` required")
         if (name.isEmpty()) throw ConfigError.InvalidValue("`name` required")
 
-        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-        
         // Parse nodes
         val nodes = mutableListOf<AgentNode>()
         val nodesArr = (obj["nodes"] as? ConfigValue.Arr)?.value ?: emptyList()
@@ -210,7 +207,6 @@ class GraphsCollection(
             revertable = true,
             reader = {
                 val g = graph(id) ?: return@ClosureField ConfigValue.Null
-                val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
                 ConfigValue.Arr(g.nodes.map { node ->
                     ConfigValue.Obj(mapOf(
                         "id" to ConfigValue.Str(node.id),
