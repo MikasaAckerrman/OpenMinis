@@ -5,25 +5,21 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 
 /**
- * [T-m12-engine-swap] The strangler switch for the agent-loop migration
- * (M6–M12): when enabled, the streaming send/resume path routes through
- * [com.openminis.app.engine.EngineAgentLoop] + the production adapters
- * (ProviderModelGateway, ChatTurnReducer) instead of the legacy
- * in-ViewModel loop.
+ * [T-m12-engine-swap] Persistent store behind the legacy engine-swap
+ * debug seam. Historically this was the strangler switch for the
+ * agent-loop migration (M6–M12): when enabled, the streaming send/resume
+ * path routed through [com.openminis.app.engine.EngineAgentLoop] + the
+ * production adapters (ProviderModelGateway, ChatTurnReducer) instead of
+ * the legacy in-ViewModel loop. Default was flipped ON 06.11
+ * ([B29-engine-swap-default]) once the blocker list was closed.
  *
- * Default: ON ([B29-engine-swap-default], 06.11). History: flipped ON
- * 08.10 after the shadow campaign; reverted to OFF 09.10 ("the engine
- * earns its default on the stand") after the second-system mirror seams;
- * ON again 06.11 once the blocker list was closed — the gateway Usage
- * seam bridged ([B29-engine-usage]: engine turns no longer persist
- * token_usage = NULL) and the CPU/IO concurrency gates ([P1]) removed
- * the parallelism bottleneck. The legacy in-ViewModel loop stays
- * compiled as the BACKUP: per-turn degradation (engine failure → legacy
- * automatically) plus a manual escape hatch — the engine button in the
- * chat top bar (green bolt = new engine leads, amber shield = legacy
- * leads).
+ * [B39-hygiene] There is one turn pipeline now and no production routing
+ * reads this store anymore. REM-22 (owner decision, option A) keeps the
+ * store as a debug-RPC/diagnostics seam only: `debug.engineSwap` writes
+ * and reads the global flag and per-session override set for manual
+ * debugging and on-device smoke protocol compatibility.
  *
- *   debug.engineSwap {"enabled":false}  — RPC, immediate (legacy)
+ *   debug.engineSwap {"enabled":false}  — RPC, stored only (no routing)
  *
  * [T-swap-flag-cross-build] A debug-RPC experiment must NOT survive an app
  * update. SharedPreferences persist across reinstalls of the same package
@@ -32,21 +28,17 @@ import android.content.pm.PackageManager
  * through the broken chain with nobody asking for it, and looked exactly
  * like "the new build regressed". The flag is now stamped with the
  * versionCode it was armed on; init() resets it whenever the app version
- * changed — to the DEFAULT (engine ON). The user's manual legacy choice
- * is per-build too: an update re-arms the default, the button re-applies
- * the choice in one tap.
+ * changed — to the stored default (true, the historical engine-ON
+ * default). The per-session override set is reset the same way.
  */
 object EngineSwapPrefs {
     private const val PREFS = "minis_debug_engine_swap"
     private const val KEY = "enabled"
     private const val KEY_ARMED_AT_VERSION = "armedAtVersionCode"
-    // [T-engine-shadow-sessions] Per-session routing set for shadow
-    // testing (user's spec, 08.10: "пустая сессия на новом движке, я
-    // старым мониторю её ошибки"). A session in this set routes through
-    // the engine chain even while the GLOBAL flag stays OFF — one
-    // conversation on the new engine, everything else on the proven
-    // legacy loop. Same cross-build hygiene as the flag: the set is
-    // cleared on version change.
+    // [T-engine-shadow-sessions] Per-session override set kept for the
+    // debug.engineSwap RPC seam (no production routing call sites remain
+    // since [B39-hygiene]). Same cross-build hygiene as the flag: the set
+    // is cleared on version change.
     private const val KEY_SESSION_OVERRIDES = "engine_session_overrides"
 
     @Volatile
@@ -60,12 +52,12 @@ object EngineSwapPrefs {
         val current = currentVersionCode(context)
         val stored = prefs?.getInt(KEY_ARMED_AT_VERSION, Int.MIN_VALUE) ?: Int.MIN_VALUE
         if (mustResetOnUpgrade(stored, current)) {
-            // Cross-build (or first run): reset to the CURRENT default —
-            // the engine leads ([B29-engine-swap-default], 06.11). The
-            // vc98/vc120 landmine this guard exists for stays defused: no
-            // stale flag survives an upgrade in EITHER direction, and the
-            // user's manual legacy choice is re-applied by the toggle in
-            // one tap after the update.
+            // Cross-build (or first run): reset to the stored default
+            // (true, the historical engine-ON default of 06.11, see
+            // [B29-engine-swap-default]). The vc98/vc120 landmine this
+            // guard exists for stays defused: no stale flag survives an
+            // upgrade in EITHER direction; nothing routes on it anymore
+            // (REM-22 keeps the debug-RPC seam).
             prefs?.edit()
                 ?.putBoolean(KEY, true)
                 ?.putInt(KEY_ARMED_AT_VERSION, current)
@@ -75,15 +67,12 @@ object EngineSwapPrefs {
     }
 
     fun isEnabled(): Boolean {
-        // [B29-engine-swap-default] Default ON since 06.11 (reviewer+user
-        // decision): the blocker list that kept the engine opt-in is
-        // closed — Usage bridged ([B29-engine-usage]), CPU/IO gates ([P1]),
-        // and every engine failure degrades to legacy PER TURN (the
-        // send-path catch), so a bad turn costs one turn, not a session.
-        // A missing key or a wiped store lands on the ENGINE. The
-        // null-prefs pre-init state stays conservative (legacy): init()
-        // runs in MinisApp before any send can happen, so this branch is
-        // a broken-setup guard only.
+        // [B29-engine-swap-default] Stored default is true since 06.11:
+        // a missing key or a wiped store returns true. The null-prefs
+        // pre-init state returns false — init() runs in MinisApp before
+        // any send can happen, so that branch is a broken-setup guard
+        // only. The value is kept for the debug-RPC seam/diagnostics and
+        // no longer routes any turn ([B39-hygiene]).
         val p = prefs ?: return false
         return p.getBoolean(KEY, true)
     }
@@ -93,10 +82,10 @@ object EngineSwapPrefs {
     }
 
     /**
-     * [T-engine-shadow-sessions] Engine routing for ONE session: the
+     * [T-engine-shadow-sessions] Override lookup for one session: the
      * per-session override wins when set, otherwise the global flag.
-     * Called from the send / resume / queue-drain swap sites with the
-     * live session id.
+     * Retained as part of the debug-RPC seam and its tests; production
+     * send/resume paths no longer call it ([B39-hygiene], REM-22 A).
      */
     fun isEnabledFor(sessionId: String?): Boolean {
         if (sessionId != null && isSessionOverridden(sessionId)) return true
@@ -117,7 +106,7 @@ object EngineSwapPrefs {
         prefs?.edit()?.putStringSet(KEY_SESSION_OVERRIDES, next)?.apply()
     }
 
-    /** For diagnostics: the armed shadow-session set (read-only copy). */
+    /** For diagnostics: the stored per-session override set (read-only copy). */
     fun sessionOverrides(): Set<String> =
         prefs?.getStringSet(KEY_SESSION_OVERRIDES, emptySet())?.toSet() ?: emptySet()
 

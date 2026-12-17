@@ -124,10 +124,6 @@ class DebugRPCHandler(private val context: Context) {
             // UI-operation markers with ages) — a lag complaint becomes
             // measurable evidence instead of an adjective.
             "debug.jankStats" -> JankMonitor.statsJson()
-            // [T-m12-engine-swap] The strangler switch for the engine-loop
-            // migration: ON routes the streaming resume path through the
-            // engine chain (M6–M11). Reversible at runtime — the live
-            // experiment that retires (or rolls back) the legacy loop.
             "debug.memoryFts" -> {
                 if (params.has("enabled")) {
                     val enable = params.optBoolean("enabled", true)
@@ -142,12 +138,11 @@ class DebugRPCHandler(private val context: Context) {
                     .put("hint", "selfTest reports the live engine; enabled:N reverts to the server")
             }
             "debug.engineSwap" -> {
-                // [T-engine-shadow-sessions] Two modes: global flag (no
-                // sessionId) or ONE shadow session (sessionId + enabled).
-                // Shadow mode routes exactly that session through the
-                // engine chain while the global flag stays untouched —
-                // the user's live test protocol: one conversation on the
-                // new engine, monitored from a legacy conversation.
+                // [T-engine-shadow-sessions] REM-22 (option A): the store
+                // no longer routes any turn ([B39-hygiene]); this RPC is
+                // kept as a debug-RPC compatibility seam. Two modes:
+                // global flag (no sessionId) or one stored per-session
+                // override (sessionId + enabled).
                 val sessionId = params.optString("sessionId", "").trim()
                 val enable = params.optBoolean("enabled", false)
                 if (sessionId.isNotEmpty()) {
@@ -157,12 +152,12 @@ class DebugRPCHandler(private val context: Context) {
                         .put("sessionId", sessionId)
                         .put("overridden", com.openminis.app.tools.EngineSwapPrefs.isSessionOverridden(sessionId))
                         .put("globalEnabled", com.openminis.app.tools.EngineSwapPrefs.isEnabled())
-                        .put("hint", "per-session shadow routing; takes effect next turn in that session")
+                        .put("hint", "per-session override stored; debug-RPC seam only (no runtime routing)")
                 } else {
                     com.openminis.app.tools.EngineSwapPrefs.setEnabled(enable)
                     JSONObject()
                         .put("enabled", com.openminis.app.tools.EngineSwapPrefs.isEnabled())
-                        .put("hint", "resume-path engine chain; takes effect next stream turn")
+                        .put("hint", "global flag stored; debug-RPC seam only (no runtime routing)")
                 }
             }
             // [T-device-load-awareness] Cached snapshot by default now:

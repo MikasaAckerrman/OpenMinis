@@ -100,12 +100,12 @@ object DebugMethodRegistry {
         ),
         MethodSpec(
             name = "debug.engineSwap",
-            description = "Switch a conversation between the current engine and the legacy one, so a session started on one can be observed from the other.",
+            description = "Stored legacy engine-swap seam; debug-RPC only, no runtime routing.",
             params = listOf(
-                ParamSpec("sessionId", "string", false, "", "Conversation to move; empty is rejected."),
+                ParamSpec("sessionId", "string", false, "", "Conversation override id; empty targets the global flag."),
                 ParamSpec("enabled", "boolean", false, false, "Target state."),
             ),
-            returns = "{sessionId, engine, enabled}",
+            returns = "{mode, sessionId, overridden, globalEnabled, hint} | {enabled, hint}",
             example = ex("enabled" to true),
         ),
         MethodSpec(

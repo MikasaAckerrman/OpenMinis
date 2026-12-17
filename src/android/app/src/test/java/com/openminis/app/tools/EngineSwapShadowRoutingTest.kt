@@ -6,15 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * [T-engine-shadow-sessions] Per-session engine routing — the pure
- * decision logic of EngineSwapPrefs without Android prefs (the prefs
- * plumbing is exercised on-device by the debug.engineSwap RPC smoke
- * test protocol).
+ * [T-engine-shadow-sessions] Per-session override decision — the pure
+ * logic of EngineSwapPrefs without Android prefs. Production send and
+ * resume paths no longer consume these values ([B39-hygiene]); REM-22
+ * option A keeps the debug-RPC seam and this decision contract. The
+ * prefs plumbing is exercised on-device by the debug.engineSwap RPC
+ * smoke test protocol.
  *
- * The user's shadow-test contract (08.10): "пустая сессия на новом
- * движке, я старым мониторю её ошибки" — a shadow session runs the
- * engine chain while the GLOBAL flag stays OFF, so the monitoring
- * conversation keeps the proven legacy loop.
+ * Historical shadow-test contract (08.10): "пустая сессия на новом
+ * движке, я старым мониторю её ошибки" — an overridden session resolved
+ * true while the global flag stayed false.
  */
 class EngineSwapShadowRoutingTest {
 

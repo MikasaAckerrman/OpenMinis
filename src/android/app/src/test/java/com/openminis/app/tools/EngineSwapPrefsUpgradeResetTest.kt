@@ -11,7 +11,7 @@ import org.junit.Test
  * user-text annihilation) silently routed the vc99/vc100 installs through
  * the broken chain — "the new build regressed" with nobody having flipped
  * anything. The version stamp defuses the landmine: any cross-build state
- * resets to the default OFF.
+ * resets to the stored default (true, the historical engine-ON default).
  *
  * Pure-logic half of EngineSwapPrefs (SharedPreferences wiring itself is
  * thin and Android-bound; the decision is what needed freezing).

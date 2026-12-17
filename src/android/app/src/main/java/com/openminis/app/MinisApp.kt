@@ -606,8 +606,8 @@ class MinisApp : Application(), ImageLoaderFactory {
         // the BACKGROUND too (frame loop dies when backgrounded; the 07.10
         // pthread_create deaths happened invisibly in the background).
         com.openminis.app.diagnostics.ThreadWatch.start()
-        // [T-m12-engine-swap] Strangler switch init: shared-prefs backed,
-        // default ON — see EngineSwapPrefs.
+        // [T-m12-engine-swap] Debug-RPC seam store init: shared-prefs backed,
+        // stored default ON (no runtime routing) — see EngineSwapPrefs.
         com.openminis.app.tools.EngineSwapPrefs.init(this)
         // [W3-D1] Native SSE fast-path gate (files/sse_native: off | shadow |
         // on, default off) — see SseNative.
