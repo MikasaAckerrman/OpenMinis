@@ -36,7 +36,7 @@ def main() -> int:
     totals = dangerous["totals"]
     patterns = ", ".join(f"{k}={v}" for k, v in totals.items())
 
-    print("### Lint gate coverage (P-02/P-03/P-04/P-05)")
+    print("### Lint gate coverage (P-02/P-03/P-04/P-05/P-06)")
     print(f"- dangerous patterns: {len(totals)} patterns, {dangerous['files_scanned']} Kotlin files scanned, "
           f"{dangerous['grand_total']} legacy hits frozen ({patterns}); "
           "gate: `python3 scripts/check_dangerous_patterns.py --baseline config/lint/dangerous-patterns-baseline.json`")
@@ -90,6 +90,15 @@ def main() -> int:
           f"{rust_floors.get('minisd_line_percent', 0):.2f}%; "
           "gate: `python3 scripts/check_coverage.py` against "
           "`config/coverage/baseline.json`; baseline/policy in `docs/COVERAGE.md`")
+    release_test_count = len(re.findall(
+        r"^\s*def test_",
+        (REPO_ROOT / "scripts/tests/test_check_release_boundary.py").read_text(encoding="utf-8"),
+        re.M,
+    ))
+    print(f"- release boundary (P-06): EncryptedPrefsFactory fail-closed (no plaintext fallback); "
+          "release signing external/unsigned (no debug key); cleartext loopback-only; "
+          "release lint enabled; shrinkResources + ABI splits (arm64-v8a present, no universal APK); "
+          f"gate: `python3 scripts/check_release_boundary.py` ({release_test_count} regression tests)")
     print(f"- Rust: miniscore ({rust_core} .rs files) + minisd ({rust_daemon} .rs files); "
           "gates: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` "
           "(miniscore also `--features jni`); coverage via `scripts/rust_coverage.py`")

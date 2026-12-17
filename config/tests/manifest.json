@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-16",
+  "updated_at": "2026-12-17",
   "policy": {
     "test_retirement_policy": "Tests are never retired or deleted by age (ZCode retirement policy rejected). Deletion requires an explicit reviewed change with replacement coverage or a documented reason.",
     "orphan_policy": "Every test file must belong to a registered suite root; scripts/check_test_manifest.py fails on any tracked/live test file outside the manifest.",
@@ -15,11 +15,11 @@
       "kind": "kotlin-junit",
       "root": "src/android/app/src/test",
       "glob": "**/*.kt",
-      "files": 320,
-      "tests": 2547,
+      "files": 321,
+      "tests": 2550,
       "execution": "full",
       "ci_job": "JVM unit tests (no APK)",
-      "status": "run (329 JUnit suites / 2547 tests / 0 failures / 0 errors / 1 skipped)",
+      "status": "run (full JVM clone unit suite; actual JUnit XML counts are printed by CI and check_test_manifest.py)",
       "command": "cd src/android && ./gradlew :app:testCloneUnitTest :app:jacocoCloneUnitTestReport --no-daemon -Dorg.gradle.jvmargs=\"-Xmx4g\"",
       "report": "src/android/app/build/test-results/testCloneUnitTest/TEST-*.xml",
       "coverage": "src/android/app/build/reports/jacoco/jacocoCloneUnitTestReport/jacocoCloneUnitTestReport.xml"
@@ -44,8 +44,8 @@
       "kind": "python-unittest",
       "root": "scripts/tests",
       "glob": "test_*.py",
-      "files": 6,
-      "tests": 43,
+      "files": 7,
+      "tests": 53,
       "execution": "full",
       "ci_job": "Lint / dangerous-pattern / detekt gates (no APK)",
       "status": "run (CI + local)",

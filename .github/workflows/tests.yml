@@ -43,6 +43,11 @@ name: Unit Tests
 # (androidTest device/G2, iOS XCTest) are printed as NOT RUN/compile-only and
 # never reported green. No APK is built here.
 #
+# [P-06] Release boundary: the lint job runs scripts/check_release_boundary.py
+# (fail-closed encrypted prefs, no debug release signing, loopback-only
+# cleartext, release lint enabled, shrinkResources + ABI splits). JVM tests
+# cover the fail-closed credential path. No APK is built here (G3).
+#
 # Branch protection / required status check is an OWNER-side repository
 # setting, not enforced by this file: without it a failing job does not block
 # merge.
@@ -234,9 +239,13 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Gate script regression tests (P-03/P-04/P-05)
+      - name: Gate script regression tests (P-03/P-04/P-05/P-06)
         run: |
           python3 -m unittest discover -s scripts/tests -v
+
+      - name: Release boundary static checks (P-06)
+        run: |
+          python3 scripts/check_release_boundary.py
 
       - name: Test manifest + orphan test files + doc sync (P-05)
         run: |
