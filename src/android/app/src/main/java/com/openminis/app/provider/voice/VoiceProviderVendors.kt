@@ -623,7 +623,6 @@ class MimoVoiceProvider(providerId: String, baseURL: String, apiKey: String?) :
     VoiceProvider(providerId, baseURL, apiKey) {
 
     companion object {
-        private const val TAG = "MimoVoice"
         private val API_MODELS = setOf("mimo-v2.5-tts", "mimo-v2.5-tts-voicedesign", "mimo-v2.5-tts-voiceclone")
     }
 
