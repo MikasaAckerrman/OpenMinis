@@ -58,8 +58,8 @@ class TestReleaseBoundary(unittest.TestCase):
     def test_factory_plaintext_fallback_fails(self):
         self.assert_fails_after(
             FILES[0],
-            "throw EncryptedPrefsUnavailableException(fileName, firstFailure)",
-            'return context.getSharedPreferences(fileName + "_plain_fallback", Context.MODE_PRIVATE)',
+            "throw EncryptedPrefsUnavailableException(fileName, first.error)",
+            'return context.getSharedPreferences("legacy_plain", Context.MODE_PRIVATE)',
             "EncryptedPrefsFactory must not",
         )
 
