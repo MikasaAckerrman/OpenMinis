@@ -71,6 +71,22 @@ class TestReleaseBoundary(unittest.TestCase):
             "debug signingConfig",
         )
 
+    def test_release_debug_keystore_fails(self):
+        self.assert_fails_after(
+            FILES[1],
+            'storeFile = rootProject.file(releaseSigningProperty("MINIS_RELEASE_STORE_FILE")!!)',
+            'storeFile = rootProject.file("app/keystore/minis-debug.keystore")',
+            "release signing storeFile must come from releaseSigningProperty",
+        )
+
+    def test_release_literal_key_alias_fails(self):
+        self.assert_fails_after(
+            FILES[1],
+            'keyAlias = releaseSigningProperty("MINIS_RELEASE_KEY_ALIAS")',
+            'keyAlias = "androiddebugkey"',
+            "release signing keyAlias must come from releaseSigningProperty",
+        )
+
     def test_release_lint_disabled_fails(self):
         self.assert_fails_after(
             FILES[1],

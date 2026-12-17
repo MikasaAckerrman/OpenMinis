@@ -93,16 +93,22 @@ def mask_kotlin(source: str, mask_strings: bool) -> str:
 
 def extract_block(source: str, name: str):
     """Return the contents of the first `<name> { ... }` block, or None."""
-    masked = mask_kotlin(source, mask_strings=True)
-    match = re.search(rf"\b{re.escape(name)}\s*\{{", masked)
+    strings_masked = mask_kotlin(source, mask_strings=True)
+    # Names that contain string literals (e.g. create("release")) must be
+    # searched with string contents preserved; brace depth still uses the
+    # string-masked copy so braces inside strings cannot confuse matching.
+    search_text = (
+        mask_kotlin(source, mask_strings=False) if '"' in name else strings_masked
+    )
+    match = re.search(rf"\b{re.escape(name)}\s*\{{", search_text)
     if not match:
         return None
-    open_idx = masked.index("{", match.start())
+    open_idx = strings_masked.index("{", match.start())
     depth = 0
-    for idx in range(open_idx, len(masked)):
-        if masked[idx] == "{":
+    for idx in range(open_idx, len(strings_masked)):
+        if strings_masked[idx] == "{":
             depth += 1
-        elif masked[idx] == "}":
+        elif strings_masked[idx] == "}":
             depth -= 1
             if depth == 0:
                 return source[open_idx + 1:idx]
@@ -159,11 +165,27 @@ def check_build_gradle(root: Path, errors: list) -> None:
         if prop not in no_comments:
             errors.append(f"build.gradle.kts: release signing property {prop} not referenced")
     release_signing = extract_block(no_comments, 'create("release")')
-    if release_signing is not None:
-        if not re.search(r"storePassword\s*=\s*releaseSigningProperty\(", release_signing):
-            errors.append("release signing storePassword must come from releaseSigningProperty(...)")
-        if not re.search(r"keyPassword\s*=\s*releaseSigningProperty\(", release_signing):
-            errors.append("release signing keyPassword must come from releaseSigningProperty(...)")
+    if release_signing is None:
+        errors.append("build.gradle.kts: missing external release signingConfig block")
+    else:
+        for field, prop in (
+            ("storeFile", "MINIS_RELEASE_STORE_FILE"),
+            ("storePassword", "MINIS_RELEASE_STORE_PASSWORD"),
+            ("keyAlias", "MINIS_RELEASE_KEY_ALIAS"),
+            ("keyPassword", "MINIS_RELEASE_KEY_PASSWORD"),
+        ):
+            pattern = (
+                rf"\b{field}\s*=[^\n]*releaseSigningProperty\(\s*\"{prop}\"\s*\)"
+            )
+            if not re.search(pattern, release_signing):
+                errors.append(
+                    f"release signing {field} must come from "
+                    f"releaseSigningProperty(\"{prop}\")"
+                )
+        if re.search(r"minis-debug\.keystore|androiddebugkey", release_signing):
+            errors.append(
+                "release signingConfig must not reference the debug keystore or debug key alias"
+            )
 
     lint = extract_block(source, "lint")
     if lint is None:

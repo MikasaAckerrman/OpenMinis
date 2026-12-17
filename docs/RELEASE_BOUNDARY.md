@@ -35,7 +35,8 @@ backend).
 - When all four are present, the `release` signing config is created and used.
   When any is missing, configuration logs that the release APK will be
   unsigned and no `signingConfig` is assigned — the debug key is never
-  substituted silently.
+  substituted silently. The static gate requires `releaseSigningProperty(...)`
+  for all four fields and rejects the debug keystore/alias in the release block.
 
 ## 3. Cleartext traffic is loopback-only
 
@@ -64,10 +65,11 @@ backend).
 ## 5. Verification and not-run items
 
 - `python3 scripts/check_release_boundary.py` — checks the four files above.
-- `python3 -m unittest discover -s scripts/tests -v` — includes 10 release
-  boundary regression tests (debug signing, lint off, shrink off, universal
-  APK, missing arm64 split, global cleartext, non-loopback cleartext, factory
-  plaintext fallback, clean repository).
+- `python3 -m unittest discover -s scripts/tests -v` — includes 12 release
+  boundary regression tests (debug signing, debug keystore storeFile, literal
+  keyAlias, lint off, shrink off, universal APK, missing arm64 split, global
+  cleartext, non-loopback cleartext, factory plaintext fallback, clean
+  repository).
 - CI: `.github/workflows/tests.yml` lint job runs the gate; JVM job runs the
   fail-closed credential tests.
 - `[НП]` by G3: no APK was assembled, installed or launched; on-device
