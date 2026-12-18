@@ -11,9 +11,17 @@ Errors are raised as `MCPError(code, message)`; main.py renders the unified
 {"error","code","server"} envelope.
 """
 
+import contextlib
+import errno
 import json
 import os
 import re
+import time
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - POSIX guest always has fcntl
+    fcntl = None
 
 try:
     import httpx
@@ -30,10 +38,14 @@ _ENV_RE = re.compile(r"\$\$?\{?([A-Za-z_][A-Za-z0-9_]*)\}?")
 
 
 class MCPError(Exception):
-    def __init__(self, code, message):
+    RETRYABLE_CODES = frozenset(("SESSION_EXPIRED", "CONNECTION_CLOSED", "STDIO_CRASH"))
+
+    def __init__(self, code, message, status=None, retryable=None):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.status = status
+        self.retryable = (code in self.RETRYABLE_CODES) if retryable is None else retryable
 
 
 def expand_env(value):
@@ -135,6 +147,58 @@ def _save_oauth_tokens(server_name, tokens):
         pass  # best-effort; next call refreshes again
 
 
+OAUTH_LOCK_TIMEOUT_SECONDS = 45
+OAUTH_LOCK_POLL_SECONDS = 0.05
+
+
+def _oauth_lock_path(server_name):
+    return _oauth_token_path(server_name) + ".lock"
+
+
+@contextlib.contextmanager
+def _oauth_file_lock(server_name, timeout=OAUTH_LOCK_TIMEOUT_SECONDS):
+    """Cross-process lock around the guest token refresh ([P-31]/ZC-PP-034).
+    fcntl.flock is per open file description, so both threads and separate
+    guest processes contend on the same lock file; callers fail closed."""
+    if fcntl is None:
+        yield True
+        return
+    fd = None
+    try:
+        os.makedirs(OAUTH_DIR, exist_ok=True)
+        fd = os.open(_oauth_lock_path(server_name), os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        fd = None
+    if fd is None:
+        yield False
+        return
+    acquired = False
+    try:
+        deadline = time.time() + max(0.05, float(timeout))
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                    break
+                if time.time() >= deadline:
+                    break
+                time.sleep(OAUTH_LOCK_POLL_SECONDS)
+        yield acquired
+    finally:
+        if acquired:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
 class HTTPTransport:
     def __init__(self, server, server_name):
         self.url = expand_env(server.get("url", ""))
@@ -177,50 +241,68 @@ class HTTPTransport:
 
     def _oauth_refresh(self, tokens):
         """refresh_token grant → rewrite the bridge file. Returns the new token
-        dict or None."""
-        refresh_token = tokens.get("refresh_token")
-        token_endpoint = tokens.get("token_endpoint")
-        client_id = tokens.get("client_id")
-        if not (refresh_token and token_endpoint and client_id) or httpx is None:
+        dict or None. [P-31] Serialized by a cross-process file lock with a
+        generation check so parallel refreshes never race/rotate the family."""
+        if httpx is None:
             return None
-        form = {
-            "grant_type": "refresh_token",
-            "refresh_token": refresh_token,
-            "client_id": client_id,
-        }
-        if tokens.get("client_secret"):
-            form["client_secret"] = tokens["client_secret"]
-        # [T-mcp-oauth-resource] RFC 8707 Resource Indicator, required by the
-        # MCP auth spec on every token request. The native side writes the
-        # canonical server URI into the bridge file; reuse it verbatim.
-        if tokens.get("resource"):
-            form["resource"] = tokens["resource"]
-        try:
-            resp = httpx.post(token_endpoint, data=form, timeout=30)
-        except httpx.HTTPError:
+        if not (tokens.get("refresh_token") and tokens.get("token_endpoint")
+                and tokens.get("client_id")):
             return None
-        if resp.status_code >= 400:
-            return None
-        try:
-            payload = resp.json()
-        except ValueError:
-            return None
-        access = payload.get("access_token")
-        if not access:
-            return None
-        import time as _time
-        new_tokens = dict(tokens)
-        new_tokens["access_token"] = access
-        # Some providers rotate the refresh token on every grant.
-        if payload.get("refresh_token"):
-            new_tokens["refresh_token"] = payload["refresh_token"]
-        if payload.get("expires_in"):
+        with _oauth_file_lock(self.server_name) as locked:
+            if not locked:
+                return None
+            current = _load_oauth_tokens(self.server_name) or tokens
+            if current.get("access_token") != tokens.get("access_token") or \
+                    current.get("generation") != tokens.get("generation"):
+                # Another process/thread refreshed while we waited; reuse its token.
+                if current.get("access_token"):
+                    return current
+            refresh_token = current.get("refresh_token")
+            token_endpoint = current.get("token_endpoint")
+            client_id = current.get("client_id")
+            if not (refresh_token and token_endpoint and client_id):
+                return None
+            form = {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": client_id,
+            }
+            if current.get("client_secret"):
+                form["client_secret"] = current["client_secret"]
+            # [T-mcp-oauth-resource] RFC 8707 Resource Indicator, required by the
+            # MCP auth spec on every token request. The native side writes the
+            # canonical server URI into the bridge file; reuse it verbatim.
+            if current.get("resource"):
+                form["resource"] = current["resource"]
             try:
-                new_tokens["expires_at"] = int(_time.time()) + int(payload["expires_in"])
+                resp = httpx.post(token_endpoint, data=form, timeout=30)
+            except httpx.HTTPError:
+                return None
+            if resp.status_code >= 400:
+                return None
+            try:
+                payload = resp.json()
+            except ValueError:
+                return None
+            access = payload.get("access_token")
+            if not access:
+                return None
+            new_tokens = dict(current)
+            new_tokens["access_token"] = access
+            # Some providers rotate the refresh token on every grant.
+            if payload.get("refresh_token"):
+                new_tokens["refresh_token"] = payload["refresh_token"]
+            if payload.get("expires_in"):
+                try:
+                    new_tokens["expires_at"] = int(time.time()) + int(payload["expires_in"])
+                except (TypeError, ValueError):
+                    pass
+            try:
+                new_tokens["generation"] = int(current.get("generation", 0)) + 1
             except (TypeError, ValueError):
-                pass
-        _save_oauth_tokens(self.server_name, new_tokens)
-        return new_tokens
+                new_tokens["generation"] = 1
+            _save_oauth_tokens(self.server_name, new_tokens)
+            return new_tokens
 
     def _post(self, method, params=None, notify=False, _oauth_retried=False):
         if httpx is None:
@@ -256,23 +338,33 @@ class HTTPTransport:
                 self.url, json=body, headers=headers, timeout=TIMEOUT_SECONDS
             )
         except httpx.TimeoutException:
-            raise MCPError("TIMEOUT", "request timed out after %ds" % TIMEOUT_SECONDS)
+            raise MCPError("TIMEOUT", "request timed out after %ds" % TIMEOUT_SECONDS,
+                           retryable=False)
         except httpx.HTTPError as exc:
-            raise MCPError("CONNECTION_ERROR", str(exc))
+            raise MCPError("CONNECTION_CLOSED", str(exc), retryable=True)
         # Capture a session id handed back by the server (streamable-HTTP).
         sid = resp.headers.get("mcp-session-id")
         if sid:
             self._session_id = sid
         # [T-mcp-static-oauth] 401 on an oauth server: refresh once and retry
-        # the same request; a second 401 falls through to AUTH_REQUIRED via
-        # _oauth_access_token(force_refresh=True) on the retry, or to the
-        # generic error below if refresh succeeded but the server still 401s.
+        # the same request; a second 401 is terminal AUTH_REQUIRED.
         if resp.status_code == 401 and self.oauth_cfg is not None and not _oauth_retried:
             return self._post(method, params=params, notify=notify, _oauth_retried=True)
+        if resp.status_code == 401:
+            raise MCPError(
+                "AUTH_REQUIRED",
+                "server '%s' authorization failed (HTTP 401) — tap %s to sign in"
+                % (self.server_name, _authorize_deeplink(self.server_name)),
+                status=401, retryable=False)
+        if resp.status_code == 404 and self._session_id:
+            raise MCPError(
+                "SESSION_EXPIRED",
+                "MCP session expired (HTTP 404) — reconnecting",
+                status=404, retryable=True)
         if resp.status_code >= 400:
             raise MCPError(
-                "CONNECTION_ERROR", "HTTP %d: %s" % (resp.status_code, resp.text[:200])
-            )
+                "CONNECTION_ERROR", "HTTP %d: %s" % (resp.status_code, resp.text[:200]),
+                status=resp.status_code, retryable=False)
         if notify:
             return None
         rpc = _parse_response(resp)
@@ -297,14 +389,25 @@ class HTTPTransport:
             pass
         return result
 
-    def list_tools(self):
+    def _request(self, method, params=None):
+        """Initialize then run one request; a stale streamable-HTTP session
+        (404) reconnects exactly once before surfacing the error."""
         self.initialize()
-        result = self._post("tools/list")
+        try:
+            return self._post(method, params)
+        except MCPError as exc:
+            if exc.code != "SESSION_EXPIRED":
+                raise
+            self._session_id = None
+            self.initialize()
+            return self._post(method, params)
+
+    def list_tools(self):
+        result = self._request("tools/list")
         return (result or {}).get("tools", [])
 
     def call_tool(self, tool, arguments):
-        self.initialize()
-        return self._post("tools/call", {"name": tool, "arguments": arguments or {}})
+        return self._request("tools/call", {"name": tool, "arguments": arguments or {}})
 
     def ping(self):
         """Round-trip initialize as a reachability check."""

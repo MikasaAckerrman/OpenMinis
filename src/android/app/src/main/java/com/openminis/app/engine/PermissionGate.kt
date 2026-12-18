@@ -93,8 +93,13 @@ class DefaultPermissionGate(
             PermissionMode.PLAN ->
                 PlanModeMatrix.decide(call, capabilities, writePolicy)
             PermissionMode.EDIT -> editDecision(call, capabilities)
-            PermissionMode.AUTO ->
-                if (capabilities.alwaysAsk) GateDecision.Ask else GateDecision.Allow
+            PermissionMode.AUTO -> when {
+                // [P-31] MCP calls are side effects even in AUTO; discovery
+                // actions stay allowed, calls ask through the approval envelope.
+                McpApprovalPolicy.requiresAutoApproval(call) -> GateDecision.Ask
+                capabilities.alwaysAsk -> GateDecision.Ask
+                else -> GateDecision.Allow
+            }
         }
     }
 

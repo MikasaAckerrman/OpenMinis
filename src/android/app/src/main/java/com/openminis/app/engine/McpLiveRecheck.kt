@@ -13,6 +13,11 @@ data class McpToolDescriptor(
     val classification: McpToolClassification,
     val readOnlyHint: Boolean? = null,
     val destructiveHint: Boolean? = null,
+    /** [P-31] Raw tool timeout metadata (ms); sanitized/clamped by the catalog cache. */
+    val timeoutMs: Long? = null,
+    val visibility: String? = null,
+    val alwaysLoad: Boolean = false,
+    val searchHint: String? = null,
 )
 
 /** Whole live `tools/list` snapshot for one `(session, server)` baseline. */
@@ -65,6 +70,15 @@ object McpLiveRecheck {
         snapshots[sessionId]?.get(mcpServerKey(server))?.digest
     }
 
+    /** [P-31] Latest recorded classification for one tool, if a baseline exists. */
+    fun classificationFor(
+        sessionId: String,
+        server: String,
+        toolName: String,
+    ): McpToolClassification? = synchronized(lock) {
+        snapshots[sessionId]?.get(mcpServerKey(server))?.tool(toolName)?.classification
+    }
+
     fun verifyCall(
         sessionId: String,
         server: String,
@@ -87,9 +101,6 @@ object McpLiveRecheck {
     fun clearAllForTests() {
         synchronized(lock) { snapshots.clear() }
     }
-
-    internal fun validateArguments(descriptor: McpToolDescriptor, argsJson: String): String? =
-        validateMcpArguments(descriptor, argsJson)
 
     private fun verifyParsedCall(
         sessionId: String,

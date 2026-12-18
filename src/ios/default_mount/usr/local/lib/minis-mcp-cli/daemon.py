@@ -43,6 +43,10 @@ WATCHDOG_INTERVAL = 30     # TTL scan cadence
 DAEMON_EXIT_GRACE = 60     # after the pool is empty, wait this long before exit
 RPC_TIMEOUT = 300.0        # per-RPC reply timeout (matches transport modules)
 CONN_TIMEOUT = 310.0       # socket recv timeout (slightly above RPC_TIMEOUT)
+# [P-31] Bounded recovery + descriptor cache policy.
+RECOVERY_MAX_ATTEMPTS = 5
+RECOVERY_LIMITS = {"SESSION_EXPIRED": 1, "STDIO_CRASH": 1, "CONNECTION_CLOSED": 2}
+TOOLS_CACHE_TTL_SECONDS = 1800
 
 log = logging.getLogger("mcp-daemon")
 
@@ -242,14 +246,21 @@ class MCPHTTPSession:
 # --- connection pool --------------------------------------------------------
 
 class MCPPool:
-    """Owns one live session per server. STDIO_CRASH / TIMEOUT evict + respawn
-    with a single retry; other errors propagate. When the pool empties it calls
-    on_empty so the daemon can start its exit grace timer."""
+    """Owns one live session per (pool_key, server). Recovery is bounded:
+    only reconnectable session/transport codes retry (SESSION_EXPIRED once,
+    STDIO_CRASH once, CONNECTION_CLOSED twice) and never more than
+    RECOVERY_MAX_ATTEMPTS in total. Terminal errors (HTTP 4xx/5xx, TIMEOUT,
+    AUTH_REQUIRED, MCP_ERROR) propagate immediately. When the pool empties it
+    calls on_empty so the daemon can start its exit grace timer."""
 
     def __init__(self, on_empty):
         self._pool = {}
         self._lock = threading.Lock()
         self._on_empty = on_empty
+
+    @staticmethod
+    def _key(pool_key, name):
+        return (pool_key or "", name)
 
     def _make_session(self, name, cfg):
         if config.is_stdio(cfg):
@@ -258,13 +269,14 @@ class MCPPool:
             return session
         return MCPHTTPSession(name, cfg)
 
-    def get(self, name):
+    def get(self, name, pool_key=""):
+        key = self._key(pool_key, name)
         with self._lock:
-            session = self._pool.get(name)
+            session = self._pool.get(key)
             if session is not None and not session.is_alive():
-                log.warning("[%s] process died, evicting", name)
+                log.warning("[%s/%s] process died, evicting", pool_key, name)
                 session.stop()
-                del self._pool[name]
+                del self._pool[key]
                 session = None
             if session is None:
                 cfg = config.get_server(name)
@@ -272,26 +284,34 @@ class MCPPool:
                     raise MCPError("NOT_FOUND", "server '%s' not found" % name)
                 if not cfg.get("enabled", True):
                     raise MCPError("DISABLED", "server '%s' is disabled" % name)
-                log.info("[%s] creating new session", name)
+                log.info("[%s/%s] creating new session", pool_key, name)
                 session = self._make_session(name, cfg)
-                self._pool[name] = session
+                self._pool[key] = session
             return session
 
-    def call_with_retry(self, name, fn):
-        for attempt in range(2):
-            session = self.get(name)
+    def call_with_retry(self, name, fn, pool_key=""):
+        attempt = 0
+        code_attempts = {}
+        while True:
+            attempt += 1
+            session = self.get(name, pool_key)
             try:
                 return fn(session)
             except MCPError as exc:
-                if exc.code in ("STDIO_CRASH", "TIMEOUT") and attempt == 0:
-                    log.warning("[%s] %s, retrying", name, exc.code)
-                    self.evict(name)
-                    continue
-                raise
+                retryable = getattr(exc, "retryable", exc.code in RECOVERY_LIMITS)
+                limit = RECOVERY_LIMITS.get(exc.code, 0)
+                used = code_attempts.get(exc.code, 0)
+                if (not retryable or attempt >= RECOVERY_MAX_ATTEMPTS
+                        or used >= limit):
+                    raise
+                code_attempts[exc.code] = used + 1
+                log.warning("[%s/%s] %s, retrying (%d/%d)",
+                            pool_key, name, exc.code, attempt, RECOVERY_MAX_ATTEMPTS)
+                self.evict(name, pool_key)
 
-    def evict(self, name):
+    def evict(self, name, pool_key=""):
         with self._lock:
-            session = self._pool.pop(name, None)
+            session = self._pool.pop(self._key(pool_key, name), None)
         if session:
             session.stop()
 
@@ -301,24 +321,27 @@ class MCPPool:
         now = time.time()
         to_evict = []
         with self._lock:
-            for name, session in list(self._pool.items()):
+            for key, session in list(self._pool.items()):
+                pool_key, name = key
                 if now - session.last_activity > TTL_SECONDS:
-                    log.info("[%s] TTL expired, killing", name)
-                    to_evict.append(name)
+                    log.info("[%s/%s] TTL expired, killing", pool_key, name)
+                    to_evict.append(key)
                 elif not session.is_alive():
-                    log.warning("[%s] process died, evicting", name)
-                    to_evict.append(name)
-        for name in to_evict:
-            self.evict(name)
+                    log.warning("[%s/%s] process died, evicting", pool_key, name)
+                    to_evict.append(key)
+        for pool_key, name in to_evict:
+            self.evict(name, pool_key)
         with self._lock:
             alive = len(self._pool)
         if alive == 0:
             self._on_empty()
         return alive
 
-    def alive_servers(self):
+    def alive_servers(self, pool_key=None):
         with self._lock:
-            return list(self._pool.keys())
+            if pool_key is None:
+                return sorted({name for _, name in self._pool})
+            return sorted(name for (pk, name), _ in self._pool.items() if pk == (pool_key or ""))
 
     def shutdown(self):
         with self._lock:
@@ -337,19 +360,47 @@ class DaemonServer:
         self._running = True
         self._empty_since = None
         self.pool = MCPPool(on_empty=self._on_pool_empty)
+        self._tools_cache = {}
+        self._cache_lock = threading.Lock()
 
     def _on_pool_empty(self):
         if self._empty_since is None:
             self._empty_since = time.time()
             log.info("pool empty, daemon will exit in %ss if no new calls", DAEMON_EXIT_GRACE)
 
+    @staticmethod
+    def _cache_key(pool_key, server):
+        return (pool_key or "", server)
+
+    def _invalidate_tools_cache(self, key):
+        with self._cache_lock:
+            self._tools_cache.pop(key, None)
+
+    def _cached_tools(self, key):
+        now = time.time()
+        with self._cache_lock:
+            entry = self._tools_cache.get(key)
+            if entry is None:
+                return None
+            stored, tools = entry
+            if now - stored > TOOLS_CACHE_TTL_SECONDS:
+                self._tools_cache.pop(key, None)
+                return None
+            return tools
+
+    def _store_tools_cache(self, key, tools):
+        with self._cache_lock:
+            self._tools_cache[key] = (time.time(), tools)
+
     def handle_request(self, data):
         cmd = data.get("cmd", "")
         server = data.get("server", "")
+        pool_key = data.get("pool_key", "")
+        cache_key = self._cache_key(pool_key, server)
         try:
             if cmd == "list":
                 servers = config.get_servers()
-                alive = self.pool.alive_servers()
+                alive = self.pool.alive_servers(pool_key)
                 rows = []
                 for name, cfg in servers.items():
                     enabled = cfg.get("enabled", True)
@@ -371,19 +422,30 @@ class DaemonServer:
                 # picks up tools the remote server added after we connected.
                 # [T-mcp-tools-refresh]
                 if data.get("refresh"):
-                    self.pool.evict(server)
-                tools = self.pool.call_with_retry(server, lambda s: s.list_tools())
+                    self.pool.evict(server, pool_key)
+                    self._invalidate_tools_cache(cache_key)
+                # [P-31] Cache tools/list per (pool_key, server); `live` forces
+                # a fresh list on the warm session for the P-26 descriptor check.
+                if not data.get("live"):
+                    cached = self._cached_tools(cache_key)
+                    if cached is not None:
+                        return {"ok": True, "result": {
+                            "server": server, "tools": cached, "count": len(cached), "cached": True}}
+                tools = self.pool.call_with_retry(
+                    server, lambda s: s.list_tools(), pool_key)
+                self._store_tools_cache(cache_key, tools)
                 return {"ok": True, "result": {"server": server, "tools": tools, "count": len(tools)}}
 
             if cmd == "call":
                 tool = data.get("tool", "")
                 args = data.get("args") or {}
-                result = self.pool.call_with_retry(server, lambda s: s.call_tool(tool, args))
+                result = self.pool.call_with_retry(
+                    server, lambda s: s.call_tool(tool, args), pool_key)
                 return {"ok": True, "result": {"server": server, "tool": tool, "result": result}}
 
             if cmd == "ping":
                 start = time.time()
-                self.pool.call_with_retry(server, lambda s: s.ping())
+                self.pool.call_with_retry(server, lambda s: s.ping(), pool_key)
                 elapsed = int((time.time() - start) * 1000)
                 return {"ok": True, "result": {"server": server, "ok": True, "elapsed_ms": elapsed}}
 
@@ -394,11 +456,13 @@ class DaemonServer:
             return {"ok": False, "error": "unknown cmd: %s" % cmd, "code": "PARSE_ERROR", "server": server}
 
         except MCPError as exc:
+            self._invalidate_tools_cache(cache_key)
             code = exc.code
             if code == "MCP_ERROR" and "not found" in (exc.message or "").lower():
                 code = "TOOL_NOT_FOUND"
             return {"ok": False, "error": exc.message, "code": code, "server": server}
         except Exception as exc:  # noqa: BLE001 - never crash the connection thread
+            self._invalidate_tools_cache(cache_key)
             log.exception("unexpected error handling %s", cmd)
             return {"ok": False, "error": str(exc), "code": "MCP_ERROR", "server": server}
 

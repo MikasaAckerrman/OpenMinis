@@ -257,6 +257,9 @@ def send_to_daemon(request, timeout=CONN_TIMEOUT):
 def call_daemon(request, pretty):
     """Ensure the daemon is up, send the request, unwrap into _emit/_fail. One
     retry if the daemon wasn't ready yet right after a fresh fork."""
+    # [P-31] Session/workspace pool key: the host passes MINIS_MCP_POOL_KEY so
+    # different sessions/workspaces never share a warm MCP connection or cache.
+    request.setdefault("pool_key", os.environ.get("MINIS_MCP_POOL_KEY", ""))
     maybe_start_daemon()
     resp = send_to_daemon(request)
     if not resp.get("ok") and resp.get("code") == "NO_DAEMON":
@@ -322,11 +325,15 @@ def cmd_tools(args, pretty, force_refresh=False):
     # [T-mcp-tools-refresh] `tools --refresh` / the `refresh` alias evict the
     # daemon's live session first, so the tools list reflects tools the remote
     # server added after we first connected (fresh initialize + tools/list).
+    # [P-31] `--live` bypasses the descriptor cache without evicting the warm
+    # session (used by the P-26 live descriptor recheck before a call).
     refresh = _pop_flag(args, "--refresh") or force_refresh
+    live = _pop_flag(args, "--live")
     name = args[0] if args else None
     if not name:
-        _fail("usage: tools <server> [--refresh]", "PARSE_ERROR", None, pretty)
-    result = call_daemon({"cmd": "tools", "server": name, "refresh": refresh}, pretty)
+        _fail("usage: tools <server> [--refresh] [--live]", "PARSE_ERROR", None, pretty)
+    result = call_daemon(
+        {"cmd": "tools", "server": name, "refresh": refresh, "live": live}, pretty)
     _emit(result, pretty)
 
 

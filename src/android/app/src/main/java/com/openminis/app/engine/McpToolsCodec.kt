@@ -103,16 +103,11 @@ private fun mcpDescriptorOf(name: String, o: JSONObject): McpToolDescriptor {
         classification = classification,
         readOnlyHint = readOnly,
         destructiveHint = destructive,
+        timeoutMs = mcpTimeoutMs(o, annotations),
+        visibility = mcpMetadataString(o, annotations, "visibility"),
+        alwaysLoad = mcpMetadataBool(o, annotations, "alwaysLoad"),
+        searchHint = mcpMetadataString(o, annotations, "searchHint"),
     )
-}
-
-private fun mcpBoolHint(o: JSONObject, key: String): Boolean? {
-    if (!o.has(key) || o.isNull(key)) return null
-    return when (val v = o.opt(key)) {
-        is Boolean -> v
-        is String -> v.toBooleanStrictOrNull()
-        else -> null
-    }
 }
 
 private fun mcpClassify(readOnly: Boolean?, destructive: Boolean?): McpToolClassification =
