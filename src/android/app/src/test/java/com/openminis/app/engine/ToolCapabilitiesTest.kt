@@ -93,9 +93,136 @@ class ToolCapabilitiesTest {
         assertNull(ToolCapabilitiesCatalog.find("mystery_tool"))
         assertEquals(ToolScheduler.Effect.UNKNOWN, ToolScheduler.effectOf("mystery_tool"))
         assertFalse(ToolConcurrencyClass.isIo("mystery_tool"))
-        val fallback = ToolCapabilitiesCatalog.fallback("mystery_tool", MutationKind.EXECUTE)
-        assertEquals(ToolScheduler.Effect.UNKNOWN, fallback.effect)
-        assertEquals(PlanModePolicy.DENY, fallback.planPolicy)
+        for (kind in listOf(MutationKind.READ, MutationKind.EXECUTE)) {
+            val fallback = ToolCapabilitiesCatalog.fallback("mystery_tool", kind)
+            assertEquals(ToolScheduler.Effect.UNKNOWN, fallback.effect)
+            assertFalse(fallback.readOnly)
+            assertTrue(fallback.destructive)
+            assertTrue(fallback.needsApproval)
+            assertEquals(RiskLevel.HIGH, fallback.risk)
+            assertEquals(PlanModePolicy.DENY, fallback.planPolicy)
+        }
+        val planGate = DefaultPermissionGate(
+            mode = PermissionMode.PLAN,
+            writePolicy = WritePolicy { false },
+        )
+        assertTrue(
+            planGate.check("mystery_tool", MutationKind.READ, "{}") is GateDecision.Deny,
+        )
+        val editGate = DefaultPermissionGate(
+            mode = PermissionMode.EDIT,
+            writePolicy = WritePolicy { false },
+        )
+        assertEquals(
+            GateDecision.Ask,
+            editGate.check("mystery_tool", MutationKind.READ, "{}"),
+        )
+    }
+
+    private fun customOverrideCapabilities(toolName: String) = ToolCapabilities(
+        name = toolName,
+        mutation = MutationKind.READ,
+        readOnly = true,
+        destructive = false,
+        needsApproval = false,
+        alwaysAsk = false,
+        risk = RiskLevel.LOW,
+        effect = ToolScheduler.Effect.READ,
+        io = true,
+        resourceKeys = ResourceKeyKind.FILE_PATH,
+        planPolicy = PlanModePolicy.ALLOW,
+        categoryKey = "system",
+        argAliases = mapOf("filepath" to "path"),
+        emptyStringFields = setOf("empty_ok"),
+        batchSafe = true,
+    )
+
+    private fun customOverrideTool(toolName: String, capability: ToolCapabilities): EngineTool =
+        object : EngineTool {
+            override val name = toolName
+            override val mutation = MutationKind.READ
+            override val capabilities = capability
+            override fun definition() = com.openminis.app.data.model.AgentToolDefinition(
+                name = toolName,
+                description = "custom override",
+                parameters = emptyMap(),
+                required = emptyList(),
+            )
+            override suspend fun execute(
+                argsJson: String,
+                ctx: ToolContext,
+            ) = com.openminis.app.tools.ToolExecutionResult("ok", true)
+        }
+
+    private fun assertCustomPlanGateAllows(toolName: String) {
+        val planGate = DefaultPermissionGate(
+            mode = PermissionMode.PLAN,
+            writePolicy = WritePolicy { false },
+        )
+        assertEquals(
+            GateDecision.Allow,
+            planGate.check(toolName, MutationKind.READ, """{"filepath":"/a.kt"}"""),
+        )
+        val outcome = kotlinx.coroutines.runBlocking {
+            ToolPolicyPipeline(planGate).run(toolName, """{"filepath":"/a.kt"}""") {
+                com.openminis.app.tools.ToolExecutionResult("ran", true)
+            }
+        }
+        assertTrue(outcome is ToolPolicyOutcome.Allowed)
+    }
+
+    @Test
+    fun `custom EngineTool capabilities propagate through registry and dynamic sets`() {
+        val toolName = "custom_override_tool"
+        val capability = customOverrideCapabilities(toolName)
+        val registry = ToolRegistry().apply {
+            register(customOverrideTool(toolName, capability))
+        }
+        try {
+            assertEquals(
+                listOf(toolName),
+                registry.schemaFor(DefaultPermissionGate(PermissionMode.PLAN)).map { it.name },
+            )
+            assertEquals(ToolScheduler.Effect.READ, ToolScheduler.effectOf(toolName))
+            assertTrue(ToolConcurrencyClass.isIo(toolName))
+            assertEquals(MutationKind.READ, ToolTaxonomy.kindOf(toolName))
+            assertTrue(toolName in ToolBatchPlanner.BATCH_SAFE_TOOLS)
+            assertTrue(ToolPreflight.emptyStringAllowed(toolName, "empty_ok"))
+            assertTrue(toolName in ToolScheduler.KEY_DECLARING_TOOLS)
+            assertTrue(toolName in ToolCategories.ALL_TOOLS)
+            assertEquals(ToolCategories.SYSTEM, ToolCategories.categoryOf(toolName))
+            assertTrue(toolName in com.openminis.app.tools.AgentTools.ALL_TOOL_NAMES)
+            assertTrue(
+                com.openminis.app.offload.ToolAllowlistEnforcer
+                    .unknownTools(listOf(toolName))
+                    .isEmpty(),
+            )
+            assertEquals(
+                setOf("fs:/a.kt"),
+                com.openminis.app.tools.jsonObjectResourceKeys(
+                    toolName,
+                    """{"filepath":"/a.kt"}""",
+                ),
+            )
+            val scheduler = ToolScheduler(
+                resourceKeysOf = { name, args ->
+                    com.openminis.app.tools.jsonObjectResourceKeys(name, args)
+                },
+            )
+            val waves = scheduler.plan(
+                listOf(
+                    ToolScheduler.SchedCall("1", toolName, """{"path":"/a.kt"}"""),
+                    ToolScheduler.SchedCall("2", toolName, """{"path":"/b.kt"}"""),
+                ),
+            )
+            assertEquals("custom READ metadata permits parallel scheduling", 1, waves.size)
+            assertCustomPlanGateAllows(toolName)
+        } finally {
+            ToolCapabilitiesCatalog.unregister(toolName)
+        }
+        assertNull(ToolCapabilitiesCatalog.find(toolName))
+        assertFalse(toolName in ToolCategories.ALL_TOOLS)
+        assertFalse(toolName in com.openminis.app.tools.AgentTools.ALL_TOOL_NAMES)
     }
 
     @Test
@@ -112,6 +239,7 @@ class ToolCapabilitiesTest {
             io = true,
             resourceKeys = ResourceKeyKind.SEARCH,
             planPolicy = PlanModePolicy.ALLOW,
+            categoryKey = "system",
             argAliases = mapOf("q_text" to "query"),
             batchSafe = true,
             customResourceKeys = { args -> setOf("net:" + args.optString("query")) },
@@ -122,6 +250,9 @@ class ToolCapabilitiesTest {
             assertTrue(ToolConcurrencyClass.isIo("custom_index_tool"))
             assertEquals(MutationKind.READ, ToolTaxonomy.kindOf("custom_index_tool"))
             assertTrue("custom_index_tool" in ToolBatchPlanner.BATCH_SAFE_TOOLS)
+            assertTrue("custom_index_tool" in ToolCategories.ALL_TOOLS)
+            assertEquals(ToolCategories.SYSTEM, ToolCategories.categoryOf("custom_index_tool"))
+            assertTrue("custom_index_tool" in com.openminis.app.tools.AgentTools.ALL_TOOL_NAMES)
             assertEquals(
                 setOf("net:x"),
                 com.openminis.app.tools.jsonObjectResourceKeys(
@@ -152,5 +283,7 @@ class ToolCapabilitiesTest {
             ToolCapabilitiesCatalog.unregister("custom_index_tool")
         }
         assertNull(ToolCapabilitiesCatalog.find("custom_index_tool"))
+        assertFalse("custom_index_tool" in ToolCategories.ALL_TOOLS)
+        assertFalse("custom_index_tool" in com.openminis.app.tools.AgentTools.ALL_TOOL_NAMES)
     }
 }

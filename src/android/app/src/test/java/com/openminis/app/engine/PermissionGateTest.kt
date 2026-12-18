@@ -123,4 +123,45 @@ class PermissionGateTest {
         assertEquals(GateDecision.Ask,
             g.check("shell_execute", MutationKind.EXECUTE, "not json"))
     }
+
+    @Test
+    fun `plan denies malformed arguments even for allow-policy tools`() {
+        val g = gate(PermissionMode.PLAN)
+        val ask = g.check("ask_user", ToolTaxonomy.kindOf("ask_user"), "{bad")
+        assertTrue(ask is GateDecision.Deny)
+        val submit = g.check("plan_submit", ToolTaxonomy.kindOf("plan_submit"), "{bad")
+        assertTrue(submit is GateDecision.Deny)
+    }
+
+    @Test
+    fun `edit asks for alwaysAsk even when a capability is read-only`() {
+        val readOnlyAlwaysAsk = ToolCapabilities(
+            name = "custom_read_always_ask",
+            mutation = MutationKind.READ,
+            readOnly = true,
+            destructive = false,
+            needsApproval = false,
+            alwaysAsk = true,
+            risk = RiskLevel.LOW,
+            effect = ToolScheduler.Effect.READ,
+            io = false,
+            planPolicy = PlanModePolicy.ALLOW,
+        )
+        val g = DefaultPermissionGate(
+            mode = PermissionMode.EDIT,
+            writePolicy = policy,
+            allowlist = { _, _ -> true },
+            capabilitiesOf = {
+                if (it == "custom_read_always_ask") {
+                    readOnlyAlwaysAsk
+                } else {
+                    ToolCapabilitiesCatalog.find(it)
+                }
+            },
+        )
+        assertEquals(
+            GateDecision.Ask,
+            g.check("custom_read_always_ask", MutationKind.READ, "{}"),
+        )
+    }
 }

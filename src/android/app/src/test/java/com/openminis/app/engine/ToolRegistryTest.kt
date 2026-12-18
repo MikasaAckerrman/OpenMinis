@@ -79,6 +79,17 @@ class ToolRegistryTest {
     }
 
     @Test
+    fun `registering an EngineTool without metadata does not publish fallback`() {
+        val name = "unregistered_metadata_tool_p25"
+        val registry = ToolRegistry().apply {
+            register(FakeTool(name, MutationKind.READ))
+        }
+        assertEquals(setOf(name), registry.names())
+        assertNull(ToolCapabilitiesCatalog.find(name))
+        assertEquals(ToolScheduler.Effect.UNKNOWN, ToolScheduler.effectOf(name))
+    }
+
+    @Test
     fun `plan mode strips write tools from the schema`() {
         val r = ToolRegistry()
         r.register(FakeTool("file_read", MutationKind.READ))
