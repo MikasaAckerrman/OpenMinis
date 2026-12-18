@@ -133,9 +133,14 @@ object ToolResultCap {
         val originalChars = fullText.length
         val keepEach = safeCutIndex(fullText, maxChars / 2)
         val tailStart = safeCutIndex(fullText, originalChars - keepEach)
-        val head = fullText.substring(0, keepEach)
+        val tailChars = originalChars - tailStart
+        // When the tail cut stepped back over a high surrogate it gained one
+        // char; take that back from the head so previewChars stays <= maxChars.
+        val headTarget = minOf(keepEach, (maxChars - tailChars).coerceAtLeast(0))
+        val headEnd = safeCutIndex(fullText, headTarget)
+        val head = fullText.substring(0, headEnd)
         val tail = fullText.substring(tailStart)
-        val keptChars = keepEach + (originalChars - tailStart)
+        val keptChars = headEnd + tailChars
         val preview = "$head\n\n${marker(originalChars - keptChars)}\n\n$tail"
         return preview to keptChars
     }

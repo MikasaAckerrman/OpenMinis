@@ -112,6 +112,21 @@ class ToolResultCapTest {
         }
     }
 
+    @Test
+    fun `even head-tail cap stays within maxChars when the tail cut hits a surrogate pair`() {
+        val full = "a".repeat(49) + "😀".repeat(100)
+        val result = ToolResultCap.cap(
+            fullText = full,
+            maxChars = 50,
+            shape = ToolResultCap.PreviewShape.HEAD_TAIL,
+            marker = { omitted -> "…($omitted)" },
+        )
+        assertNoUnpairedSurrogates(result.output)
+        assertTrue(result.previewChars <= 50)
+        assertEquals(full.length - result.previewChars, result.omittedChars)
+        assertTrue(result.output.contains("…(${result.omittedChars})"))
+    }
+
     private fun assertNoUnpairedSurrogates(s: String) {
         for (i in s.indices) {
             val c = s[i]
