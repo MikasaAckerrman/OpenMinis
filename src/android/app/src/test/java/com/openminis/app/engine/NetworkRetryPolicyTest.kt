@@ -90,6 +90,43 @@ class NetworkRetryPolicyTest {
         assertFalse(NetworkRetryPolicy.shouldRetry(transient = true, attempt = 3, toolsDispatched = false))
     }
 
+    @Test
+    fun `visible output blocks retry`() {
+        assertTrue(
+            NetworkRetryPolicy.shouldRetry(
+                transient = true,
+                attempt = 0,
+                toolsDispatched = false,
+                visibleOutput = false,
+            ),
+        )
+        assertFalse(
+            NetworkRetryPolicy.shouldRetry(
+                transient = true,
+                attempt = 0,
+                toolsDispatched = false,
+                visibleOutput = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `retry-after and rate-limit schedules share one policy owner`() {
+        assertEquals(5_000L, NetworkRetryPolicy.waitMsForAttempt(1, retryAfterMs = 5_000L))
+        assertEquals(
+            com.openminis.app.provider.RateLimitPolicy.MAX_WAIT_MS,
+            NetworkRetryPolicy.waitMsForAttempt(1, retryAfterMs = 3_600_000L),
+        )
+        assertEquals(
+            1_000L,
+            NetworkRetryPolicy.waitMsForAttempt(1, rateLimited = true),
+        )
+        assertEquals(
+            2_000L,
+            NetworkRetryPolicy.waitMsForAttempt(2, rateLimited = true),
+        )
+    }
+
     // ── the ladder ────────────────────────────────────────────────────
 
     @Test

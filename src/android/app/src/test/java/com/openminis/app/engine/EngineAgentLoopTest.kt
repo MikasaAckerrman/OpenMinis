@@ -706,7 +706,6 @@ class EngineAgentLoopTest {
         val gw = ScriptedGateway(
             listOf(
                 listOf(
-                    StreamEvent.TextDelta("part"),
                     StreamEvent.Failure(
                         "request failed: stream idle timeout",
                         recoverable = true,
@@ -716,16 +715,18 @@ class EngineAgentLoopTest {
                 listOf(StreamEvent.TextDelta("hello"), StreamEvent.Done),
             ),
         )
-        val events = EngineAgentLoop(gw, registry()).runTurn(turnInput()).toList()
+        val events = EngineAgentLoop(
+            gw,
+            registry(),
+            options = EngineLoopOptions(retryJitterFraction = 0.0),
+        ).runTurn(turnInput()).toList()
         val retry = events.filterIsInstance<AgentEvent.RoundRetrying>()
         assertEquals(1, retry.size)
         assertEquals(1, retry[0].attempt)
         assertEquals(1_500L, retry[0].waitMs)
         assertTrue(retry[0].statusText.contains("attempt 1/3"))
-        // The failed attempt's deltas were emitted (the driver reverts
-        // them); the retried attempt completes the round normally.
         assertEquals(
-            listOf("part", "hello"),
+            listOf("hello"),
             events.filterIsInstance<AgentEvent.TextDelta>().map { it.text },
         )
         assertTrue(events.last() is AgentEvent.TurnFinished)
@@ -789,7 +790,11 @@ class EngineAgentLoopTest {
         val gw = ScriptedGateway(
             listOf(failureScript, failureScript, failureScript, failureScript),
         )
-        val events = EngineAgentLoop(gw, registry()).runTurn(turnInput()).toList()
+        val events = EngineAgentLoop(
+            gw,
+            registry(),
+            options = EngineLoopOptions(retryJitterFraction = 0.0),
+        ).runTurn(turnInput()).toList()
         val retries = events.filterIsInstance<AgentEvent.RoundRetrying>()
         assertEquals(3, retries.size)
         assertEquals(listOf(1_500L, 3_000L, 6_000L), retries.map { it.waitMs })

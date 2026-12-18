@@ -83,6 +83,31 @@ class TurnJournalTest {
     }
 
     @Test
+    fun `record appended after a torn line stays readable`() {
+        val dir = tmp.newFolder("torn-append")
+        val journal = FileTurnJournal(dir)
+        journal.recordIntent(
+            "torn-append",
+            ToolIntentRecord("c1", "file_write", "{}", 0, sideEffect = true),
+        )
+        val file = File(dir, FileTurnJournal.journalFileName("torn-append"))
+        file.appendText("{\"type\":\"result\",\"callId\":\"c1\"")
+        journal.recordResult(
+            "torn-append",
+            ToolIntentRecord(
+                "c1", "file_write", "{}", 0, sideEffect = true,
+                state = ToolIntentState.COMPLETED,
+                success = true,
+                output = "written",
+            ),
+        )
+        val recovery = journal.read("torn-append")
+        assertEquals(1, recovery.intents.size)
+        assertEquals(ToolIntentState.COMPLETED, recovery.intents.single().state)
+        assertEquals("written", recovery.intents.single().output)
+    }
+
+    @Test
     fun `malformed lines are skipped without losing valid records`() {
         val dir = tmp.newFolder("badlines")
         val journal = FileTurnJournal(dir)

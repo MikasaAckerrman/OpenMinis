@@ -1,6 +1,12 @@
 package com.openminis.app.provider
 
 import com.openminis.app.data.model.LLMError
+import com.openminis.app.data.model.LLMFailureCode
+import com.openminis.app.data.model.LLMStreamChunk
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,11 +52,32 @@ class EmptyStreamPolicyTest {
                 LLMError.TransientError(EmptyStreamPolicy.ERROR_DETAIL),
             ),
         )
+        val coded = LLMError.TransientError(
+            EmptyStreamPolicy.ERROR_DETAIL,
+            LLMFailureCode.EMPTY_RESPONSE,
+        )
+        assertEquals(LLMFailureCode.EMPTY_RESPONSE, coded.code)
+        assertTrue(EmptyStreamPolicy.isEmptyResponse(coded))
         assertTrue(
             !EmptyStreamPolicy.isEmptyResponse(
                 LLMError.TransientError("unrelated transient failure"),
             ),
         )
+    }
+
+    @Test
+    fun `silent empty completion flow throws coded EMPTY_RESPONSE`() = runTest {
+        val thrown = try {
+            flowOf(LLMStreamChunk.Finished("stop"))
+                .failOnSilentEmptyCompletion("fake")
+                .toList()
+            null
+        } catch (e: LLMError) {
+            e
+        }
+        val error = thrown as? LLMError.TransientError
+        assertEquals(LLMFailureCode.EMPTY_RESPONSE, error?.code)
+        assertTrue(EmptyStreamPolicy.isEmptyResponse(requireNotNull(error)))
     }
 
     @Test

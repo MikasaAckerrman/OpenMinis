@@ -3,6 +3,8 @@ package com.openminis.app.engine
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
+import com.openminis.app.data.model.LLMError
+import com.openminis.app.data.model.LLMFailureCode
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMResponse
 import com.openminis.app.data.model.LLMStreamChunk
@@ -126,6 +128,7 @@ class ProviderModelGatewayTest {
                 StreamEvent.ToolInputDelta("c1", "{\"pa"),
                 StreamEvent.ToolCall(EngineToolCall("c1", "file_read", "{\"path\":\"/a.kt\"}")),
                 StreamEvent.Usage(10, 5),
+                StreamEvent.FinishReason("tool_calls"),
                 StreamEvent.Done,
             ),
             events,
@@ -149,9 +152,24 @@ class ProviderModelGatewayTest {
                 "connection closed",
                 recoverable = true,
                 transient = true,
+                code = com.openminis.app.data.model.LLMFailureCode.NETWORK,
             ),
             events.last(),
         )
+    }
+
+    @Test
+    fun `thrown stream failure carries closed code and retry after hint`() = runTest {
+        val g = gw(
+            flow {
+                throw LLMError.RateLimited(retryAfterMs = 5_000L)
+            },
+        )
+        val failure = g.stream(emptyList(), emptyList(), 100).toList().last() as StreamEvent.Failure
+        assertEquals(LLMFailureCode.RATE_LIMITED, failure.code)
+        assertEquals(5_000L, failure.retryAfterMs)
+        assertTrue(failure.transient)
+        assertEquals("rate_limited", failure.code.reason)
     }
 
     @Test
