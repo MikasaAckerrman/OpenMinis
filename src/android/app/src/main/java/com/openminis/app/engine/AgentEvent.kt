@@ -41,6 +41,8 @@ sealed interface AgentEvent {
         val callId: String,
         val toolName: String,
         val title: String,
+        /** [P-27] Block position in the assistant round (see EngineToolCall). */
+        val blockIndex: Int = 0,
     ) : AgentEvent
 
     /** A tool call completed. [summary] is a one-line outcome for the UI. */
@@ -49,6 +51,12 @@ sealed interface AgentEvent {
         val toolName: String,
         val success: Boolean,
         val summary: String,
+        /** [P-27] Block position in the assistant round. */
+        val blockIndex: Int = 0,
+        /** [P-27] Stable structured error code (null on success). */
+        val errorCode: ToolErrorCode? = null,
+        /** [P-27] Path of the full-result artifact when the preview was capped. */
+        val artifactPath: String? = null,
     ) : AgentEvent
 
     /**

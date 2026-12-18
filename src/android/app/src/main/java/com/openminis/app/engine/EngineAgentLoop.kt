@@ -1,25 +1,14 @@
 package com.openminis.app.engine
 
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.Dispatchers
 import com.openminis.app.data.ContextNative
 import com.openminis.app.data.ContextNativeMode
 import com.openminis.app.data.ContextWindowBudget
 import com.openminis.app.data.LiveDietMode
 import com.openminis.app.logging.AppLogger
-
-// [W1-regex-hoist] The structural-field scan compiled per speculative tool
-// dispatch — one Regex build per tool call per round. File-level: the class
-// has no companion and the pattern is constant.
-private val PREFLIGHT_FIELD_REGEX = Regex("\"([^\"]+)\"\\s*:\\s*(\"((?:[^\"\\\\]|\\\\.)*)\"|\\[|\\{|(?:true|false)|(?:-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?)|null)")
 
 /**
  * [T-m7-agent-loop] The engine-side agent loop (M7 slice 4) — the round
@@ -45,9 +34,10 @@ private val PREFLIGHT_FIELD_REGEX = Regex("\"([^\"]+)\"\\s*:\\s*(\"((?:[^\"\\\\]
  * → TurnFinished("round_limit"); gateway Failure → Error(recoverable).
  * Cancellation of the collection is the user's STOP.
  *
- * PURE ENGINE: no persistence, no UI, no org.json — platform seams M8+
- * wire into production (the ChatViewModel loop stays the production
- * driver until then; this class runs headless against a fake gateway).
+ * PURE ENGINE: no UI, no org.json — platform seams M8+ wire into
+ * production. [P-27] adds an optional durable journal seam
+ * ([EngineLoopOptions.turnJournal]), explicit phases and a unified result
+ * budget; the default no-op journal keeps headless callers unchanged.
  */
 class EngineAgentLoop(
     private val gateway: ModelGateway,
@@ -68,6 +58,8 @@ class EngineAgentLoop(
      * adapter, tests inject STDERR/NONE. The [Scheduler] wave plan rides it.
      */
     private val onEngineEvent: (message: String) -> Unit = {},
+    /** [P-27] Durable journal, streaming gate, result budget and clock. */
+    private val options: EngineLoopOptions = EngineLoopOptions(),
     /** Tool execution seam: name + args → output/success. Default: refuse. */
     private val toolExecutor: suspend (toolName: String, argsJson: String) -> ToolOutcome =
         { name, _ ->
@@ -75,10 +67,14 @@ class EngineAgentLoop(
         },
 ) : AgentLoop {
 
-    /** The engine view of one tool outcome (output text + success). */
+    /** The engine view of one tool outcome (output text + success + P-27 codes). */
     data class ToolOutcome(
         val output: String,
         val success: Boolean,
+        val errorCode: ToolErrorCode? = null,
+        val artifactPath: String? = null,
+        val truncated: Boolean = false,
+        val originalChars: Int = output.length,
     )
 
     override fun runTurn(input: TurnInput): Flow<AgentEvent> = channelFlow {
@@ -97,6 +93,18 @@ class EngineAgentLoop(
                 writePolicy = ReadOnlyShellPolicy,
             ),
         )
+        // [P-27] Explicit phases + durable journal keyed by turnId. The
+        // default turnId is per session: a crashed turn leaves its journal
+        // behind and the next run recovers PREPARED intents instead of
+        // replaying side effects; production (P-30) passes a unique turnId.
+        val turnId = input.turnId.ifEmpty { DEFAULT_TURN_ID_PREFIX + input.sessionId }
+        val runtime = DurableTurnRuntime(
+            turnId = turnId,
+            sessionId = input.sessionId,
+            journal = options.turnJournal,
+            clock = options.clock,
+        )
+        runtime.start()
         var round = 0
         // [Pressure] Context fullness per round: the provider's last measured
         // input tokens + an estimate of what the turn appended since. Log-only
@@ -144,9 +152,11 @@ class EngineAgentLoop(
             // runTurn to the driver's cleanup path.
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (round > input.limits.maxRounds) {
+                runtime.complete()
                 send(AgentEvent.TurnFinished("round_limit"))
                 return@channelFlow
             }
+            runtime.beginRound(round)
             val turnText = StringBuilder()
             // [T-m10-reasoning-echo] Reasoning deltas accumulate per round;
             // the assistant history message carries them as
@@ -169,27 +179,36 @@ class EngineAgentLoop(
             // starts a FRESH stream — evidence from the failed attempt must
             // not taint the loop detection of the retried one.
             var reasoningWatch = ReasoningLoopWatch()
-            // [PARALLEL_TOOL_ENGINE_SPEC Опора 1] Streaming speculative
-            // dispatch: a tool call whose args JSON has CLOSED (the
-            // provider emits StreamEvent.ToolCall exactly then) launches
-            // into execution IMMEDIATELY — while the model is still
-            // generating the rest of its response. The dispatcher owns
-            // the calls in model order (the history round is built from
-            // this list) and the two concurrency gates.
+            // [PARALLEL_TOOL_ENGINE_SPEC Опора 1] Streaming pre-execution:
+            // a call whose args JSON has CLOSED launches while the model is
+            // still generating ONLY when P-25 metadata marks it read-only,
+            // non-destructive, no-approval and Effect.READ. Once an unsafe
+            // call appears, later calls wait for end-of-stream so model order
+            // and the resource DAG stay identical to the batch path.
             // [B43-per-tool-streaming] The settle seam sends straight into
-            // the channel: a Finished event leaves the moment its tool
-            // lands, while slower siblings keep running.
-            val dispatcher = BatchDispatcher(schema) { call, outcome ->
+            // the channel: a Finished event leaves the moment its tool lands.
+            val dispatcher = EngineToolDispatcher(
+                schema = schema,
+                toolScheduler = toolScheduler,
+                runtime = runtime,
+                resultBudget = options.resultBudget,
+                toolExecutor = toolExecutor,
+            ) { call, outcome ->
                 send(
                     AgentEvent.ToolCallFinished(
                         callId = call.id,
                         toolName = call.name,
                         success = outcome.success,
                         summary = outcome.output.take(200),
+                        blockIndex = call.blockIndex,
+                        errorCode = outcome.errorCode,
+                        artifactPath = outcome.artifactPath,
                     ),
                 )
             }
             val pendingCalls = dispatcher.callsInOrder
+            val deferredCalls = mutableListOf<EngineToolCall>()
+            var deferredStarted = false
             var failure: AgentEvent.Error? = null
 
             // [B42-network-retry] The attempt loop: a transient transport
@@ -275,6 +294,7 @@ class EngineAgentLoop(
             )
             attemptLoop@ while (true) {
                 streamFailure = null
+                runtime.phase(TurnPhase.AWAITING_MODEL)
                 // [T-engine-maxtokens-parity] production budget from the driver
                 // (default 8192 for headless callers) — see TurnInput.maxTokens.
                 // coroutineScope joins the speculative coroutines on exit: a
@@ -368,21 +388,24 @@ class EngineAgentLoop(
                             is StreamEvent.ToolInputDelta ->
                                 if (streamFailure == null) send(AgentEvent.ToolInputDelta(event.callId, event.fragment))
                             is StreamEvent.ToolCall -> if (streamFailure == null) {
-                                // [Опора 1] The call's args JSON is CLOSED: launch
-                                // it into the gates NOW, while the model keeps
-                                // generating. The "about to run" signal moves to
-                                // dispatch time too — the UI card appears while
-                                // the response is still streaming (preflight/
-                                // schema rejections still surface as
-                                // ToolCallFinished(success=false) below).
+                                // [P-27] Assign blockIndex and decide early vs
+                                // deferred dispatch from P-25 capabilities.
+                                val accepted = dispatcher.accept(event.call)
+                                val preExecSafe = dispatcher.isPreExecSafe(accepted)
                                 send(
                                     AgentEvent.ToolCallStarted(
-                                        callId = event.call.id,
-                                        toolName = event.call.name,
-                                        title = event.call.name,
+                                        callId = accepted.id,
+                                        toolName = accepted.name,
+                                        title = accepted.name,
+                                        blockIndex = accepted.blockIndex,
                                     ),
                                 )
-                                dispatcher.dispatch(scope, event.call)
+                                if (options.streamingPreExec && !deferredStarted && preExecSafe) {
+                                    dispatcher.dispatch(scope, accepted)
+                                } else {
+                                    if (!preExecSafe) deferredStarted = true
+                                    deferredCalls += accepted
+                                }
                             }
                             is StreamEvent.Usage -> {
                                 // [B29-engine-usage] "Accounting is the caller's
@@ -448,7 +471,7 @@ class EngineAgentLoop(
                 if (NetworkRetryPolicy.shouldRetry(
                         transient = sf.transient,
                         attempt = attempt,
-                        toolsDispatched = dispatcher.callsInOrder.isNotEmpty(),
+                        toolsDispatched = dispatcher.hasDispatchedTools,
                     )
                 ) {
                     // [W2-39] A retry after a connection-level failure must
@@ -478,6 +501,11 @@ class EngineAgentLoop(
                     reasoningTail.setLength(0)
                     reasoningDegenerate = false
                     reasoningWatch = ReasoningLoopWatch()
+                    // [P-27] A retry is only allowed when nothing was
+                    // dispatched; drop calls that were only accepted/deferred.
+                    deferredCalls.clear()
+                    deferredStarted = false
+                    dispatcher.resetForRetry()
                     kotlinx.coroutines.delay(waitMs)
                     continue@attemptLoop
                 }
@@ -485,36 +513,44 @@ class EngineAgentLoop(
                 break@attemptLoop
             }
             failure?.let {
+                runtime.fail()
                 send(it)
                 return@channelFlow
             }
 
             if (pendingCalls.isEmpty()) {
+                runtime.complete()
                 send(AgentEvent.TurnFinished("stop"))
                 return@channelFlow
             }
 
+            // [P-27] Persist the assistant round (text + calls with
+            // blockIndex) BEFORE any deferred side-effect call starts, then
+            // dispatch the remaining calls in model order. Streamed
+            // read-only calls already settled into `send` as they finished.
+            runtime.phase(TurnPhase.SCHEDULING_TOOLS)
+            runtime.recordAssistantRound(
+                round = round,
+                text = turnText.toString(),
+                reasoning = turnReasoning.toString().ifEmpty { null },
+                calls = pendingCalls.toList(),
+            )
+            val results = coroutineScope {
+                for (call in deferredCalls) dispatcher.dispatch(this, call)
+                runtime.phase(TurnPhase.EXECUTING_TOOLS)
+                dispatcher.resultsInModelOrder()
+            }
+            runtime.phase(TurnPhase.AGGREGATING)
+
             // [Scheduler] observability rides the same seam as before —
-            // but the numbers describe the ONLINE build now: "immediate"
-            // means launched while the model was still generating.
+            // the numbers describe the ONLINE build: "immediate" means
+            // launched while the model was still generating.
             val planned = dispatcher.dagSnapshot()
             val immediate = planned.count { it.dependsOn.isEmpty() }
             onEngineEvent(
                 "[Scheduler] ${pendingCalls.size} call(s) reactive (streamed): " +
                     "$immediate immediate, ${planned.size - immediate} chained on resource deps",
             )
-
-            // [B43-per-tool-streaming] The Finished events ALREADY streamed:
-            // each call settled into `send` the moment it completed (the
-            // dispatcher's watchers live inside the coroutineScope above,
-            // which joins them before we get here). The old awaitAll +
-            // forEach burst held every card open until the SLOWEST tool of
-            // the batch drained, then closed them all in one tick — the
-            // vc155/156 live report ("тулы заканчивают в одно время").
-            // What remains here is the MODEL-ORDER result list for the
-            // history round; every deferred has settled, so the awaits
-            // return instantly.
-            val results = dispatcher.resultsInModelOrder()
             // Canonical tool-protocol order: the assistant round first,
             // its tool results after — appended together at the tail.
             workingHistory.add(
@@ -562,205 +598,7 @@ class EngineAgentLoop(
         }
     }
 
-    /**
-     * [PARALLEL_TOOL_ENGINE_SPEC Опора 1] The streaming batch dispatcher:
-     * calls arrive ONE AT A TIME from the provider stream (each when its
-     * args JSON has closed) and launch into the gates immediately — the
-     * DAG is built ONLINE through [ToolScheduler.ReactiveDagBuilder], so
-     * a call that just closed depends only on the calls dispatched
-     * before it, exactly like planReactive would have decided for the
-     * finished batch. Results keep the model's original order.
-     *
-     * Same safety rules as the old executeBatch, moved verbatim:
-     * the schema is the allowlist (an unknown name is a failed outcome,
-     * never an execution), preflight runs per call at dispatch time,
-     * a waiting call holds no gate slot (the semaphore is acquired
-     * AFTER the dependency waits).
-     */
-    private inner class BatchDispatcher(
-        private val schema: List<com.openminis.app.data.model.AgentToolDefinition>,
-        /**
-         * [B43-per-tool-streaming] The settle seam: invoked the moment a
-         * call reaches its terminal outcome — blocked calls at dispatch
-         * time, executed calls at completion. The loop wires it to the
-         * channelFlow channel (a plain `flow {}` forbids emission from
-         * child coroutines, and THAT restriction is exactly why Finished
-         * events used to burst: the loop could only emit after awaiting
-         * the whole batch).
-         */
-        private val settle: suspend (EngineToolCall, ToolOutcome) -> Unit,
-    ) {
-        // [P1-io-concurrency] Two gates, one per tool class. The CPU gate
-        // keeps its subagent-sized cap (a spawn is a live model stream +
-        // a socket + a rate-limit share); disk/network tools get the I/O
-        // cap — a 10-way file_write batch to 10 distinct paths must not
-        // wait behind spawns. Resource conflicts stay the scheduler's
-        // job (the DAG deps); the gates only bound how many calls may
-        // run AT ONCE.
-        private val cpuGate = Semaphore(toolScheduler.cap())
-        private val ioGate = Semaphore(toolScheduler.ioCap())
-        private val dag = toolScheduler.ReactiveDagBuilder()
-        private val deferreds =
-            java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<ToolOutcome>>()
-        private val blocked = java.util.concurrent.ConcurrentHashMap<String, ToolOutcome>()
-
-        /** The calls in model order — the history round is built from
-         *  this list, preflight-blocked entries included. */
-        val callsInOrder = mutableListOf<EngineToolCall>()
-
-        suspend fun dispatch(scope: kotlinx.coroutines.CoroutineScope, call: EngineToolCall) {
-            callsInOrder.add(call)
-            // [P-25] Normalize once before the schema/preflight/scheduler/
-            // executor checks; the same canonical name+args object reaches
-            // every step and the executor.
-            val normalized = ToolArgsNormalizer.normalize(call.name, call.argsJson)
-            val effective = if (normalized.valid) {
-                call.copy(name = normalized.toolName, argsJson = normalized.argsJson)
-            } else {
-                null
-            }
-            val toolDef = effective?.let { checked ->
-                schema.firstOrNull { it.name == checked.name }
-            }
-            val blockedReason = when {
-                !normalized.valid ->
-                    "Tool '${call.name}' arguments are invalid: ${normalized.error ?: "malformed JSON"}"
-                effective == null || toolDef == null ->
-                    "Tool not available in this session: ${effective?.name ?: normalized.toolName}"
-                else -> null
-            }
-            if (blockedReason != null) {
-                // A tool that is not in this turn's schema has no permission
-                // attached to it, so it cannot be preflighted - and it must not
-                // run either. The schema is the allowlist: dropping the call
-                // here is what keeps a subagent restricted to file_read from
-                // reaching file_write through a name the model invented or
-                // replayed from an earlier turn.
-                val outcome = ToolOutcome(blockedReason, success = false)
-                blocked[call.id] = outcome
-                settle(call, outcome)
-                return
-            }
-            val checkedCall = requireNotNull(effective)
-            val def = requireNotNull(toolDef)
-            val reason = preflightArgs(checkedCall, def)
-            if (reason != null) {
-                val outcome = ToolOutcome(reason, success = false)
-                blocked[call.id] = outcome
-                settle(call, outcome)
-                return
-            }
-            val node = dag.add(
-                ToolScheduler.SchedCall(call.id, checkedCall.name, checkedCall.argsJson),
-            )
-            val gate = if (ToolConcurrencyClass.isIo(checkedCall.name)) ioGate else cpuGate
-            // [B45-flake-hunt] The settle send lives INSIDE the async body,
-            // not in an invokeOnCompletion { scope.launch {} } watcher. That
-            // construct raced: a launch fired from a completion callback can
-            // land in a window where its event never reaches the channel
-            // (the CI flake - 3 of 6 runs, moving between tests: 3 tools
-            // executed, 2 Finished delivered). Now the deferred completes
-            // only AFTER its Finished is in the channel, so "results
-            // awaited" implies "all Finished delivered" by construction -
-            // no watcher jobs, no barrier to remember.
-            // A cancelled tool (user STOP, stream-failure retry) dies
-            // mid-body and settles nothing - the same old cancel semantics.
-            deferreds[call.id] = scope.async(Dispatchers.Default) {
-                node.dependsOn.forEach { depId -> deferreds.getValue(depId).await() }
-                val outcome = gate.withPermit { runExecutor(checkedCall) }
-                // Settle AFTER the gate releases: a suspended send must not
-                // hold a concurrency slot hostage.
-                settle(call, outcome)
-                outcome
-            }
-        }
-
-        /**
-         * Model order, preflight-blocked entries in place. Every call has
-         * already settled by the time the loop calls this: [B45-flake-hunt]
-         * each deferred completes only AFTER its Finished is in the
-         * channel, so awaiting the deferreds here implies every event is
-         * delivered — this builds the HISTORY round, it no longer gates
-         * the UI.
-         */
-        suspend fun resultsInModelOrder(): List<Pair<EngineToolCall, ToolOutcome>> =
-            callsInOrder.map { call ->
-                call to (
-                    blocked[call.id]
-                        ?: deferreds[call.id]?.await()
-                        ?: ToolOutcome("Error: tool did not run.", success = false)
-                )
-            }
-
-        /** The DAG as built so far — observability and tests. */
-        fun dagSnapshot(): List<ToolScheduler.ReactiveNode> = dag.build()
-    }
-
-    private suspend fun runExecutor(call: EngineToolCall): ToolOutcome =
-        runCatching { toolExecutor(call.name, call.argsJson) }
-            .map { it }
-            .getOrElse { err ->
-                // [T-m12-cancel-semantics] A cancelled coroutine MUST die,
-                // not report a tool failure: swallowing CancellationException
-                // here would eat the user's STOP and let the loop run on.
-                if (err is kotlinx.coroutines.CancellationException) throw err
-                ToolOutcome(
-                    "Error: tool execution failed: ${err.message ?: err.javaClass.simpleName}",
-                    success = false,
-                )
-            }
-
-    /**
-     * Preflight with engine-normalized values. Args are the model's JSON:
-     * normalization here is a minimal structural parse (field presence,
-     * string/number/boolean/array/object/null) — the full schema check
-     * runs platform-side in M8 wiring; headless it keeps the contract.
-     */
-    private fun preflightArgs(
-        call: EngineToolCall,
-        def: com.openminis.app.data.model.AgentToolDefinition,
-    ): String? {
-        val normalized = mutableMapOf<String, PreflightValue>()
-        val trimmed = call.argsJson.trim()
-        if (!trimmed.startsWith("{")) return null // not an object — platform parse will reject
-        // Minimal field split: "key":<value> at the top level. Good enough
-        // for presence/type checks; the authoritative parse is platform-side.
-        // Number alternative accepts scientific notation (1e3 is legal
-        // JSON the org.json platform parser reads as a Double) so the
-        // structural presence check matches the platform's notion of
-        // "field present".
-        val regex = PREFLIGHT_FIELD_REGEX
-        for (m in regex.findAll(trimmed)) {
-            val key = m.groupValues[1]
-            // FIRST match wins: regex cannot respect JSON nesting, so a
-            // nested object like {"path":[{"path":"/a"}]} yields both the
-            // OUTER "path" (Array) and an inner one (Text) — taking the
-            // last would let the inner value MASK a wrong-typed outer
-            // field and bypass the type check. The outer level is the
-            // schema-relevant one; inner spill is ignored.
-            if (key in normalized) continue
-            val value = m.groupValues[2]
-            normalized[key] = when {
-                value.startsWith("\"") -> PreflightValue.Text(m.groupValues[3])
-                value == "true" || value == "false" -> PreflightValue.Bool(value == "true")
-                value == "null" -> PreflightValue.Null
-                value == "[" -> PreflightValue.Array
-                value == "{" -> PreflightValue.Object
-                value.contains(".") || value.contains("e") || value.contains("E") -> {
-                    // Class-parity with the org.json adapter: a whole-valued
-                    // decimal (3.0, 1e3) is an IntNum there — the two
-                    // parsers must agree or preflight verdicts diverge
-                    // between headless and platform paths.
-                    val d = value.toDouble()
-                    if (d.isFinite() && d == Math.floor(d)) {
-                        PreflightValue.IntNum(d.toLong())
-                    } else {
-                        PreflightValue.RealNum(d)
-                    }
-                }
-                else -> PreflightValue.IntNum(value.toLong())
-            }
-        }
-        return ToolPreflight.validate(call.name, normalized, def)
+    private companion object {
+        const val DEFAULT_TURN_ID_PREFIX = "session-turn:"
     }
 }

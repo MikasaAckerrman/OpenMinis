@@ -41,6 +41,12 @@ data class TurnInput(
     // tool closes, not when the whole plan converges). The poller owns
     // taking the message off the queue (dequeue + bubble bookkeeping).
     val onPendingUserMessage: (suspend () -> String?)? = null,
+    /**
+     * [P-27] Durable turn identity. Empty falls back to a per-session id in
+     * the engine loop; production (P-30) passes a unique id per turn so the
+     * journal-recovered blockIndex/intents belong to exactly one turn.
+     */
+    val turnId: String = "",
 )
 
 /**

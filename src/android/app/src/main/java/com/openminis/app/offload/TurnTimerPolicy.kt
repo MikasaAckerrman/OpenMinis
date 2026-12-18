@@ -9,6 +9,11 @@ package com.openminis.app.offload
  * budget is spent it gets a stop instruction and a short grace window, then
  * tools are refused outright so the model MUST write its final summary
  * (done / not done / what remains) instead of starting new work.
+ *
+ * [P-27] RT-008 decision: Minis has no shared admission queue, so the turn
+ * deadline stays wall-clock. Pausing a deadline while waiting for admission
+ * has nothing to pause against; if an admission queue is ever introduced,
+ * revisit this policy together with [remainingMs].
  */
 object TurnTimerPolicy {
 

@@ -282,12 +282,14 @@ class ProviderModelGateway(
             ),
         )
         val out = mutableListOf<EngineMessage>()
+        var toolBlockIndex = 0
         val toolCalls = parts.mapNotNull { p ->
             (p as? AgentContentPart.ToolUse)?.let {
                 EngineToolCall(
                     id = it.id,
                     name = it.name,
                     argsJson = it.input.toString(),
+                    blockIndex = toolBlockIndex++,
                 )
             }
         }

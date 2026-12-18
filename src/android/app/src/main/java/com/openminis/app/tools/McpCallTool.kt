@@ -6,6 +6,7 @@ import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.engine.McpLiveRecheck
 import com.openminis.app.engine.McpRecheckDecision
 import com.openminis.app.engine.McpToolsParseResult
+import com.openminis.app.engine.ToolErrorCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -98,7 +99,10 @@ object McpCallTool {
         cap: (String) -> String = { it },
     ): ToolExecutionResult {
         val args = runCatching { JSONObject(argsJson) }.getOrElse {
-            return ToolExecutionResult("Error: malformed arguments", false)
+            return ToolExecutionResult(
+                "Error: malformed arguments", false,
+                errorCode = ToolErrorCode.INVALID_ARGUMENTS,
+            )
         }
         val action = args.optString("action", "").trim().lowercase()
         val server = args.optString("server", "").trim()
@@ -112,6 +116,7 @@ object McpCallTool {
             "call" -> handleCall(server, tool, toolArgs, ctx)
             else -> ToolExecutionResult(
                 "Error: unknown action '$action' — use list | tools | call", false,
+                errorCode = ToolErrorCode.INVALID_ARGUMENTS,
             )
         }
     }
@@ -224,7 +229,8 @@ object McpCallTool {
                             o.optBoolean("enabled", true) == false
                         ) {
                             return ToolExecutionResult(
-                                "Server '$server' is disabled in the MCP settings", false)
+                                "Server '$server' is disabled in the MCP settings", false,
+                                errorCode = ToolErrorCode.MCP_ERROR)
                         }
                     }
                 }
@@ -279,7 +285,10 @@ private fun mcpPrecheckTools(
     allowedServers: List<String>?,
 ): ToolExecutionResult? {
     if (server.isEmpty()) {
-        return ToolExecutionResult("Error: 'server' is required for action=tools", false)
+        return ToolExecutionResult(
+            "Error: 'server' is required for action=tools", false,
+            errorCode = ToolErrorCode.INVALID_ARGUMENTS,
+        )
     }
     return mcpCheckServerAllowed(server, allowedServers)
 }
@@ -292,6 +301,7 @@ private fun mcpRecordToolsOrError(
     is McpToolsParseResult.Error -> ToolExecutionResult(
         "Error: invalid MCP tools/list output for '$server': ${parsed.message}",
         false,
+        errorCode = ToolErrorCode.MCP_ERROR,
     )
     is McpToolsParseResult.Ok -> {
         McpLiveRecheck.recordTools(sessionId, server, parsed.snapshot)
@@ -306,7 +316,10 @@ private fun mcpPrecheckCall(
     allowedServers: List<String>?,
 ): ToolExecutionResult? {
     if (server.isEmpty() || tool.isEmpty()) {
-        return ToolExecutionResult("Error: 'server' and 'tool' are required for action=call", false)
+        return ToolExecutionResult(
+            "Error: 'server' and 'tool' are required for action=call", false,
+            errorCode = ToolErrorCode.INVALID_ARGUMENTS,
+        )
     }
     return mcpCheckServerAllowed(server, allowedServers) ?: mcpArgsValidationError(toolArgs)
 }
@@ -316,6 +329,7 @@ private fun mcpArgsValidationError(toolArgs: String): ToolExecutionResult? {
     return ToolExecutionResult(
         "Error: 'args' must be a JSON object string — got: ${toolArgs.take(MAX_ARG_PREVIEW_CHARS)}",
         false,
+        errorCode = ToolErrorCode.INVALID_ARGUMENTS,
     )
 }
 
@@ -332,6 +346,7 @@ private fun mcpCheckServerAllowed(
             "Error: MCP server '$server' is not allowed for this agent " +
                 "(allowed: ${allowedServers.joinToString()})",
             false,
+            errorCode = ToolErrorCode.POLICY_DENIED,
         )
     }
 
@@ -347,6 +362,7 @@ private suspend fun mcpLiveRecheckAndCall(
             "Error: MCP live descriptor check failed for server '$server' — tool " +
                 "'$tool' was not called.\n${mcpCapModel(live.output, ctx.cap)}",
             false,
+            errorCode = ToolErrorCode.MCP_ERROR,
         )
         else -> mcpAfterLiveCheck(server, tool, toolArgs, live.output, ctx)
     }
@@ -363,7 +379,10 @@ private suspend fun mcpAfterLiveCheck(
         ctx.sessionId, server, tool, liveOutput, toolArgs.ifEmpty { "{}" },
     )
     return when (decision) {
-        is McpRecheckDecision.Blocked -> ToolExecutionResult("Error: ${decision.reason}", false)
+        is McpRecheckDecision.Blocked -> ToolExecutionResult(
+            "Error: ${decision.reason}", false,
+            errorCode = ToolErrorCode.MCP_ERROR,
+        )
         is McpRecheckDecision.Allowed -> {
             val argv = mutableListOf("call", server, tool)
             if (toolArgs.isNotEmpty()) {
@@ -378,7 +397,11 @@ private suspend fun mcpAfterLiveCheck(
 private fun mcpModelResult(
     res: ToolExecutionResult,
     cap: (String) -> String,
-): ToolExecutionResult = ToolExecutionResult(mcpCapModel(res.output, cap), res.success)
+): ToolExecutionResult = ToolExecutionResult(
+    output = mcpCapModel(res.output, cap),
+    success = res.success,
+    errorCode = res.errorCode ?: if (res.success) null else ToolErrorCode.MCP_ERROR,
+)
 
 private fun mcpCapModel(output: String, cap: (String) -> String): String =
     cap(if (output.isBlank()) "(no output)" else output)

@@ -19,6 +19,13 @@ data class EngineToolCall(
     val id: String,
     val name: String,
     val argsJson: String,
+    /**
+     * [P-27] Position of this call in the assistant round's block order.
+     * Assigned by the engine loop, persisted in the turn journal and restored
+     * on cold resume so live and recovered ordering are identical. The
+     * provider wire mapping ignores it.
+     */
+    val blockIndex: Int = 0,
 )
 
 data class EngineMessage(

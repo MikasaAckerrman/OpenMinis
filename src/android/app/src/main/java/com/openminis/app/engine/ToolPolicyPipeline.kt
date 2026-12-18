@@ -97,11 +97,15 @@ sealed interface ToolPolicyOutcome {
     data class Denied(
         val call: NormalizedToolCall,
         val reason: String,
+        /** [P-27] Stable structured error code for the denial class. */
+        val errorCode: ToolErrorCode = ToolErrorCode.POLICY_DENIED,
     ) : ToolPolicyOutcome
 
     data class ApprovalRequired(
         val call: NormalizedToolCall,
         val reason: String,
+        /** [P-27] Stable structured error code for an approval wait. */
+        val errorCode: ToolErrorCode = ToolErrorCode.APPROVAL_REQUIRED,
     ) : ToolPolicyOutcome
 }
 
@@ -134,6 +138,7 @@ class ToolPolicyPipeline(
             !call.valid -> ToolPolicyOutcome.Denied(
                 call,
                 call.error ?: "Malformed JSON arguments",
+                errorCode = ToolErrorCode.INVALID_ARGUMENTS,
             )
             denyReason != null -> ToolPolicyOutcome.Denied(call, denyReason)
             else -> {
@@ -152,6 +157,7 @@ class ToolPolicyPipeline(
                             ToolPolicyOutcome.Denied(
                                 call,
                                 "Blocked by user hook: ${hook.message ?: "no reason given"}",
+                                errorCode = ToolErrorCode.POLICY_DENIED,
                             )
                         } else {
                             val result = execute(call)

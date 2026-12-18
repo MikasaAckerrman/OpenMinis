@@ -1,5 +1,7 @@
 package com.openminis.app.tools
 
+import com.openminis.app.engine.ToolErrorCode
+
 data class ToolExecutionResult(
     val output: String,
     val success: Boolean,
@@ -27,17 +29,33 @@ data class ToolExecutionResult(
      * subclassification iOS handles inline via error-message parsing.
      */
     val timedOut: Boolean = false,
+    /** [P-27] Stable structured error code; null on success. */
+    val errorCode: ToolErrorCode? = null,
+    /** [P-27] Linux-visible path of the full result when the output was capped. */
+    val artifactPath: String? = null,
+    /** [P-27] True when [output] is a bounded preview of a larger result. */
+    val truncated: Boolean = false,
+    /** [P-27] Length of the complete result before capping. */
+    val originalChars: Int = output.length,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ToolExecutionResult) return false
-        return output == other.output && success == other.success &&
-            imageData.contentEquals(other.imageData) &&
-            imageMimeType == other.imageMimeType && toolTitle == other.toolTitle &&
-            pageURL == other.pageURL && imageFilePath == other.imageFilePath &&
-            imageLinuxPath == other.imageLinuxPath &&
-            timedOut == other.timedOut
+        return coreEquals(other) && mediaEquals(other) && metaEquals(other)
     }
+
+    private fun coreEquals(other: ToolExecutionResult): Boolean =
+        output == other.output && success == other.success && toolTitle == other.toolTitle &&
+            timedOut == other.timedOut && errorCode == other.errorCode
+
+    private fun mediaEquals(other: ToolExecutionResult): Boolean =
+        imageData.contentEquals(other.imageData) && imageMimeType == other.imageMimeType &&
+            pageURL == other.pageURL && imageFilePath == other.imageFilePath &&
+            imageLinuxPath == other.imageLinuxPath
+
+    private fun metaEquals(other: ToolExecutionResult): Boolean =
+        artifactPath == other.artifactPath && truncated == other.truncated &&
+            originalChars == other.originalChars
 
     override fun hashCode(): Int {
         var result = output.hashCode()
@@ -49,6 +67,10 @@ data class ToolExecutionResult(
         result = 31 * result + (imageFilePath?.hashCode() ?: 0)
         result = 31 * result + (imageLinuxPath?.hashCode() ?: 0)
         result = 31 * result + timedOut.hashCode()
+        result = 31 * result + (errorCode?.hashCode() ?: 0)
+        result = 31 * result + (artifactPath?.hashCode() ?: 0)
+        result = 31 * result + truncated.hashCode()
+        result = 31 * result + originalChars
         return result
     }
 }

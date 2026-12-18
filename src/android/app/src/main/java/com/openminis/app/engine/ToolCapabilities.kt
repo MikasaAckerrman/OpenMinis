@@ -32,6 +32,16 @@ data class ToolCapabilities(
     /** Optional custom resource extractor for a tool added outside the built-ins. */
     val customResourceKeys: ((JSONObject) -> Set<String>?)? = null,
 ) {
+    /**
+     * [P-27] Only read-only, non-destructive, no-approval tools with READ
+     * effect may start streaming pre-execution before the model's stream ends.
+     * A side-effect call (write/shell/MCP/unknown fallback) waits for
+     * end-of-stream and is dispatched through the scheduler afterwards.
+     */
+    val streamingPreExecSafe: Boolean
+        get() = readOnly && !destructive && !needsApproval && !alwaysAsk &&
+            effect == ToolScheduler.Effect.READ
+
     init {
         require(name.isNotBlank()) { "tool name must not be blank" }
         require(!(readOnly && destructive)) {
