@@ -1,6 +1,7 @@
 package com.openminis.app.tools
 
 import com.openminis.app.engine.McpLiveRecheck
+import com.openminis.app.engine.McpToolCatalogCache
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,12 +22,14 @@ class McpCallToolLiveRecheckTest {
     @Before
     fun setUp() {
         McpLiveRecheck.clearAllForTests()
+        McpToolCatalogCache.clearAllForTests()
         AgentMcpPolicyStore.clearAll()
     }
 
     @After
     fun tearDown() {
         McpLiveRecheck.clearAllForTests()
+        McpToolCatalogCache.clearAllForTests()
         AgentMcpPolicyStore.clearAll()
     }
 
@@ -88,7 +91,7 @@ class McpCallToolLiveRecheckTest {
         assertEquals(
             listOf(
                 listOf("tools", "srv"),
-                listOf("tools", "srv"),
+                listOf("tools", "srv", "--live"),
                 listOf("call", "srv", "search", "--input", "{\"q\":\"hi\"}"),
             ),
             cli.calls,
@@ -138,7 +141,7 @@ class McpCallToolLiveRecheckTest {
         assertEquals("ok", call.output)
         assertEquals(
             listOf(
-                listOf("tools", "srv"),
+                listOf("tools", "srv", "--live"),
                 listOf("call", "srv", "search", "--input", "{\"q\":\"hi\"}"),
             ),
             cli.calls,
