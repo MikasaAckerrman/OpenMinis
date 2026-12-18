@@ -3,6 +3,7 @@ package com.openminis.app.data
 import android.content.Context
 import com.openminis.app.logging.AppLogger
 import java.io.File
+import java.util.UUID
 
 /**
  * Per-session offload storage helpers — write large tool outputs to disk so
@@ -55,6 +56,26 @@ object ContextOffload {
 
     private fun sanitize(name: String): String =
         name.ifEmpty { "tool" }.replace('/', '_')
+
+    /**
+     * [P-16] Persist one truncated tool result as a fresh artifact and return
+     * its Linux-visible path. Uses a unique id so consecutive results from the
+     * same tool never overwrite each other.
+     */
+    fun offloadToolResult(
+        context: Context,
+        sessionId: String,
+        content: String,
+        toolName: String,
+        ext: String = "txt",
+    ): String = offloadContent(
+        context = context,
+        sessionId = sessionId,
+        content = content,
+        toolId = UUID.randomUUID().toString().replace("-", ""),
+        toolName = toolName,
+        ext = ext,
+    )
 
     /**
      * Write tool text content to disk and return the Linux-visible path

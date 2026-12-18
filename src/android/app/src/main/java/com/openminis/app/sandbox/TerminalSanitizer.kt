@@ -1,5 +1,7 @@
 package com.openminis.app.sandbox
 
+import com.openminis.app.data.ToolResultCap
+
 /**
  * Strips ANSI escape sequences and handles CR-based line overwrites
  * from terminal output. Corresponds to iOS AIChatViewModel.sanitizeTerminalOutput().
@@ -56,19 +58,20 @@ object TerminalSanitizer {
      * single biggest context producer on the wire, and 30K still holds a full
      * build log head/tail. The full text stays in the session DB.
      * Soft cap, not hard: the returned string is maxChars plus the marker.
+     *
+     * [P16-tool-result-cap] Preview shape delegates to the shared
+     * [ToolResultCap] contract; the artifact path/note is added by
+     * ExecutionCoordinator when it persists the full output.
      */
-    fun truncateIfNeeded(output: String, maxChars: Int = 30_000): String {
-        if (output.length <= maxChars) return output
-
-        val keepEach = maxChars / 2
-        val head = output.substring(0, keepEach)
-        val tail = output.substring(output.length - keepEach)
-        // [P3-context-caps] Count what is ACTUALLY removed. For an odd
-        // maxChars head+tail keep maxChars-1 chars, so `length - maxChars`
-        // understated the omission by one.
-        val omitted = output.length - 2 * keepEach
-        return "$head\n\n[... $omitted characters omitted ...]\n\n$tail"
-    }
+    fun truncateIfNeeded(
+        output: String,
+        maxChars: Int = ToolResultCap.SHELL_MAX_CHARS,
+    ): String = ToolResultCap.cap(
+        fullText = output,
+        maxChars = maxChars,
+        shape = ToolResultCap.PreviewShape.HEAD_TAIL,
+        marker = { omitted -> "[... $omitted characters omitted ...]" },
+    ).output
 
     /**
      * Simulate CR (\r) behavior: when a line contains \r (without \n),

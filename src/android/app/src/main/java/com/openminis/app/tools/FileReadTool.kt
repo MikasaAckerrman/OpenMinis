@@ -1,6 +1,7 @@
 package com.openminis.app.tools
 
 import android.content.Context
+import com.openminis.app.data.ToolResultCap
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.sandbox.PRootKernel
@@ -42,14 +43,22 @@ object FileReadTool {
         if (hostFile == null || !hostFile.exists()) {
             return ToolExecutionResult("Error: file not found: $path", false, toolTitle = toolTitle)
         }
-        val maxLength = args.optInt("max_length", 15000).coerceIn(1000, 60000)
+        val maxLength = args.optInt("max_length", ToolResultCap.FILE_READ_DEFAULT_MAX_CHARS)
+            .coerceIn(1000, ToolResultCap.PDF_READ_HARD_MAX_CHARS)
         val quoted = "'" + path.replace("'", "'\\''") + "'"
         val result = com.openminis.app.sandbox.ExecutionCoordinator.execute(
             sessionId = sessionId,
             command = "command -v pdftotext >/dev/null 2>&1 && pdftotext -layout $quoted - 2>/dev/null || echo PDFTEXT_MISSING",
             timeout = 30_000L,
+            // [P-16] Raw output: this tool applies its own max_length cap and
+            // persists the full text as an artifact.
+            output = com.openminis.app.sandbox.ExecutionCoordinator.OutputOptions(
+                maxChars = null,
+                artifactToolName = NAME,
+            ),
         )
-        val out = result.output.trim()
+        val rawOut = result.output
+        val out = rawOut.trim()
         if (out == "PDFTEXT_MISSING" || out.isEmpty()) {
             return ToolExecutionResult(
                 "PDF text extraction unavailable: pdftotext is not installed in the guest.\n" +
@@ -57,8 +66,13 @@ object FileReadTool {
                     "Then retry file_read on the same path.",
                 false, toolTitle = toolTitle)
         }
-        val capped = if (out.length > maxLength) out.take(maxLength) + "\n…(truncated)" else out
-        val pages = result.output.split("\u000C").size
+        val capped = ToolResultCap.capAndStore(
+            fullText = out,
+            maxChars = maxLength,
+            marker = { "…(truncated)" },
+            store = ToolResultCap.sessionStore(context, sessionId, NAME),
+        ).output
+        val pages = rawOut.split("\u000C").size
         return ToolExecutionResult(
             "[$path | PDF | ~$pages page(s) | text extracted]\n\n$capped",
             true, toolTitle = toolTitle)
@@ -97,8 +111,8 @@ object FileReadTool {
             // requested value; the truncation tail below tells the agent the
             // full file size so it can paginate with offset/lines if needed.
             // iOS mirrors this cap in AIChatViewModel.executeFileRead.
-            val MAX_LENGTH_HARD_CAP = 80_000
-            val maxLength = args.optInt("max_length", 15000).coerceAtMost(MAX_LENGTH_HARD_CAP)
+            val maxLength = args.optInt("max_length", ToolResultCap.FILE_READ_DEFAULT_MAX_CHARS)
+                .coerceAtMost(ToolResultCap.FILE_READ_HARD_MAX_CHARS)
             val direction = args.optString("direction", "head")
 
             if (path.isBlank()) {
@@ -157,10 +171,15 @@ object FileReadTool {
             }
             val showEnd = showStart + selectedLines.size - 1
 
-            var content = selectedLines.joinToString("\n")
-            if (content.length > maxLength) {
-                content = content.take(maxLength) + "\n... (truncated)"
-            }
+            val fullContent = selectedLines.joinToString("\n")
+            // [P-16] Unified cap/artifact contract: preview + note with the
+            // path of the full selected content when it exceeds max_length.
+            val content = ToolResultCap.capAndStore(
+                fullText = fullContent,
+                maxChars = maxLength,
+                marker = { "... (truncated)" },
+                store = ToolResultCap.sessionStore(context, sessionId, NAME),
+            ).output
 
             val header = "[$path | $size bytes | $totalLines lines | showing $showStart-$showEnd of $totalLines]"
 

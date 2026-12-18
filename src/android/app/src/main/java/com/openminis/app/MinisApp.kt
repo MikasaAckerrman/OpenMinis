@@ -671,7 +671,7 @@ class MinisApp : Application(), ImageLoaderFactory {
 
         // Initialize sandbox singletons (does not trigger extraction)
         RootfsManager.getInstance(this)
-        ExecutionCoordinator.init(this)
+        ExecutionCoordinator.init(this); com.openminis.app.data.ToolResultCap.initSharedArtifacts(filesDir)
         ExecutionCoordinator.envVarRepository = envVarRepository
         // [T-supermemory-autostart] The server's lifecycle = the app's
         // (user 25.09: boot WITH Minis, not with the phone). Probes the

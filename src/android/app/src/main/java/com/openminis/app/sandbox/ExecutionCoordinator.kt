@@ -2,6 +2,8 @@ package com.openminis.app.sandbox
 
 import android.content.Context
 import android.util.Log
+import com.openminis.app.data.ContextOffload
+import com.openminis.app.data.ToolResultCap
 import com.openminis.app.data.repository.EnvVarRepository
 import com.openminis.app.diagnostics.JankMonitor
 import kotlinx.coroutines.sync.Mutex
@@ -63,6 +65,16 @@ object ExecutionCoordinator {
         val durationMs: Long
     )
 
+    /**
+     * [P-16] Per-call result-cap policy. Default keeps the shell contract
+     * (30K head+tail preview + artifact); internal callers that apply their
+     * own cap (MCP 8K, PDF) pass `maxChars = null` to receive the raw text.
+     */
+    data class OutputOptions(
+        val maxChars: Int? = ToolResultCap.SHELL_MAX_CHARS,
+        val artifactToolName: String = "shell",
+    )
+
     private lateinit var appContext: Context
     var envVarRepository: EnvVarRepository? = null
 
@@ -118,7 +130,8 @@ object ExecutionCoordinator {
         sessionId: String,
         command: String,
         timeout: Long = 600_000L,
-        lineCallback: ((String) -> Unit)? = null
+        lineCallback: ((String) -> Unit)? = null,
+        output: OutputOptions = OutputOptions(),
     ): CommandResult {
         // computeIfAbsent, not getOrPut.
         //
@@ -201,15 +214,42 @@ object ExecutionCoordinator {
 
             val durationMs = System.currentTimeMillis() - startTime
             val sanitized = TerminalSanitizer.sanitize(rawOutput)
-            val truncated = TerminalSanitizer.truncateIfNeeded(sanitized)
-            val output = if (exitCode != 0 && exitCode != 124) {
-                "$truncated\n(exit code: $exitCode)"
-            } else {
-                truncated
-            }
-
-            CommandResult(output = output, exitCode = exitCode, durationMs = durationMs)
+            val truncated = capShellOutput(sanitized, sessionId, output)
+            CommandResult(
+                output = withExitCode(truncated, exitCode),
+                exitCode = exitCode,
+                durationMs = durationMs,
+            )
         }
+    }
+
+    private fun withExitCode(text: String, exitCode: Int): String =
+        if (exitCode != 0 && exitCode != 124) "$text\n(exit code: $exitCode)" else text
+
+    /**
+     * [P-16] Shell preview/artifact contract: 30K head+tail preview plus the
+     * full sanitized output written to the session offload store when cut.
+     */
+    internal fun capShellOutput(text: String, sessionId: String, options: OutputOptions): String {
+        val maxChars = options.maxChars ?: return text
+        return ToolResultCap.capAndStore(
+            fullText = text,
+            maxChars = maxChars,
+            shape = ToolResultCap.PreviewShape.HEAD_TAIL,
+            marker = { omitted -> "[... $omitted characters omitted ...]" },
+            store = ToolResultCap.ArtifactStore { fullText ->
+                if (::appContext.isInitialized) {
+                    ContextOffload.offloadToolResult(
+                        context = appContext,
+                        sessionId = sessionId,
+                        content = fullText,
+                        toolName = options.artifactToolName,
+                    )
+                } else {
+                    ""
+                }
+            },
+        ).output
     }
 
     /**

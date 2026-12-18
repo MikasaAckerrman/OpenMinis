@@ -1,5 +1,6 @@
 package com.openminis.app.tools
 
+import com.openminis.app.data.ToolResultCap
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import kotlinx.coroutines.Dispatchers
@@ -73,26 +74,72 @@ object SearchTools {
     }
 
     /**
+     * [P-16] Full raw output plus where it was persisted (when the search was
+     * truncated by the total line cap or the rg char cap).
+     */
+    internal data class SearchArtifact(val fullText: String, val artifactPath: String?)
+
+    private fun attachSearchArtifact(
+        result: ToolExecutionResult,
+        capped: String,
+        out: String,
+        artifact: SearchArtifact?,
+    ): ToolExecutionResult {
+        val path = artifact?.artifactPath?.takeIf { it.isNotBlank() }
+        val full = artifact?.fullText
+        var output = result.output
+        if (result.success && path != null && full != null) {
+            if (capped != out || full != out) {
+                output += ToolResultCap.artifactNote(path, full.length)
+            }
+        }
+        return result.copy(output = output)
+    }
+
+    private fun buildSearchArtifact(
+        context: android.content.Context,
+        sessionId: String,
+        toolName: String,
+        fullText: String,
+        truncated: Boolean,
+    ): SearchArtifact? = if (!truncated) {
+        null
+    } else {
+        SearchArtifact(
+            fullText = fullText,
+            artifactPath = ToolResultCap.sessionStore(context, sessionId, toolName).store(fullText),
+        )
+    }
+
+    /**
      * [P3-grep-total-cap] The local grep result as the model sees it: the
      * TOTAL cap is applied BEFORE the exit-code rendering. This wrapper is
      * what the cap test exercises directly; executeGrep's local branch calls
      * it, but the test alone does not pin that call site.
+     * [P-16] With [artifact] the truncated result also carries the path of
+     * the complete rg output.
      */
     internal fun renderLocalGrep(
         out: String,
         code: Int,
         maxResults: Int,
         filesOnly: Boolean,
-    ): ToolExecutionResult =
-        finishSearch(capGrepLines(out, maxResults, filesOnly), code, "grep")
+        artifact: SearchArtifact? = null,
+    ): ToolExecutionResult {
+        val capped = capGrepLines(out, maxResults, filesOnly)
+        return attachSearchArtifact(finishSearch(capped, code, "grep"), capped, out, artifact)
+    }
 
     /** [P3-grep-total-cap] Same total contract for the local glob path. */
     internal fun renderLocalGlob(
         out: String,
         code: Int,
         maxResults: Int,
-    ): ToolExecutionResult =
-        finishSearch(capGlobPaths(out, maxResults), code, "glob")
+        artifact: SearchArtifact? = null,
+    ): ToolExecutionResult {
+        val capped = capGlobPaths(out, maxResults)
+        return attachSearchArtifact(finishSearch(capped, code, "glob"), capped, out, artifact)
+    }
 
     fun definitions(): List<AgentToolDefinition> = listOf(grepDefinition(), globDefinition())
 
@@ -218,26 +265,45 @@ object SearchTools {
                 }
             }
 
-            val argv = mutableListOf<String>()
-            if (!args.optBoolean("case_sensitive", false)) argv.add("-i")
-            if (args.optBoolean("files_with_matches", false)) argv.add("-l")
-            args.optInt("context", 0).let { if (it > 0) argv += listOf("-C", it.toString()) }
-            // [P3-grep-total-cap] `-m` is PER FILE (two files x 600 hits
-            // under -m 500 print 1000 lines). It stays as a cheap per-file
-            // bound; the tool's TOTAL cap is capGrepLines on the output.
-            argv += listOf("-m", maxResults.toString())
-            if (args.optBoolean("pcre", false)) argv.add("-P")
-            args.optString("glob", "").takeIf { it.isNotBlank() }?.let {
-                argv += listOf("--glob", it)
-            }
-            argv += listOf("--", pattern, host.absolutePath)
+            val argv = buildGrepArgv(args, pattern, host, maxResults)
 
+            var rawOut = ""
             val (out, code) = com.openminis.app.sandbox.NativeSearch.exec(
-                context, argv)
-            renderLocalGrep(
-                out, code, maxResults,
-                args.optBoolean("files_with_matches", false))
+                context, argv, onFullOutput = { rawOut = it })
+            val filesOnly = args.optBoolean("files_with_matches", false)
+            val capped = capGrepLines(out, maxResults, filesOnly)
+            val full = rawOut.ifEmpty { out }
+            val artifact = if (code == 0) {
+                buildSearchArtifact(context, sessionId, GREP_NAME, full, capped != out || full != out)
+            } else {
+                null
+            }
+            renderLocalGrep(out, code, maxResults, filesOnly, artifact)
         }
+
+    /**
+     * [P3-grep-total-cap] Local rg argv. `-m` is PER FILE (two files x 600
+     * hits under -m 500 print 1000 lines); it stays as a cheap per-file
+     * bound while the tool's TOTAL cap is capGrepLines on the output.
+     */
+    private fun buildGrepArgv(
+        args: JSONObject,
+        pattern: String,
+        host: File,
+        maxResults: Int,
+    ): List<String> {
+        val argv = mutableListOf<String>()
+        if (!args.optBoolean("case_sensitive", false)) argv.add("-i")
+        if (args.optBoolean("files_with_matches", false)) argv.add("-l")
+        args.optInt("context", 0).let { if (it > 0) argv += listOf("-C", it.toString()) }
+        argv += listOf("-m", maxResults.toString())
+        if (args.optBoolean("pcre", false)) argv.add("-P")
+        args.optString("glob", "").takeIf { it.isNotBlank() }?.let {
+            argv += listOf("--glob", it)
+        }
+        argv += listOf("--", pattern, host.absolutePath)
+        return argv
+    }
 
     suspend fun executeGlob(
         argsJson: String,
@@ -289,9 +355,17 @@ object SearchTools {
             // capGlobPaths enforces the total contract on the output.
             argv += listOf("--", host.absolutePath)
 
+            var rawOut = ""
             val (out, code) = com.openminis.app.sandbox.NativeSearch.exec(
-                context, argv)
-            renderLocalGlob(out, code, maxResults)
+                context, argv, onFullOutput = { rawOut = it })
+            val capped = capGlobPaths(out, maxResults)
+            val full = rawOut.ifEmpty { out }
+            val artifact = if (code == 0) {
+                buildSearchArtifact(context, sessionId, GLOB_NAME, full, capped != out || full != out)
+            } else {
+                null
+            }
+            renderLocalGlob(out, code, maxResults, artifact)
         }
 
     private fun resolveHost(

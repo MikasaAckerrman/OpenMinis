@@ -1,5 +1,6 @@
 package com.openminis.app.tools
 
+import com.openminis.app.data.ToolResultCap
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +28,8 @@ import java.util.concurrent.TimeUnit
 object WebFetchTool {
 
     const val NAME = "webfetch"
-    private const val MAX_OUTPUT_CHARS = 15000
+    private const val MAX_OUTPUT_CHARS = ToolResultCap.WEB_FETCH_DEFAULT_MAX_CHARS
+    private const val MIN_OUTPUT_CHARS = 1_000
     private const val MAX_BODY_BYTES = 3 * 1024 * 1024
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 
@@ -73,7 +75,8 @@ object WebFetchTool {
             return ToolExecutionResult(
                 "Error: 'url' must be http(s) — got: ${url.take(80)}", false)
         }
-        val maxLength = args.optInt("max_length", MAX_OUTPUT_CHARS).coerceIn(1000, 60000)
+        val maxLength = args.optInt("max_length", MAX_OUTPUT_CHARS)
+            .coerceIn(MIN_OUTPUT_CHARS, ToolResultCap.WEB_FETCH_HARD_MAX_CHARS)
 
         val key = "$url|$maxLength"
         val hit = cache[key]
@@ -108,9 +111,7 @@ object WebFetchTool {
                         mime.contains("html") -> htmlToMarkdown(text)
                         else -> text.trim()
                     }
-                    val capped = if (body.length > maxLength) {
-                        body.take(maxLength) + "\n…(truncated, ${body.length - maxLength} more chars — refetch with max_length)"
-                    } else body
+                    val capped = capBody(body, maxLength)
                     val thin = body.length < 400 && mime.contains("html")
                     val note = if (thin) {
                         "\n\n[note: this page looks JS-rendered (thin static shell) — use browser_use for the live version]"
@@ -125,6 +126,22 @@ object WebFetchTool {
             }
         }
     }
+
+    /**
+     * [P-16] Unified cap/artifact contract for a fetched body. The tool has no
+     * session handle in the legacy dispatch signature, so the full body goes
+     * to the globally mounted `/var/minis/shared/tool-artifacts/` store.
+     */
+    internal fun capBody(
+        body: String,
+        maxLength: Int,
+        store: ToolResultCap.ArtifactStore = ToolResultCap.sharedStore(NAME),
+    ): String = ToolResultCap.capAndStore(
+        fullText = body,
+        maxChars = maxLength,
+        marker = { omitted -> "…(truncated, $omitted more chars — refetch with max_length)" },
+        store = store,
+    ).output
 
     /**
      * ZCode's htmlToMarkdown cascade, ported verbatim in spirit: strip

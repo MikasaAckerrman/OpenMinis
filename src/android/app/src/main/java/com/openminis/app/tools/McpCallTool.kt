@@ -1,5 +1,6 @@
 package com.openminis.app.tools
 
+import com.openminis.app.data.ToolResultCap
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +31,7 @@ import java.io.File
 object McpCallTool {
 
     const val NAME = "mcp"
-    private const val MAX_OUTPUT_CHARS = 8000
+    private const val MAX_OUTPUT_CHARS = ToolResultCap.MCP_MAX_CHARS
     private const val DEFAULT_TIMEOUT_SEC = 60
 
     fun definition(): AgentToolDefinition = AgentToolDefinition(
@@ -224,14 +225,36 @@ object McpCallTool {
             sessionId = sessionId,
             command = "minis-mcp-cli $quoted",
             timeout = timeoutSec * 1000L,
+            // [P-16] Raw output: MCP applies its own 8K cap and persists the
+            // complete output as an artifact instead of double-capping.
+            output = com.openminis.app.sandbox.ExecutionCoordinator.OutputOptions(
+                maxChars = null,
+                artifactToolName = NAME,
+            ),
         )
         val output = result.output.trim()
-        val capped = if (output.length > MAX_OUTPUT_CHARS) {
-            output.take(MAX_OUTPUT_CHARS) + "\n…(truncated, ${output.length - MAX_OUTPUT_CHARS} chars dropped)"
-        } else if (output.isEmpty()) "(no output)" else output
+        val capped = when {
+            output.isEmpty() -> "(no output)"
+            else -> capOutput(output, sessionId, context)
+        }
         val ok = result.exitCode == 0
         return ToolExecutionResult(capped, ok)
     }
+
+    /**
+     * [P-16] Unified cap/artifact contract for one MCP CLI output. Exposed
+     * internally so the preview+artifact wiring is tested without a guest.
+     */
+    internal fun capOutput(
+        output: String,
+        sessionId: String,
+        context: android.content.Context,
+    ): String = ToolResultCap.capAndStore(
+        fullText = output,
+        maxChars = MAX_OUTPUT_CHARS,
+        marker = { omitted -> "…(truncated, $omitted chars dropped)" },
+        store = ToolResultCap.sessionStore(context, sessionId, NAME),
+    ).output
 
     /** Minimal single-token shell quote for argv elements we assembled ourselves. */
     private fun shellQuote(token: String): String {

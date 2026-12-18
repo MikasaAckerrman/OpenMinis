@@ -1,6 +1,7 @@
 package com.openminis.app.sandbox
 
 import android.content.Context
+import com.openminis.app.data.ToolResultCap
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -15,7 +16,7 @@ import java.util.concurrent.TimeUnit
 // [P3-context-caps] rg output cap lowered 400K → 100K chars (the code has
 // always counted UTF-16 chars, not bytes — the old name lied). A match dump
 // above 100K chars is re-uploaded every round; the full text stays on disk.
-private const val RG_MAX_OUTPUT_CHARS = 100_000
+private const val RG_MAX_OUTPUT_CHARS = ToolResultCap.RG_MAX_CHARS
 
 /**
  * Human label for a cap: "100K" for a round thousand, the exact count
@@ -70,16 +71,27 @@ object NativeSearch {
     /**
      * Run rg with [argv]; returns (stdout, exitCode). Exit 1 = no matches
      * (caller decides semantics); negative = infra failure (timeout/exec).
+     * [onFullOutput] receives the raw stdout before [capRgOutput] slices it,
+     * so callers can persist the complete result as an artifact ([P-16]).
      */
-    fun exec(context: Context, argv: List<String>, timeoutSec: Int = 30): Pair<String, Int> {
+    fun exec(
+        context: Context,
+        argv: List<String>,
+        timeoutSec: Int = 30,
+        onFullOutput: ((String) -> Unit)? = null,
+    ): Pair<String, Int> {
         val (bin, err) = binary(context)
         if (bin == null) return err to -1
         val (ok, checkErr) = selfCheck(bin)
-        if (!ok) return checkErr to -1
-        return runRg(bin, argv, timeoutSec)
+        return if (!ok) checkErr to -1 else runRg(bin, argv, timeoutSec, onFullOutput)
     }
 
-    private fun runRg(bin: File, argv: List<String>, timeoutSec: Int): Pair<String, Int> {
+    private fun runRg(
+        bin: File,
+        argv: List<String>,
+        timeoutSec: Int,
+        onFullOutput: ((String) -> Unit)? = null,
+    ): Pair<String, Int> {
         return runCatching {
             val cmd = listOf(bin.absolutePath) + argv
             val proc = ProcessBuilder(cmd)
@@ -116,6 +128,8 @@ object NativeSearch {
                 }
                 reader.join(2000)
                 // [T-output-cap] Truncate to the tool budget before returning.
+                // [P-16] Hand the raw text to the caller first for the artifact.
+                onFullOutput?.invoke(out)
                 capRgOutput(out) to proc.exitValue()
             } finally {
                 proc.destroyForcibly()
