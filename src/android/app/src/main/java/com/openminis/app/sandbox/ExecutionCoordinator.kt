@@ -3,6 +3,7 @@ package com.openminis.app.sandbox
 import android.content.Context
 import android.util.Log
 import com.openminis.app.data.ContextOffload
+import com.openminis.app.data.EnvVarRedactor
 import com.openminis.app.data.ToolResultCap
 import com.openminis.app.data.repository.EnvVarRepository
 import com.openminis.app.diagnostics.JankMonitor
@@ -213,14 +214,35 @@ object ExecutionCoordinator {
             )
 
             val durationMs = System.currentTimeMillis() - startTime
-            val sanitized = TerminalSanitizer.sanitize(rawOutput)
-            val truncated = capShellOutput(sanitized, sessionId, output)
+            val processed = processShellOutput(rawOutput, sessionId, output)
             CommandResult(
-                output = withExitCode(truncated, exitCode),
+                output = withExitCode(processed, exitCode),
                 exitCode = exitCode,
                 durationMs = durationMs,
             )
         }
+    }
+
+    /**
+     * [P-16] Sanitize → privacy mask → cap/artifact. Masking runs BEFORE the
+     * preview is built and BEFORE the full text is persisted, so an env-var
+     * value cannot survive in the offload artifact that the preview's
+     * file_read hint points at. The default shell path appends the
+     * SYSTEM_REMINDER once; internal maxChars=null tools are masked without
+     * the reminder so structured JSON output stays parseable.
+     */
+    internal fun processShellOutput(
+        rawOutput: String,
+        sessionId: String,
+        options: OutputOptions,
+    ): String {
+        val sanitized = TerminalSanitizer.sanitize(rawOutput)
+        val redacted = if (options.maxChars != null) {
+            EnvVarRedactor.redactIfEnabled(sanitized).first
+        } else {
+            EnvVarRedactor.redactValuesIfEnabled(sanitized).first
+        }
+        return capShellOutput(redacted, sessionId, options)
     }
 
     private fun withExitCode(text: String, exitCode: Int): String =

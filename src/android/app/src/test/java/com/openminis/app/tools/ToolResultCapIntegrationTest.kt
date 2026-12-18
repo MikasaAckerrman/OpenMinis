@@ -4,8 +4,11 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.openminis.app.data.ContextOffload
+import com.openminis.app.data.EnvVarPrivacyStore
+import com.openminis.app.data.EnvVarRedactor
 import com.openminis.app.data.TokenEstimator
 import com.openminis.app.data.ToolResultCap
+import com.openminis.app.data.repository.EnvVarRepository
 import com.openminis.app.sandbox.ExecutionCoordinator
 import com.openminis.app.sandbox.PRootKernel
 import java.io.File
@@ -132,6 +135,105 @@ class ToolResultCapIntegrationTest {
         val host = File(context.filesDir, "minis-global/shared/$tail")
         assertTrue("shared artifact missing: ${host.absolutePath}", host.exists())
         assertEquals(full, host.readText())
+    }
+
+    private data class PrivacyHarness(
+        val sessionId: String,
+        val secret: String,
+        val masked: String,
+        val context: Context,
+    )
+
+    private fun withPrivacy(enabled: Boolean, block: (PrivacyHarness) -> Unit) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ExecutionCoordinator.init(context)
+        val prefs = context.getSharedPreferences("env_var_p16_privacy", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val repo = EnvVarRepository(context) { _, _ -> prefs }
+        val secret = "sk-p16-TOPSECRET-0123456789abcdef"
+        assertTrue(repo.add("P16_PRIVACY_SECRET", secret))
+        val previousRepo = EnvVarRedactor.envVarRepository
+        val previousEnabled = EnvVarPrivacyStore.enabled.value
+        EnvVarPrivacyStore.setEnabled(enabled)
+        EnvVarRedactor.envVarRepository = repo
+        try {
+            block(
+                PrivacyHarness(
+                    sessionId = "p16-privacy-${System.nanoTime()}",
+                    secret = secret,
+                    masked = EnvVarRedactor.mask(secret),
+                    context = context,
+                ),
+            )
+        } finally {
+            EnvVarRedactor.envVarRepository = previousRepo
+            EnvVarPrivacyStore.setEnabled(previousEnabled)
+        }
+    }
+
+    private fun reminderCount(text: String): Int =
+        Regex(Regex.escape(EnvVarRedactor.SYSTEM_REMINDER)).findAll(text).count()
+
+    @Test
+    fun `privacy mode masks shell preview artifact and file_read result`() {
+        withPrivacy(enabled = true) { h ->
+            val raw = "header ${h.secret}\n" + "f".repeat(20_000) + "\n${h.secret}\n" +
+                "t".repeat(20_000) + " tail\n"
+            assertTrue(raw.length > ToolResultCap.SHELL_MAX_CHARS)
+            val output = ExecutionCoordinator.processShellOutput(
+                raw, h.sessionId, ExecutionCoordinator.OutputOptions(),
+            )
+            assertFalse(output.contains(h.secret))
+            assertTrue(output.contains(h.masked))
+            assertEquals(1, reminderCount(output))
+            val (path, host) = hostArtifact(h.sessionId, output)
+            val artifact = host.readText()
+            assertFalse(artifact.contains(h.secret))
+            assertTrue(artifact.contains(h.masked))
+            assertTrue(artifact.contains(EnvVarRedactor.SYSTEM_REMINDER))
+
+            // Late ChatViewModel pass: no duplicate reminder, bytes unchanged.
+            val lateInput = "$output (exit code 1)"
+            val (late, lateHits) = EnvVarRedactor.redactIfEnabled(lateInput)
+            assertEquals(0, lateHits)
+            assertEquals(lateInput, late)
+            assertEquals(1, reminderCount(late))
+
+            val read = FileReadTool.execute(
+                """{"path":"$path","max_length":${ToolResultCap.FILE_READ_HARD_MAX_CHARS}}""",
+                h.sessionId, h.context,
+            )
+            assertTrue(read.success)
+            assertFalse(read.output.contains(h.secret))
+            assertTrue(read.output.contains(h.masked))
+        }
+    }
+
+    @Test
+    fun `privacy mode off leaves shell output and artifact unmasked`() {
+        withPrivacy(enabled = false) { h ->
+            val raw = "header ${h.secret}\n" + "x".repeat(40_000)
+            val output = ExecutionCoordinator.processShellOutput(
+                raw, h.sessionId, ExecutionCoordinator.OutputOptions(),
+            )
+            assertTrue(output.contains(h.secret))
+            assertFalse(output.contains(EnvVarRedactor.SYSTEM_REMINDER))
+            val (_, host) = hostArtifact(h.sessionId, output)
+            assertTrue(host.readText().contains(h.secret))
+        }
+    }
+
+    @Test
+    fun `raw internal shell output is masked without a reminder`() {
+        withPrivacy(enabled = true) { h ->
+            val raw = "mcp result ${h.secret}\n" + "x".repeat(100)
+            val output = ExecutionCoordinator.processShellOutput(
+                raw, h.sessionId, ExecutionCoordinator.OutputOptions(maxChars = null),
+            )
+            assertFalse(output.contains(h.secret))
+            assertTrue(output.contains(h.masked))
+            assertFalse(output.contains(EnvVarRedactor.SYSTEM_REMINDER))
+        }
     }
 
     @Test

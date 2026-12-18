@@ -37,6 +37,15 @@ object EnvVarRedactor {
     @Volatile
     var envVarRepository: EnvVarRepository? = null
 
+    private class ValuesCache(
+        val repo: EnvVarRepository,
+        val revision: Int,
+        val values: List<String>,
+    )
+
+    @Volatile
+    private var valuesCache: ValuesCache? = null
+
     fun mask(value: String): String {
         val n = value.length
         if (n < 8) return "*".repeat(n)
@@ -70,19 +79,53 @@ object EnvVarRedactor {
         return current to hits
     }
 
+    /** Values cached per repository revision so repeated shells do not re-decrypt. */
+    private fun enabledValues(): List<String>? {
+        val repo = if (EnvVarPrivacyStore.isEnabled) envVarRepository else null
+        return repo?.let { current ->
+            val revision = current.revision
+            val cached = valuesCache
+            if (cached != null && cached.repo === current && cached.revision == revision) {
+                cached.values
+            } else {
+                val values = current.allAsDict().values.filter { it.isNotEmpty() }
+                valuesCache = ValuesCache(current, revision, values)
+                values
+            }
+        }
+    }
+
+    /**
+     * [P-16] Mask env values without appending [SYSTEM_REMINDER]. Used for
+     * internal shell-backed tools (MCP JSON, PDF extraction) that apply their
+     * own output shaping and where a trailing reminder could break parsing.
+     */
+    fun redactValuesIfEnabled(output: String): Pair<String, Int> {
+        val values = enabledValues().orEmpty()
+        return if (values.isEmpty()) output to 0 else redact(output, values)
+    }
+
     /**
      * Convenience wrapper — pulls values from the repository (if set)
      * and returns the possibly reminder-suffixed output plus the hit
      * count. No-op when Privacy Mode is disabled or the repository
      * isn't wired yet (e.g. very early in app boot).
+     *
+     * [P-16] Also runs after ExecutionCoordinator already masked the shell
+     * output. A reminder already present is stripped before masking and kept
+     * exactly once, so the late ChatViewModel pass never duplicates it or
+     * mangles the reminder text itself.
      */
     fun redactIfEnabled(output: String): Pair<String, Int> {
-        if (!EnvVarPrivacyStore.isEnabled) return output to 0
-        val repo = envVarRepository ?: return output to 0
-        val values = repo.allAsDict().values.filter { it.isNotEmpty() }
+        val values = enabledValues().orEmpty()
         if (values.isEmpty()) return output to 0
-        val (masked, hits) = redact(output, values)
-        if (hits == 0) return masked to 0
+        val hadReminder = output.contains(SYSTEM_REMINDER)
+        val body = if (hadReminder) stripReminder(output) else output
+        val (masked, hits) = redact(body, values)
+        if (hits == 0) return output to 0
         return (masked + "\n\n" + SYSTEM_REMINDER) to hits
     }
+
+    private fun stripReminder(output: String): String =
+        output.replace("\n\n$SYSTEM_REMINDER", "").replace(SYSTEM_REMINDER, "")
 }
