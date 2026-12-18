@@ -6,7 +6,7 @@ Single registry of Minis test suites. Counts below are verified against the
 tree by `scripts/check_test_manifest.py`; CI also prints the actual counts from
 the JUnit XML report and lists every suite that is not executed.
 
-Manifest snapshot: `2026-12-18`.
+Manifest snapshot: `2026-12-19`.
 
 ## Policy
 
@@ -20,11 +20,11 @@ Manifest snapshot: `2026-12-18`.
 
 | Suite | Paths | Files | Tests | Execution | CI job | Status | Local command |
 |---|---|---:|---:|---|---|---|---|
-| `android-jvm` — Android JVM unit tests (Robolectric-compatible, clone variant) | `src/android/app/src/test/**/*.kt` | 351 | 2722 | full | JVM unit tests (no APK) | run (full JVM clone unit suite; actual JUnit XML counts are printed by CI and check_test_manifest.py) | `cd src/android && ./gradlew :app:testCloneUnitTest :app:jacocoCloneUnitTestReport --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"` |
+| `android-jvm` — Android JVM unit tests (Robolectric-compatible, clone variant) | `src/android/app/src/test/**/*.kt` | 351 | 2725 | full | JVM unit tests (no APK) | run (full JVM clone unit suite; actual JUnit XML counts are printed by CI and check_test_manifest.py) | `cd src/android && ./gradlew :app:testCloneUnitTest :app:jacocoCloneUnitTestReport --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"` |
 | `android-instrumented` — Android instrumented tests (androidTest) | `src/android/app/src/androidTest/**/*.kt` | 8 | 91 | compile-only | JVM unit tests (no APK) — :app:compileDebugAndroidTestKotlin | compile-only; execution not-run [НП] | `cd src/android && ./gradlew :app:compileDebugAndroidTestKotlin --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"` |
 | `gate-python` — Gate/script regression tests (Python unittest) | `scripts/tests/test_*.py` | 9 | 68 | full | Lint / dangerous-pattern / detekt gates (no APK) | run (CI + local) | `python3 -m unittest discover -s scripts/tests -v` |
-| `rootfs-mcp-cli-android` — Rootfs minis-mcp-cli startup-timeout + P-31 pool/OAuth tests (Android asset copy) | `src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/test_*.py` | 2 | 24 | full | Lint / dangerous-pattern / detekt gates (no APK) | run (24 tests, stdlib unittest; asset copy) | `cd src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py && python3 test_mcp_pool.py` |
-| `rootfs-mcp-cli-ios` — Rootfs minis-mcp-cli startup-timeout + P-31 pool/OAuth tests (iOS asset copy) | `src/ios/default_mount/usr/local/lib/minis-mcp-cli/test_*.py` | 2 | 24 | full | Lint / dangerous-pattern / detekt gates (no APK) | run (24 tests, stdlib unittest; asset copy) | `cd src/ios/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py && python3 test_mcp_pool.py` |
+| `rootfs-mcp-cli-android` — Rootfs minis-mcp-cli startup-timeout + P-31 pool/OAuth tests (Android asset copy) | `src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/test_*.py` | 2 | 26 | full | Lint / dangerous-pattern / detekt gates (no APK) | run (26 tests, stdlib unittest; asset copy) | `cd src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py && python3 test_mcp_pool.py` |
+| `rootfs-mcp-cli-ios` — Rootfs minis-mcp-cli startup-timeout + P-31 pool/OAuth tests (iOS asset copy) | `src/ios/default_mount/usr/local/lib/minis-mcp-cli/test_*.py` | 2 | 26 | full | Lint / dangerous-pattern / detekt gates (no APK) | run (26 tests, stdlib unittest; asset copy) | `cd src/ios/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py && python3 test_mcp_pool.py` |
 | `rust-miniscore` — Rust miniscore unit/integration tests | `src/native/miniscore/src/**/*.rs` | 15 | 61 | full | Rust core tests (miniscore) | run (59 pass + 2 ignored; --features jni bridge tests also run) | `cd src/native/miniscore && cargo test` |
 | `rust-minisd` — Rust minisd daemon unit/integration tests | `src/native/minisd/src/**/*.rs` | 24 | 119 | full | Rust daemon tests (minisd) | run (119 pass) | `cd src/native/minisd && cargo test` |
 | `ios-xctest` — iOS XCTest unit tests (MinisTests) | `src/ios/MinisTests/**/*.swift` | 15 | 196 | not-run | iOS XCTest + Swift gate [НП] (requires macOS/Xcode; skipped) | not-run [НП] | `xcodebuild test -project src/ios/Minis.xcodeproj -scheme Minis -destination 'platform=iOS Simulator,name=iPhone 15'` |

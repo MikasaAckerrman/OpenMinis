@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-18",
+  "updated_at": "2026-12-19",
   "policy": {
     "test_retirement_policy": "Tests are never retired or deleted by age (ZCode retirement policy rejected). Deletion requires an explicit reviewed change with replacement coverage or a documented reason.",
     "orphan_policy": "Every test file must belong to a registered suite root; scripts/check_test_manifest.py fails on any tracked/live test file outside the manifest.",
@@ -16,7 +16,7 @@
       "root": "src/android/app/src/test",
       "glob": "**/*.kt",
       "files": 351,
-      "tests": 2722,
+      "tests": 2725,
       "execution": "full",
       "ci_job": "JVM unit tests (no APK)",
       "status": "run (full JVM clone unit suite; actual JUnit XML counts are printed by CI and check_test_manifest.py)",
@@ -58,10 +58,10 @@
       "root": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli",
       "glob": "test_*.py",
       "files": 2,
-      "tests": 24,
+      "tests": 26,
       "execution": "full",
       "ci_job": "Lint / dangerous-pattern / detekt gates (no APK)",
-      "status": "run (24 tests, stdlib unittest; asset copy)",
+      "status": "run (26 tests, stdlib unittest; asset copy)",
       "command": "cd src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py && python3 test_mcp_pool.py"
     },
     {
@@ -71,10 +71,10 @@
       "root": "src/ios/default_mount/usr/local/lib/minis-mcp-cli",
       "glob": "test_*.py",
       "files": 2,
-      "tests": 24,
+      "tests": 26,
       "execution": "full",
       "ci_job": "Lint / dangerous-pattern / detekt gates (no APK)",
-      "status": "run (24 tests, stdlib unittest; asset copy)",
+      "status": "run (26 tests, stdlib unittest; asset copy)",
       "command": "cd src/ios/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py && python3 test_mcp_pool.py"
     },
     {
