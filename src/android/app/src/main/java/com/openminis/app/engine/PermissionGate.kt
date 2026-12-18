@@ -1,21 +1,19 @@
 package com.openminis.app.engine
 
-import org.json.JSONObject
-
 /**
  * [T-permission-gate] Session permission modes — the ZCode plan/edit/yolo
- * contract, engine-side.
+ * contract, engine-side. [P-25] Policy now reads [ToolCapabilities] metadata
+ * and a deny-first [ToolDenyPolicy] before any mode/approval decision.
  *
- *  - PLAN  — read-only exploration: READ/NETWORK/META tools run freely;
- *    EXECUTE runs only when the specific call is provably read-only (see
- *    [WritePolicy]); WRITE is denied with an instruction to present the
- *    plan. Mutating tools are also stripped from the model-visible schema
- *    by [ToolRegistry.schemaFor] so the model cannot plan around them.
- *  - EDIT  — the default working mode: reads and writes run; executions
- *    that are neither allowlisted nor provably read-only surface a user
- *    confirmation ([GateDecision.Ask] — the dispatcher owns the UI).
- *  - AUTO  — everything runs; the sandbox plus the offload gates remain
- *    the containment. This is the app's historical behavior.
+ *  - PLAN  — explicit read-only matrix ([PlanModeMatrix]): read-only tools
+ *    run; browser_use/todo_write/writes/executors are denied except a
+ *    provably read-only shell command. Mutating tools are also stripped from
+ *    the model-visible schema by [ToolRegistry.schemaFor] so the model cannot
+ *    plan around them.
+ *  - EDIT  — reads run; tools with needsApproval ask unless allowlisted (or
+ *    a provably read-only shell); alwaysAsk tools always ask; other writes
+ *    run without asking.
+ *  - AUTO  — everything runs except deny-first exclusions and alwaysAsk.
  *
  * The gate is pure policy: it never prompts and never executes. The agent
  * loop asks it before every tool call and renders [GateDecision.Ask]
@@ -49,53 +47,94 @@ fun interface WritePolicy {
 class DefaultPermissionGate(
     private val mode: PermissionMode,
     private val writePolicy: WritePolicy = WritePolicy.CONSERVATIVE,
-    /** Learned user approvals: (toolName, argsJson) previously confirmed. */
+    /** Learned user approvals: (canonical toolName, canonical argsJson). */
     private val allowlist: (toolName: String, argsJson: String) -> Boolean = { _, _ -> false },
+    /** [P-25] Explicit deny list/rules — evaluated before mode and allowlist. */
+    private val denyPolicy: ToolDenyPolicy = ToolDenyPolicy.NONE,
+    /** [P-25] Metadata lookup; tests/a new tool may inject their catalog. */
+    private val capabilitiesOf: (String) -> ToolCapabilities? =
+        { ToolCapabilitiesCatalog.find(it) },
 ) {
 
-    fun check(toolName: String, mutation: MutationKind, argsJson: String): GateDecision =
-        when (mode) {
-            PermissionMode.AUTO -> GateDecision.Allow
-            PermissionMode.EDIT -> when (mutation) {
-                MutationKind.READ, MutationKind.NETWORK,
-                MutationKind.WRITE, MutationKind.META -> GateDecision.Allow
-                MutationKind.EXECUTE -> checkExecute(toolName, argsJson, onMutating = GateDecision.Ask)
-            }
-            PermissionMode.PLAN -> when (mutation) {
-                MutationKind.READ, MutationKind.NETWORK, MutationKind.META -> GateDecision.Allow
-                MutationKind.EXECUTE ->
-                    checkExecute(toolName, argsJson, onMutating = planDeny(toolName))
-                MutationKind.WRITE -> planDeny(toolName)
-            }
-        }
+    /** Normalize one call once for every policy step. */
+    fun normalize(toolName: String, rawArgsJson: String): NormalizedToolCall =
+        ToolArgsNormalizer.normalize(toolName, rawArgsJson)
+
+    /** Deny-first check against the explicit deny policy. */
+    fun denyReason(call: NormalizedToolCall): String? = denyPolicy.denial(call)
+
+    fun check(toolName: String, mutation: MutationKind, argsJson: String): GateDecision {
+        val call = normalize(toolName, argsJson)
+        val capabilities = capabilitiesOf(call.toolName)
+            ?: ToolCapabilitiesCatalog.fallback(call.toolName, mutation)
+        return checkResolved(call, capabilities, applyDeny = true)
+    }
 
     /**
-     * Whether the tool may appear in the model-visible schema in this mode.
-     * EXECUTE stays visible in PLAN (read-only shell calls are legitimate
-     * exploration — they are gated per-call); only WRITE is stripped, so
-     * the model cannot plan around a tool it will never get.
+     * Mode/approval step only (no deny). The [ToolPolicyPipeline] calls
+     * [denyReason] first, then this method, preserving the explicit
+     * Normalize → Deny → Mode/Approval → Hook → Execute order.
+     */
+    fun checkMode(call: NormalizedToolCall): GateDecision {
+        val capabilities = capabilitiesOf(call.toolName)
+            ?: ToolCapabilitiesCatalog.fallback(call.toolName, MutationKind.EXECUTE)
+        return checkResolved(call, capabilities, applyDeny = false)
+    }
+
+    private fun checkResolved(
+        call: NormalizedToolCall,
+        capabilities: ToolCapabilities,
+        applyDeny: Boolean,
+    ): GateDecision {
+        if (applyDeny) {
+            denyReason(call)?.let { return GateDecision.Deny(it) }
+        }
+        return when (mode) {
+            PermissionMode.PLAN ->
+                PlanModeMatrix.decide(call, capabilities, writePolicy)
+            PermissionMode.EDIT -> editDecision(call, capabilities)
+            PermissionMode.AUTO ->
+                if (capabilities.alwaysAsk) GateDecision.Ask else GateDecision.Allow
+        }
+    }
+
+    private fun editDecision(
+        call: NormalizedToolCall,
+        capabilities: ToolCapabilities,
+    ): GateDecision {
+        val readOnlySafe =
+            capabilities.readOnly && !capabilities.destructive && !capabilities.needsApproval
+        val mustAsk = !readOnlySafe && (
+            capabilities.alwaysAsk ||
+                (
+                    capabilities.needsApproval &&
+                        !allowlist(call.toolName, call.argsJson) &&
+                        !(capabilities.planPolicy == PlanModePolicy.SHELL_READ_ONLY &&
+                            isProvablyReadOnlyShell(call))
+                    )
+            )
+        return if (mustAsk) GateDecision.Ask else GateDecision.Allow
+    }
+
+    private fun isProvablyReadOnlyShell(call: NormalizedToolCall): Boolean {
+        val command = commandOf(call) ?: return false
+        return !writePolicy.isMutatingCommand(command)
+    }
+
+    /** The shell-style "command" field from normalized arguments. */
+    private fun commandOf(call: NormalizedToolCall): String? {
+        val args = call.args ?: return null
+        return args.optString("command", "").trim().ifEmpty { null }
+    }
+
+    /**
+     * Legacy mutation-only visibility check (kept for callers/tests that
+     * carry only a kind). Capability-aware callers use the overload below.
      */
     fun visibleInSchema(mutation: MutationKind): Boolean =
         !(mode == PermissionMode.PLAN && mutation == MutationKind.WRITE)
 
-    private fun checkExecute(
-        toolName: String,
-        argsJson: String,
-        onMutating: GateDecision,
-    ): GateDecision {
-        if (allowlist(toolName, argsJson)) return GateDecision.Allow
-        val command = commandOf(argsJson) ?: return onMutating
-        return if (writePolicy.isMutatingCommand(command)) onMutating else GateDecision.Allow
-    }
-
-    /** The shell-style "command" field, when the tool carries one. */
-    private fun commandOf(argsJson: String): String? = runCatching {
-        JSONObject(argsJson).optString("command", "").trim().ifEmpty { null }
-    }.getOrNull()
-
-    private fun planDeny(toolName: String) = GateDecision.Deny(
-        "[PLAN MODE] '$toolName' is disabled until the plan is approved. " +
-            "Finish your read-only exploration and present the full plan to the " +
-            "user; execution resumes after approval.",
-    )
+    /** [P-25] Visibility from the explicit Plan matrix metadata. */
+    fun visibleInSchema(capabilities: ToolCapabilities): Boolean =
+        mode != PermissionMode.PLAN || PlanModeMatrix.visibleInSchema(capabilities)
 }

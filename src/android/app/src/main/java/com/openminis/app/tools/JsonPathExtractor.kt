@@ -10,9 +10,12 @@ import org.json.JSONObject
  * the extractor as an injected lambda).
  */
 internal fun jsonObjectPathExtractor(toolName: String, argsJson: String): String =
-    runCatching {
-        JSONObject(argsJson).optString("path", "").trim()
-    }.getOrNull() ?: ""
+    try {
+        val normalized = com.openminis.app.engine.ToolArgsNormalizer.normalize(toolName, argsJson)
+        normalized.args?.optString("path", "")?.trim().orEmpty()
+    } catch (_: org.json.JSONException) {
+        ""
+    }
 
 /**
  * The textual path canonicalization of [PARALLEL_TOOL_ENGINE_SPEC §3.2]:
@@ -79,42 +82,59 @@ internal fun normalizeResourcePath(p: String): String {
  * scheduler treats any INTERSECTION — exact or hierarchical
  * (fs_tree vs fs, ToolScheduler.keysOverlap) — as a conflict.
  */
-internal fun jsonObjectResourceKeys(toolName: String, argsJson: String): Set<String>? = runCatching {
-    val args = JSONObject(argsJson)
-    when {
-        toolName == "file_read" || toolName == "file_write" ||
-            toolName == "file_edit" || toolName == "read_image" ->
-            args.optString("path", "").trim()
-                .takeIf { it.isNotEmpty() }
-                ?.let { setOf("fs:${normalizeResourcePath(it)}") }
+internal fun jsonObjectResourceKeys(toolName: String, argsJson: String): Set<String>? {
+    val capabilities = com.openminis.app.engine.ToolCapabilitiesCatalog.find(toolName)
+        ?: return null
+    val normalized = com.openminis.app.engine.ToolArgsNormalizer.normalize(toolName, argsJson)
+    return if (!normalized.valid || normalized.args == null) {
+        null
+    } else {
+        runCatching {
+            val args = normalized.args
+            val custom = capabilities.customResourceKeys
+            if (custom != null) {
+                custom.invoke(args)
+            } else {
+                when (capabilities.resourceKeys) {
+                    com.openminis.app.engine.ResourceKeyKind.NONE -> null
 
-        toolName == "grep" || toolName == "glob" ->
-            setOf("fs_tree:${normalizeResourcePath(args.optString("path", "").trim().ifEmpty { "/var/minis" })}")
+                    com.openminis.app.engine.ResourceKeyKind.FILE_PATH ->
+                        args.optString("path", "").trim()
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { setOf("fs:${normalizeResourcePath(it)}") }
 
-        toolName == "web_search" -> setOf("net:search")
+                    com.openminis.app.engine.ResourceKeyKind.FILE_TREE ->
+                        setOf(
+                            "fs_tree:" + normalizeResourcePath(
+                                args.optString("path", "").trim().ifEmpty { "/var/minis" },
+                            ),
+                        )
 
-        toolName == "webfetch" ->
-            args.optString("url", "").trim()
-                .takeIf { it.isNotEmpty() }
-                ?.let { setOf("net:$it") }
+                    com.openminis.app.engine.ResourceKeyKind.SEARCH -> setOf("net:search")
 
-        toolName in MEMORY_READ_TOOLS || toolName in MEMORY_WRITE_TOOLS -> setOf("mem:store")
+                    com.openminis.app.engine.ResourceKeyKind.URL ->
+                        args.optString("url", "").trim()
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { setOf("net:$it") }
 
-        // The Telegram vault surface (MCP over 127.0.0.1:7824).
-        toolName.startsWith("tg_") -> tgResourceKeys(args)
+                    com.openminis.app.engine.ResourceKeyKind.MEMORY_STORE -> setOf("mem:store")
 
-        // [B47-shell-parallel] A shell declares its own text's file
-        // surface instead of the old undeclared GLOBAL lock — see
-        // [shellResourceKeys]. Missing/blank command: empty set (the call
-        // is schedulable and touches nothing the platform can see).
-        toolName == "shell_execute" ->
-            args.optString("command", "").takeIf { it.isNotBlank() }
-                ?.let { shellResourceKeys(it) }
-                ?: emptySet()
+                    // The Telegram vault surface (MCP over 127.0.0.1:7824).
+                    com.openminis.app.engine.ResourceKeyKind.TELEGRAM -> tgResourceKeys(args)
 
-        else -> null
+                    // [B47-shell-parallel] A shell declares its own text's file
+                    // surface instead of the old undeclared GLOBAL lock — see
+                    // [shellResourceKeys]. Missing/blank command: empty set (the
+                    // call is schedulable and touches nothing the platform can see).
+                    com.openminis.app.engine.ResourceKeyKind.SHELL ->
+                        args.optString("command", "").takeIf { it.isNotBlank() }
+                            ?.let { shellResourceKeys(it) }
+                            ?: emptySet()
+                }
+            }
+        }.getOrNull()
     }
-}.getOrNull() ?: null
+}
 
 // ── [B47-shell-parallel] The shell command's file surface ───────────────
 
@@ -187,18 +207,6 @@ internal fun shellResourceKeys(command: String): Set<String> {
     }
     return keys
 }
-
-/** Memory-tier reads (spec §3.1): one shared store key, READ effect. */
-internal val MEMORY_READ_TOOLS: Set<String> = setOf(
-    "memory_get", "supermemory_search", "memory_blocks_view", "todo_read",
-)
-
-/** Memory-tier writes: the same store key, WRITE effect (todo_write
- *  moved out of META by the spec — it is a resource write, not turn
- *  state, and two of them must still serialize on the key). */
-internal val MEMORY_WRITE_TOOLS: Set<String> = setOf(
-    "memory_write", "memory_blocks_edit", "todo_write",
-)
 
 /**
  * The chat scope of one tg_* call: one key per chat_id (or per element

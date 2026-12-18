@@ -34,18 +34,8 @@ object AgentTools {
      * (`shell`, `browser`, `memory`) and map them onto the real tool names.
      * Unknown input passes through unchanged so validation can reject it.
      */
-    fun canonicalToolName(raw: String): String = when (raw.trim().lowercase()) {
-        "shell", "shell_execute", "shell-execute" -> "shell_execute"
-        "file_read", "file-read", "read" -> FileReadTool.NAME
-        "file_write", "file-write", "write" -> FileWriteTool.NAME
-        "file_edit", "file-edit", "edit" -> FileEditTool.NAME
-        "read_image", "read-image", "image" -> ReadImageTool.NAME
-        "browser", "browser_use", "browser-use" -> "browser_use"
-        "memory_write", "memory-write" -> "memory_write"
-        "memory_get", "memory-get" -> "memory_get"
-        // `memory` alone means both halves; callers expand it before this point.
-        else -> raw.trim()
-    }
+    fun canonicalToolName(raw: String): String =
+        com.openminis.app.engine.ToolCapabilitiesCatalog.canonicalName(raw)
 
     /**
      * Whether [toolName] is permitted by [allowedTools]. Empty/null allowlist
@@ -583,14 +573,13 @@ object AgentTools {
             }
         }
 
-        // [T-plan-mode] Schema-level enforcement: WRITE tools vanish so the
-        // model cannot plan around them; EXECUTE stays (gated per-call —
-        // read-only shell is legitimate exploration). Zero cost when the
-        // mode is off (identity return, no filter pass).
+        // [T-plan-mode] Schema-level enforcement: [P-25] the explicit Plan
+        // matrix hides every tool whose metadata denies PLAN (writes,
+        // browser_use, todo_write, ...); only read-only/shell-exit tools stay.
+        // Zero cost when the mode is off (identity return, no filter pass).
         return if (planMode) {
             tools.filter {
-                com.openminis.app.engine.ToolTaxonomy.kindOf(it.name) !=
-                    com.openminis.app.engine.MutationKind.WRITE
+                com.openminis.app.engine.PlanModeMatrix.visibleInSchema(it.name)
             }
         } else {
             tools

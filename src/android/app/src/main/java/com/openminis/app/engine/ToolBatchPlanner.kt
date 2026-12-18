@@ -33,19 +33,23 @@ class ToolBatchPlanner(
 
     companion object {
         /**
-         * Batch-safe tools, by NAME (not by MutationKind — memory_write is
-         * a WRITE but touches the journal, so the safe set is its own
-         * declarative table next to the taxonomy).
+         * [P-25] Batch-safe tools come from [ToolCapabilities.batchSafe] in
+         * the central metadata catalogue — no second hardcoded name table.
          */
-        val BATCH_SAFE_TOOLS: Set<String> = setOf(
-            "file_read", "read_image", "memory_get",
-            "file_write", "file_edit",
-        )
+        val BATCH_SAFE_TOOLS: Set<String>
+            get() = ToolCapabilitiesCatalog.allRegistered()
+                .filter { it.batchSafe }
+                .map { it.name }
+                .toSet()
     }
 
     /** The conflict key of one call: its target path ("" = cannot conflict). */
     fun conflictKeyOf(call: PendingToolCall): String =
-        if (call.name == "memory_get") "" else pathOf(call.name, call.argsJson)
+        if (ToolCapabilitiesCatalog.find(call.name)?.resourceKeys == ResourceKeyKind.MEMORY_STORE) {
+            ""
+        } else {
+            pathOf(call.name, call.argsJson)
+        }
 
     /**
      * May the batch run concurrently? Single calls never enter the

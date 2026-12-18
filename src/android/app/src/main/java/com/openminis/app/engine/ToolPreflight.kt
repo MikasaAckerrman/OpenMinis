@@ -46,11 +46,6 @@ object ToolPreflight {
     /** Required fields that do not gate execution (display-only knobs). */
     private val NON_BLOCKING_FIELDS = setOf("tool_title")
 
-    /** (tool → fields) where "" is a legal VALUE (still must be present). */
-    private val EMPTY_STRING_ALLOWED_FIELDS: Map<String, Set<String>> = mapOf(
-        "file_edit" to setOf("new_string"),
-    )
-
     /**
      * Validate one call. [toolDef] must be the definition the caller
      * resolved for [name] (null-callers: unknown tools are not this
@@ -127,7 +122,7 @@ object ToolPreflight {
 
     /** True when "" is a legal value for this exact (tool, field) pair. */
     fun emptyStringAllowed(tool: String, field: String): Boolean =
-        EMPTY_STRING_ALLOWED_FIELDS[tool]?.contains(field) == true
+        ToolCapabilitiesCatalog.find(tool)?.emptyStringFields?.contains(field) == true
 
     /** Human article for the preflight message grammar. */
     private fun articleFor(type: String): String =

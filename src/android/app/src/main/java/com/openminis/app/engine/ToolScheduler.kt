@@ -11,12 +11,14 @@ package com.openminis.app.engine
  *   read + write on a resource -> serialize (model order preserved)
  *   write + write on a resource -> strict sequential (model order)
  *   write + write, disjoint resources -> parallel
- *   GLOBAL (shell/browser/bg/spawn/undeclared) -> its own wave, always
+ *   GLOBAL / UNKNOWN (hermetic) -> its own wave, always
  *   META (user/turn state) -> one per wave
  *
- * A call without a declared resource-key set is GLOBAL: the spec says an
- * undeclared tool must take the global lock rather than silently ride a
- * parallel wave.
+ * A call without declared resource keys or with an unknown class is
+ * isolated (hermetic) — the conservative choice; a tool that declares
+ * capability metadata joins the appropriate class instead of falling
+ * through a hardcoded name table. [P-25] metadata in
+ * [ToolCapabilitiesCatalog] is the single source for every class.
  *
  * Waves preserve the model's ordering intent for CONFLICTING pairs only;
  * independent calls may join an earlier wave (no ordering semantics
@@ -39,9 +41,16 @@ class ToolScheduler(
      * the subagent ceiling.
      */
     private val ioMaxConcurrent: Int = 4,
+    /**
+     * [P-25] Capability metadata lookup for [SchedCall.name]. Built-ins
+     * come from [ToolCapabilitiesCatalog]; a caller may inject a lookup to
+     * test or override tool metadata without touching this class.
+     */
+    private val capabilitiesOf: (String) -> ToolCapabilities? =
+        { ToolCapabilitiesCatalog.find(it) },
 ) {
 
-    enum class Effect { READ, WRITE, META, GLOBAL }
+    enum class Effect { READ, WRITE, META, GLOBAL, UNKNOWN }
 
     data class SchedCall(
         val id: String,
@@ -53,73 +62,30 @@ class ToolScheduler(
 
     companion object {
         /**
-         * Effect class per tool name; unknown -> GLOBAL (safe default).
-         * [PARALLEL_TOOL_ENGINE_SPEC §3.1] adds the tg_* MCP surface as
-         * READ (all 21 vault tools are read-only by the iron rule — a
-         * future account-mutating tg tool must opt OUT of this prefix
-         * rule explicitly) and moves todo_write from META to WRITE:
-         * it is a resource write on `mem:store`, not turn state.
+         * [P-25] Effect class from capability metadata, never from a
+         * hardcoded tool-name table. A name without metadata reports
+         * [Effect.UNKNOWN] (isolated conservatively by the planner) — a new
+         * tool must supply metadata to participate in scheduling; it does
+         * not fall through to a silent GLOBAL default.
          */
-        fun effectOf(toolName: String): Effect = when {
-            toolName.startsWith("tg_") -> Effect.READ
-
-            toolName in setOf(
-                "file_read", "read_image", "memory_get", "supermemory_search",
-                "memory_blocks_view", "todo_read", "bg_check", "bg_list",
-                "grep", "glob", "list_agents", "task_board", "await_result",
-                "web_search", "webfetch",
-            ) -> Effect.READ
-
-            toolName in setOf(
-                "file_write", "file_edit", "memory_write", "memory_blocks_edit",
-                "todo_write",
-            ) -> Effect.WRITE
-
-            // [B47-shell-parallel] A shell can write anything, but its
-            // command text now DECLARES its file surface
-            // (jsonObjectResourceKeys -> shellResourceKeys): independent
-            // commands run parallel under the CPU gate, while a shell and
-            // a file tool naming the same extracted path still serialize.
-            // The old undeclared GLOBAL lock serialized every shell
-            // against everything — the device report's "one tool works,
-            // the others never even start".
-            toolName == "shell_execute" -> Effect.WRITE
-
-            toolName in setOf(
-                "ask_user", "plan_submit", "subagent_task",
-                "bg_steer", "turn_timer",
-            ) -> Effect.META
-
-            else -> Effect.GLOBAL // bg_run, browser_use, mcp,
-            // root_shell, spawn_*, run_graph, session_gc, anything unknown
-        }
+        fun effectOf(toolName: String): Effect =
+            ToolCapabilitiesCatalog.find(toolName)?.effect ?: Effect.UNKNOWN
 
         /**
-         * Tools whose resource keys the platform knows how to extract
-         * (see jsonObjectResourceKeys for the full taxonomy).
-         * Everything else returns GLOBAL via resourceKeysOf injection
-         * (undeclared = global lock). The tg_* MCP surface is covered
-         * by PREFIX: every tool the vault serves (tg_read, tg_search,
-         * tg_multi_search, ...) declares mcp:tg:* keys.
+         * [P-25] Tools whose capability metadata declares resource keys or
+         * per-call unique keys; derived from the same catalogue the
+         * extractor reads. The dynamic `tg_*` surface is resolved by the
+         * catalogue resolver rather than a static entry.
          */
-        val KEY_DECLARING_TOOLS: Set<String> = setOf(
-            "file_read", "file_write", "file_edit", "read_image",
-            // [PARALLEL_TOOL_ENGINE_SPEC] tree reads — a whole-tree read
-            // genuinely races any write under that tree, and reads among
-            // themselves stay parallel.
-            "grep", "glob",
-            // network reads: one shared key for searches (pure reads),
-            // per-url for the idempotent GET. A missing url stays
-            // UNDECLARED -> GLOBAL lock (never an empty key).
-            "web_search", "webfetch",
-            // the memory tier: one shared store key, reads and writes.
-            "memory_get", "supermemory_search", "memory_blocks_view",
-            "todo_read", "memory_write", "memory_blocks_edit", "todo_write",
-            // [B47-shell-parallel] the command text declares its file
-            // surface (shellResourceKeys) — possibly an EMPTY set.
-            "shell_execute",
-            // + every "tg_*" name (prefix rule in the extractor).
-        )
+        val KEY_DECLARING_TOOLS: Set<String> =
+            ToolCapabilitiesCatalog.allRegistered()
+                .filter {
+                    it.resourceKeys != ResourceKeyKind.NONE ||
+                        it.uniqueKeyPerCall ||
+                        it.customResourceKeys != null
+                }
+                .map { it.name }
+                .toSet()
 
         /**
          * [PARALLEL_TOOL_ENGINE_SPEC §3.1] The ONE cross-key conflict
@@ -183,23 +149,18 @@ class ToolScheduler(
         }
 
         for ((index, call) in calls.withIndex()) {
-            val declaredEffect = effectOf(call.name)
-            val declaredKeys = resourceKeysOf(call.name, call.argsJson)
-            // [T-parallel-agents] A spawn starts an agent and touches no
-            // shared resource. It used to be an undeclared (GLOBAL) call, and
-            // an undeclared call gets a sealed wave of its own, so two spawns
-            // in one turn never ran side by side - the whole point of asking
-            // for several agents at once. Each spawn now declares its own
-            // key, so the scheduler can put several of them into one wave
-            // and run them concurrently.
-            val effect: Effect = if (declaredKeys == null && call.name.startsWith("spawn_")) {
-                Effect.WRITE
-            } else declaredEffect
-            val keys: Set<String>? = if (declaredKeys == null && call.name.startsWith("spawn_")) {
+            val capability = capabilitiesOf(call.name)
+            val effect: Effect = capability?.effect ?: effectOf(call.name)
+            // [P-25] Spawns are metadata-driven now: uniqueKeyPerCall gives
+            // each call its own key so several spawns share a wave; any
+            // other tool's keys come from the injected extractor.
+            val keys: Set<String>? = if (capability?.uniqueKeyPerCall == true) {
                 setOf("agent-spawn:$index")
-            } else declaredKeys
-            if (keys == null) {
-                // Undeclared resource: GLOBAL — a fresh, SEALED wave alone.
+            } else {
+                resourceKeysOf(call.name, call.argsJson)
+            }
+            if (keys == null || effect == Effect.GLOBAL || effect == Effect.UNKNOWN) {
+                // Undeclared/GLOBAL/UNKNOWN: a fresh, SEALED wave alone.
                 val w = openWave()
                 waves[w].add(call)
                 waveSealed[w] = true
@@ -221,7 +182,7 @@ class ToolScheduler(
                         wWrite.any { keysOverlap(k, it) } || wRead.any { keysOverlap(k, it) }
                     }
                     Effect.META -> waveHasMeta[w]
-                    Effect.GLOBAL -> true // unreachable: handled above
+                    Effect.GLOBAL, Effect.UNKNOWN -> true // unreachable: handled above
                 }
                 if (conflict) continue
                 waves[w].add(call)
@@ -229,7 +190,7 @@ class ToolScheduler(
                     Effect.READ -> wRead.addAll(keys)
                     Effect.WRITE -> wWrite.addAll(keys)
                     Effect.META -> waveHasMeta[w] = true
-                    Effect.GLOBAL -> Unit
+                    Effect.GLOBAL, Effect.UNKNOWN -> Unit
                 }
                 placed = true
                 break
@@ -241,7 +202,7 @@ class ToolScheduler(
                     Effect.READ -> waveReadKeys[w].addAll(keys)
                     Effect.WRITE -> waveWriteKeys[w].addAll(keys)
                     Effect.META -> waveHasMeta[w] = true
-                    Effect.GLOBAL -> waveSealed[w] = true
+                    Effect.GLOBAL, Effect.UNKNOWN -> waveSealed[w] = true
                 }
             }
         }
@@ -270,9 +231,10 @@ class ToolScheduler(
      *     in parallel among themselves, including overlapping tree reads);
      *   - overlap = exact equality outside the fs/fs_tree pair,
      *     [keysOverlap]'s prefix rule inside it;
-     *   - GLOBAL (undeclared) is hermetic in BOTH directions: it depends on
-     *     all earlier calls and every later call depends on it;
-     *   - spawn_* declares a unique key, so spawns stay parallel.
+     *   - GLOBAL / UNKNOWN (or undeclared) is hermetic in BOTH directions:
+     *     it depends on all earlier calls and every later call depends on it;
+     *   - metadata `uniqueKeyPerCall` (spawn_*) declares a unique key, so
+     *     those calls stay parallel.
      *
      * Dependencies point BACKWARD only (model order), which lets the
      * executor launch every coroutine up front in list order and let each
@@ -307,15 +269,18 @@ class ToolScheduler(
         val size: Int get() = nodes.size
 
         fun add(call: SchedCall): ReactiveNode {
-            val declaredKeys = resourceKeysOf(call.name, call.argsJson)
-            val isSpawn = declaredKeys == null && call.name.startsWith("spawn_")
-            val effect = if (isSpawn) Effect.WRITE else effectOf(call.name)
-            val keys: Set<String>? = if (isSpawn) setOf("agent-spawn:${nodes.size}") else declaredKeys
+            val capability = capabilitiesOf(call.name)
+            val effect = capability?.effect ?: effectOf(call.name)
+            val keys: Set<String>? = if (capability?.uniqueKeyPerCall == true) {
+                setOf("agent-spawn:${nodes.size}")
+            } else {
+                resourceKeysOf(call.name, call.argsJson)
+            }
 
             val deps = mutableSetOf<String>()
-            if (keys == null) {
-                // GLOBAL: hermetic — waits for EVERYTHING earlier, and every
-                // later call waits for it (runs alone, both directions).
+            if (keys == null || effect == Effect.GLOBAL || effect == Effect.UNKNOWN) {
+                // GLOBAL/UNKNOWN/undeclared: hermetic — waits for EVERYTHING
+                // earlier, and every later call waits for it (runs alone).
                 for (earlier in nodes) deps.add(earlier.call.id)
                 globalBarrier = call.id
             } else {

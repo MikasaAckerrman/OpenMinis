@@ -29,6 +29,16 @@ interface EngineTool {
     val name: String
     val mutation: MutationKind
 
+    /**
+     * [P-25] Capability metadata from the central catalogue. A tool that
+     * declares custom metadata overrides this getter; the default keeps
+     * existing thin test adapters working while resolving built-ins by
+     * name (and failing closed for unknown names via [fallback]).
+     */
+    val capabilities: ToolCapabilities
+        get() = ToolCapabilitiesCatalog.find(name)
+            ?: ToolCapabilitiesCatalog.fallback(name, mutation)
+
     /** LLM-facing schema, rebuilt on demand (never cached by the engine). */
     fun definition(): AgentToolDefinition
 

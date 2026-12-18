@@ -610,31 +610,50 @@ class EngineAgentLoop(
 
         suspend fun dispatch(scope: kotlinx.coroutines.CoroutineScope, call: EngineToolCall) {
             callsInOrder.add(call)
-            val def = schema.firstOrNull { it.name == call.name }
-            if (def == null) {
+            // [P-25] Normalize once before the schema/preflight/scheduler/
+            // executor checks; the same canonical name+args object reaches
+            // every step and the executor.
+            val normalized = ToolArgsNormalizer.normalize(call.name, call.argsJson)
+            val effective = if (normalized.valid) {
+                call.copy(name = normalized.toolName, argsJson = normalized.argsJson)
+            } else {
+                null
+            }
+            val toolDef = effective?.let { checked ->
+                schema.firstOrNull { it.name == checked.name }
+            }
+            val blockedReason = when {
+                !normalized.valid ->
+                    "Tool '${call.name}' arguments are invalid: ${normalized.error ?: "malformed JSON"}"
+                effective == null || toolDef == null ->
+                    "Tool not available in this session: ${effective?.name ?: normalized.toolName}"
+                else -> null
+            }
+            if (blockedReason != null) {
                 // A tool that is not in this turn's schema has no permission
                 // attached to it, so it cannot be preflighted - and it must not
                 // run either. The schema is the allowlist: dropping the call
                 // here is what keeps a subagent restricted to file_read from
                 // reaching file_write through a name the model invented or
                 // replayed from an earlier turn.
-                val outcome = ToolOutcome(
-                    "Tool not available in this session: ${call.name}",
-                    success = false,
-                )
+                val outcome = ToolOutcome(blockedReason, success = false)
                 blocked[call.id] = outcome
                 settle(call, outcome)
                 return
             }
-            val reason = preflightArgs(call, def)
+            val checkedCall = requireNotNull(effective)
+            val def = requireNotNull(toolDef)
+            val reason = preflightArgs(checkedCall, def)
             if (reason != null) {
                 val outcome = ToolOutcome(reason, success = false)
                 blocked[call.id] = outcome
                 settle(call, outcome)
                 return
             }
-            val node = dag.add(ToolScheduler.SchedCall(call.id, call.name, call.argsJson))
-            val gate = if (ToolConcurrencyClass.isIo(call.name)) ioGate else cpuGate
+            val node = dag.add(
+                ToolScheduler.SchedCall(call.id, checkedCall.name, checkedCall.argsJson),
+            )
+            val gate = if (ToolConcurrencyClass.isIo(checkedCall.name)) ioGate else cpuGate
             // [B45-flake-hunt] The settle send lives INSIDE the async body,
             // not in an invokeOnCompletion { scope.launch {} } watcher. That
             // construct raced: a launch fired from a completion callback can
@@ -648,7 +667,7 @@ class EngineAgentLoop(
             // mid-body and settles nothing - the same old cancel semantics.
             deferreds[call.id] = scope.async(Dispatchers.Default) {
                 node.dependsOn.forEach { depId -> deferreds.getValue(depId).await() }
-                val outcome = gate.withPermit { runExecutor(call) }
+                val outcome = gate.withPermit { runExecutor(checkedCall) }
                 // Settle AFTER the gate releases: a suspended send must not
                 // hold a concurrency slot hostage.
                 settle(call, outcome)

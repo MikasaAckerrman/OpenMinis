@@ -20,7 +20,13 @@ class EngineToolShell(
     private val def: AgentToolDefinition,
 ) : EngineTool {
 
-    override val mutation: MutationKind = ToolTaxonomy.kindOf(name)
+    override val mutation: MutationKind =
+        com.openminis.app.engine.ToolCapabilitiesCatalog.find(name)?.mutation
+            ?: ToolTaxonomy.kindOf(name)
+
+    override val capabilities: com.openminis.app.engine.ToolCapabilities
+        get() = com.openminis.app.engine.ToolCapabilitiesCatalog.find(name)
+            ?: com.openminis.app.engine.ToolCapabilitiesCatalog.fallback(name, mutation)
 
     override fun definition(): AgentToolDefinition = def
 

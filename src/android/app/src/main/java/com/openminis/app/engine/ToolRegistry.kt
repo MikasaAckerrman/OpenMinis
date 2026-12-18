@@ -36,6 +36,6 @@ class ToolRegistry {
      */
     fun schemaFor(gate: DefaultPermissionGate): List<AgentToolDefinition> =
         tools.values
-            .filter { gate.visibleInSchema(it.mutation) }
+            .filter { gate.visibleInSchema(it.capabilities) }
             .map { it.definition() }
 }
