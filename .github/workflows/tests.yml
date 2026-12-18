@@ -264,12 +264,12 @@ jobs:
         run: |
           python3 scripts/check_test_manifest.py --check-doc --summary
 
-      - name: Embedded minis-mcp-cli tests (P-05)
+      - name: Embedded minis-mcp-cli tests (P-05/P-31)
         run: |
           for dir in \
             src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli \
             src/ios/default_mount/usr/local/lib/minis-mcp-cli; do
-            (cd "$dir" && python3 test_startup_timeout.py)
+            (cd "$dir" && python3 test_startup_timeout.py && python3 test_mcp_pool.py)
           done
 
       - name: Room schema additive ratchet (P-04)
