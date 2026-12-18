@@ -96,25 +96,17 @@ object AskUserTool {
             else DEFAULT_TIMEOUT_SEC
         // The gate suspends on the MAIN context by design — the dialog
         // renders from Compose; withContext keeps the dispatcher hop honest
-        // regardless of the caller's dispatcher.
+        // regardless of the caller's dispatcher. [P-26] The gate owns the
+        // mandatory TTL (explicit EXPIRED state + request-id); no second
+        // outer timeout is needed — it used to race the gate's own cleanup.
         val answer = withContext(Dispatchers.Main) {
-            if (timeoutSec > 0) {
-                kotlinx.coroutines.withTimeoutOrNull(timeoutSec * 1000L) {
-                    com.openminis.app.sandbox.AskUserGate.ask(
-                        sessionId = sessionId,
-                        question = question,
-                        options = options,
-                        allowFreeText = allowFreeText,
-                    )
-                } ?: "TIMEOUT: the user did not answer within ${timeoutSec}s — continue with your best judgment."
-            } else {
-                com.openminis.app.sandbox.AskUserGate.ask(
-                    sessionId = sessionId,
-                    question = question,
-                    options = options,
-                    allowFreeText = allowFreeText,
-                )
-            }
+            com.openminis.app.sandbox.AskUserGate.ask(
+                sessionId = sessionId,
+                question = question,
+                options = options,
+                allowFreeText = allowFreeText,
+                ttlMs = timeoutSec * 1000L,
+            )
         }
         return ToolExecutionResult(answer, true)
     }

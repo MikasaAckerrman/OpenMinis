@@ -66,10 +66,15 @@ class ToolDenyPolicy(
     }
 }
 
-/** Minimal hook verdict consumed after mode/approval — runtime is P-26. */
+/**
+ * Hook verdict consumed after mode/approval. [feedback] carries the separate
+ * hook-feedback attachments; [message] remains the legacy warning text used
+ * for block reasons and old callers (P-26).
+ */
 data class ToolHookResult(
     val blocked: Boolean = false,
     val message: String? = null,
+    val feedback: List<HookFeedbackAttachment> = emptyList(),
 )
 
 fun interface ToolHookEvaluator {
@@ -85,6 +90,8 @@ sealed interface ToolPolicyOutcome {
         val call: NormalizedToolCall,
         val result: ToolExecutionResult,
         val hookMessage: String? = null,
+        /** [P-26] Separate hook-feedback channel — never folded into result.output. */
+        val hookFeedback: List<HookFeedbackAttachment> = emptyList(),
     ) : ToolPolicyOutcome
 
     data class Denied(
@@ -113,6 +120,8 @@ sealed interface ToolPolicyOutcome {
 class ToolPolicyPipeline(
     private val gate: DefaultPermissionGate,
     private val hooks: ToolHookEvaluator = ToolHookEvaluator.NONE,
+    /** [P-26] Optional full-text store for over-cap hook feedback (P-29 wiring). */
+    private val hookArtifactStore: ((String) -> String?)? = null,
 ) {
     suspend fun run(
         toolName: String,
@@ -145,11 +154,32 @@ class ToolPolicyPipeline(
                                 "Blocked by user hook: ${hook.message ?: "no reason given"}",
                             )
                         } else {
-                            ToolPolicyOutcome.Allowed(call, execute(call), hook?.message)
+                            val result = execute(call)
+                            ToolPolicyOutcome.Allowed(
+                                call = call,
+                                result = result,
+                                hookMessage = hook?.message,
+                                hookFeedback = feedbackOf(hook),
+                            )
                         }
                     }
                 }
             }
+        }
+    }
+
+    private fun feedbackOf(hook: ToolHookResult?): List<HookFeedbackAttachment> {
+        if (hook == null) return emptyList()
+        return when {
+            hook.feedback.isNotEmpty() -> HookFeedbackCap.all(hook.feedback, hookArtifactStore)
+            hook.message != null -> listOf(
+                HookFeedbackCap.single(
+                    hook.message,
+                    HookFeedbackPhase.PRE,
+                    store = hookArtifactStore,
+                ),
+            )
+            else -> emptyList()
         }
     }
 }

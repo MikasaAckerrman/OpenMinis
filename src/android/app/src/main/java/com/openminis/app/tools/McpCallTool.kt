@@ -3,6 +3,9 @@ package com.openminis.app.tools
 import com.openminis.app.data.ToolResultCap
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
+import com.openminis.app.engine.McpLiveRecheck
+import com.openminis.app.engine.McpRecheckDecision
+import com.openminis.app.engine.McpToolsParseResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -74,69 +77,77 @@ object McpCallTool {
         sessionId: String,
         context: android.content.Context,
     ): ToolExecutionResult = withContext(Dispatchers.IO) {
+        executeCore(
+            argsJson = argsJson,
+            sessionId = sessionId,
+            allowedServers = AgentMcpPolicyStore.policyFor(sessionId),
+            runner = { argv, timeoutSec -> runCliRaw(sessionId, argv, timeoutSec, context) },
+            cap = { output -> capOutput(output, sessionId, context) },
+        )
+    }
+
+    /**
+     * [P-26] Pure-ish execution seam: the CLI runner is injected so the live
+     * descriptor recheck and call ordering can be tested without a guest.
+     */
+    internal suspend fun executeCore(
+        argsJson: String,
+        sessionId: String,
+        allowedServers: List<String>?,
+        runner: suspend (argv: List<String>, timeoutSec: Int) -> ToolExecutionResult,
+        cap: (String) -> String = { it },
+    ): ToolExecutionResult {
         val args = runCatching { JSONObject(argsJson) }.getOrElse {
-            return@withContext ToolExecutionResult("Error: malformed arguments", false)
+            return ToolExecutionResult("Error: malformed arguments", false)
         }
         val action = args.optString("action", "").trim().lowercase()
         val server = args.optString("server", "").trim()
         val tool = args.optString("tool", "").trim()
         val toolArgs = args.optString("args", "").trim()
         val timeoutSec = args.optInt("timeout", DEFAULT_TIMEOUT_SEC).coerceIn(5, 300)
-
-        // [B16-stage2b] Server-scoped allowlist enforcement:
-        val allowedServers = AgentMcpPolicyStore.policyFor(sessionId)
-
-        when (action) {
-            "list" -> {
-                val res = runCli(sessionId, listOf("list"), timeoutSec, context)
-                if (allowedServers != null && res.success) {
-                    val filtered = filterListOutput(res.output, allowedServers)
-                    ToolExecutionResult(filtered, true)
-                } else {
-                    res
-                }
-            }
-            "tools" -> {
-                if (server.isEmpty()) {
-                    return@withContext ToolExecutionResult(
-                        "Error: 'server' is required for action=tools", false)
-                }
-                if (allowedServers != null && !allowedServers.any { it.equals(server, ignoreCase = true) }) {
-                    return@withContext ToolExecutionResult(
-                        "Error: MCP server '$server' is not allowed for this agent (allowed: ${allowedServers.joinToString()})",
-                        false,
-                    )
-                }
-                runCli(sessionId, listOf("tools", server), timeoutSec, context)
-            }
-            "call" -> {
-                if (server.isEmpty() || tool.isEmpty()) {
-                    return@withContext ToolExecutionResult(
-                        "Error: 'server' and 'tool' are required for action=call", false)
-                }
-                if (allowedServers != null && !allowedServers.any { it.equals(server, ignoreCase = true) }) {
-                    return@withContext ToolExecutionResult(
-                        "Error: MCP server '$server' is not allowed for this agent (allowed: ${allowedServers.joinToString()})",
-                        false,
-                    )
-                }
-                val argv = mutableListOf("call", server, tool)
-                if (toolArgs.isNotEmpty()) {
-                    // Validate once so the model gets a readable error
-                    // instead of a CLI parse failure buried in stderr.
-                    runCatching { JSONObject(toolArgs) }.getOrElse {
-                        return@withContext ToolExecutionResult(
-                            "Error: 'args' must be a JSON object string — got: ${toolArgs.take(120)}",
-                            false)
-                    }
-                    argv.add("--input")
-                    argv.add(toolArgs)
-                }
-                runCli(sessionId, argv, timeoutSec, context)
-            }
+        val ctx = McpCallContext(sessionId, allowedServers, timeoutSec, runner, cap)
+        return when (action) {
+            "list" -> handleList(ctx)
+            "tools" -> handleTools(server, ctx)
+            "call" -> handleCall(server, tool, toolArgs, ctx)
             else -> ToolExecutionResult(
-                "Error: unknown action '$action' — use list | tools | call", false)
+                "Error: unknown action '$action' — use list | tools | call", false,
+            )
         }
+    }
+
+    private suspend fun handleList(ctx: McpCallContext): ToolExecutionResult {
+        val res = ctx.runner(listOf("list"), ctx.timeoutSec)
+        if (!res.success) return mcpModelResult(res, ctx.cap)
+        val filtered = if (ctx.allowedServers != null) {
+            filterListOutput(res.output, ctx.allowedServers)
+        } else {
+            res.output
+        }
+        return ToolExecutionResult(mcpCapModel(filtered, ctx.cap), true)
+    }
+
+    private suspend fun handleTools(server: String, ctx: McpCallContext): ToolExecutionResult {
+        val invalid = mcpPrecheckTools(server, ctx.allowedServers)
+        if (invalid != null) return invalid
+        val res = ctx.runner(listOf("tools", server), ctx.timeoutSec)
+        return if (!res.success) {
+            mcpModelResult(res, ctx.cap)
+        } else {
+            mcpRecordToolsOrError(res.output, ctx.sessionId, server)
+                ?: ToolExecutionResult(mcpCapModel(res.output, ctx.cap), true)
+        }
+    }
+
+    private suspend fun handleCall(
+        server: String,
+        tool: String,
+        toolArgs: String,
+        ctx: McpCallContext,
+    ): ToolExecutionResult {
+        val invalid = mcpPrecheckCall(server, tool, toolArgs, ctx.allowedServers)
+        if (invalid != null) return invalid
+        return mcpLiveRecheckAndCall(server, tool, toolArgs, ctx)
     }
 
     /**
@@ -185,11 +196,13 @@ object McpCallTool {
     }
 
     /**
-     * One guest invocation of minis-mcp-cli. Output is capped for the model
-     * context; the command is assembled from validated parts only — never
+     * One guest invocation of minis-mcp-cli with RAW output. [P-26] Callers
+     * cap only what goes to the model: internal tools/list descriptors must
+     * be parsed at full fidelity (a truncated JSON document cannot be
+     * checked). The command is assembled from validated parts only — never
      * string-concatenated from raw model input (no injection surface).
      */
-    private suspend fun runCli(
+    private suspend fun runCliRaw(
         sessionId: String,
         argv: List<String>,
         timeoutSec: Int,
@@ -217,10 +230,10 @@ object McpCallTool {
                 }
             }
         }
-        // --input payload rides shell-quoted by shellQuote (the injection
+        // --input payload rides shell-quoted by mcpShellQuote (the injection
         // defense: tokens come from validated parts only — the JSON passed
         // a JSONObject check, names are single tokens).
-        val quoted = argv.joinToString(" ") { shellQuote(it) }
+        val quoted = argv.joinToString(" ") { mcpShellQuote(it) }
         val result = com.openminis.app.sandbox.ExecutionCoordinator.execute(
             sessionId = sessionId,
             command = "minis-mcp-cli $quoted",
@@ -233,12 +246,8 @@ object McpCallTool {
             ),
         )
         val output = result.output.trim()
-        val capped = when {
-            output.isEmpty() -> "(no output)"
-            else -> capOutput(output, sessionId, context)
-        }
         val ok = result.exitCode == 0
-        return ToolExecutionResult(capped, ok)
+        return ToolExecutionResult(output, ok)
     }
 
     /**
@@ -255,11 +264,127 @@ object McpCallTool {
         marker = { omitted -> "…(truncated, $omitted chars dropped)" },
         store = ToolResultCap.sessionStore(context, sessionId, NAME),
     ).output
+}
 
-    /** Minimal single-token shell quote for argv elements we assembled ourselves. */
-    private fun shellQuote(token: String): String {
-        if (token.isEmpty()) return "''"
-        val safe = token.all { it.isLetterOrDigit() || it in ".-_/:=@%+" }
-        return if (safe) token else "'" + token.replace("'", "'\\''") + "'"
+private data class McpCallContext(
+    val sessionId: String,
+    val allowedServers: List<String>?,
+    val timeoutSec: Int,
+    val runner: suspend (List<String>, Int) -> ToolExecutionResult,
+    val cap: (String) -> String,
+)
+
+private fun mcpPrecheckTools(
+    server: String,
+    allowedServers: List<String>?,
+): ToolExecutionResult? {
+    if (server.isEmpty()) {
+        return ToolExecutionResult("Error: 'server' is required for action=tools", false)
     }
+    return mcpCheckServerAllowed(server, allowedServers)
+}
+
+private fun mcpRecordToolsOrError(
+    output: String,
+    sessionId: String,
+    server: String,
+): ToolExecutionResult? = when (val parsed = McpLiveRecheck.parseToolsOutput(output)) {
+    is McpToolsParseResult.Error -> ToolExecutionResult(
+        "Error: invalid MCP tools/list output for '$server': ${parsed.message}",
+        false,
+    )
+    is McpToolsParseResult.Ok -> {
+        McpLiveRecheck.recordTools(sessionId, server, parsed.snapshot)
+        null
+    }
+}
+
+private fun mcpPrecheckCall(
+    server: String,
+    tool: String,
+    toolArgs: String,
+    allowedServers: List<String>?,
+): ToolExecutionResult? {
+    if (server.isEmpty() || tool.isEmpty()) {
+        return ToolExecutionResult("Error: 'server' and 'tool' are required for action=call", false)
+    }
+    return mcpCheckServerAllowed(server, allowedServers) ?: mcpArgsValidationError(toolArgs)
+}
+
+private fun mcpArgsValidationError(toolArgs: String): ToolExecutionResult? {
+    if (toolArgs.isEmpty() || runCatching { JSONObject(toolArgs) }.isSuccess) return null
+    return ToolExecutionResult(
+        "Error: 'args' must be a JSON object string — got: ${toolArgs.take(MAX_ARG_PREVIEW_CHARS)}",
+        false,
+    )
+}
+
+private const val MAX_ARG_PREVIEW_CHARS = 120
+
+private fun mcpCheckServerAllowed(
+    server: String,
+    allowedServers: List<String>?,
+): ToolExecutionResult? =
+    if (allowedServers == null || allowedServers.any { it.equals(server, ignoreCase = true) }) {
+        null
+    } else {
+        ToolExecutionResult(
+            "Error: MCP server '$server' is not allowed for this agent " +
+                "(allowed: ${allowedServers.joinToString()})",
+            false,
+        )
+    }
+
+private suspend fun mcpLiveRecheckAndCall(
+    server: String,
+    tool: String,
+    toolArgs: String,
+    ctx: McpCallContext,
+): ToolExecutionResult {
+    val live = ctx.runner(listOf("tools", server), ctx.timeoutSec)
+    return when {
+        !live.success -> ToolExecutionResult(
+            "Error: MCP live descriptor check failed for server '$server' — tool " +
+                "'$tool' was not called.\n${mcpCapModel(live.output, ctx.cap)}",
+            false,
+        )
+        else -> mcpAfterLiveCheck(server, tool, toolArgs, live.output, ctx)
+    }
+}
+
+private suspend fun mcpAfterLiveCheck(
+    server: String,
+    tool: String,
+    toolArgs: String,
+    liveOutput: String,
+    ctx: McpCallContext,
+): ToolExecutionResult {
+    val decision = McpLiveRecheck.verifyCall(
+        ctx.sessionId, server, tool, liveOutput, toolArgs.ifEmpty { "{}" },
+    )
+    return when (decision) {
+        is McpRecheckDecision.Blocked -> ToolExecutionResult("Error: ${decision.reason}", false)
+        is McpRecheckDecision.Allowed -> {
+            val argv = mutableListOf("call", server, tool)
+            if (toolArgs.isNotEmpty()) {
+                argv.add("--input")
+                argv.add(toolArgs)
+            }
+            mcpModelResult(ctx.runner(argv, ctx.timeoutSec), ctx.cap)
+        }
+    }
+}
+
+private fun mcpModelResult(
+    res: ToolExecutionResult,
+    cap: (String) -> String,
+): ToolExecutionResult = ToolExecutionResult(mcpCapModel(res.output, cap), res.success)
+
+private fun mcpCapModel(output: String, cap: (String) -> String): String =
+    cap(if (output.isBlank()) "(no output)" else output)
+
+private fun mcpShellQuote(token: String): String {
+    if (token.isEmpty()) return "''"
+    val safe = token.all { it.isLetterOrDigit() || it in ".-_/:=@%+" }
+    return if (safe) token else "'" + token.replace("'", "'\\''") + "'"
 }
