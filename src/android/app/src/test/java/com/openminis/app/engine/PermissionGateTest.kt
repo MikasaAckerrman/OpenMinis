@@ -14,11 +14,20 @@ class PermissionGateTest {
         DefaultPermissionGate(mode = mode, writePolicy = policy, allowlist = allowlist)
 
     @Test
-    fun `plan allows read network and meta tools`() {
+    fun `plan allows read network and meta tools but denies todo_write`() {
         val g = gate(PermissionMode.PLAN)
         assertEquals(GateDecision.Allow, g.check("file_read", ToolTaxonomy.kindOf("file_read"), "{}"))
         assertEquals(GateDecision.Allow, g.check("web_search", ToolTaxonomy.kindOf("web_search"), "{}"))
-        assertEquals(GateDecision.Allow, g.check("todo_write", ToolTaxonomy.kindOf("todo_write"), "{}"))
+        assertEquals(GateDecision.Allow, g.check("ask_user", ToolTaxonomy.kindOf("ask_user"), "{}"))
+        // [P-25] explicit Plan matrix denies todo_write and browser_use.
+        val todo = g.check("todo_write", ToolTaxonomy.kindOf("todo_write"), """{"todos":[]}""")
+        assertTrue(todo is GateDecision.Deny)
+        val browser = g.check(
+            "browser_use",
+            ToolTaxonomy.kindOf("browser_use"),
+            """{"action":"navigate","url":"https://example.com"}""",
+        )
+        assertTrue(browser is GateDecision.Deny)
     }
 
     @Test
@@ -87,6 +96,25 @@ class PermissionGateTest {
         assertEquals(MutationKind.EXECUTE, unknown)
         assertTrue(gate(PermissionMode.PLAN).check("totally_made_up_tool", unknown, "{}") is GateDecision.Deny)
         assertEquals(GateDecision.Ask, gate(PermissionMode.EDIT).check("totally_made_up_tool", unknown, "{}"))
+    }
+
+    @Test
+    fun `deny-first blocks auto and edit before allowlist`() {
+        val g = DefaultPermissionGate(
+            mode = PermissionMode.AUTO,
+            writePolicy = policy,
+            allowlist = { _, _ -> true },
+            denyPolicy = ToolDenyPolicy(deniedTools = setOf("shell")),
+        )
+        val auto = g.check("shell_execute", MutationKind.EXECUTE, """{"command":"echo hi"}""")
+        assertTrue(auto is GateDecision.Deny)
+        val edit = DefaultPermissionGate(
+            mode = PermissionMode.EDIT,
+            writePolicy = policy,
+            allowlist = { _, _ -> true },
+            denyPolicy = ToolDenyPolicy(deniedTools = setOf("shell")),
+        ).check("shell_execute", MutationKind.EXECUTE, """{"command":"echo hi"}""")
+        assertTrue(edit is GateDecision.Deny)
     }
 
     @Test

@@ -138,8 +138,8 @@ class ToolSchedulerTest {
     }
 
     @Test
-    fun `unknown tool name is global`() {
-        assertEquals(ToolScheduler.Effect.GLOBAL, ToolScheduler.effectOf("mystery_tool"))
+    fun `unknown tool name without metadata is UNKNOWN not GLOBAL`() {
+        assertEquals(ToolScheduler.Effect.UNKNOWN, ToolScheduler.effectOf("mystery_tool"))
         assertEquals(ToolScheduler.Effect.READ, ToolScheduler.effectOf("grep"))
         assertEquals(ToolScheduler.Effect.WRITE, ToolScheduler.effectOf("file_edit"))
     }

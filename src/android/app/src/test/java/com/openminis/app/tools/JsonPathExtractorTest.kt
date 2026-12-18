@@ -159,4 +159,19 @@ class JsonPathExtractorTaxonomyTest {
             ),
         )
     }
+
+    @Test
+    fun `resource extraction sees normalized aliases`() {
+        assertEquals(
+            setOf("fs:notes.md", "fs:out.txt"),
+            jsonObjectResourceKeys(
+                "shell_execute",
+                """{"cmd":"cat notes.md > out.txt"}""",
+            ),
+        )
+        assertEquals(
+            setOf("fs:/a.kt"),
+            jsonObjectResourceKeys("file_read", """{"file_path":"/a.kt"}"""),
+        )
+    }
 }

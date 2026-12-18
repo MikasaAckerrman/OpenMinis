@@ -39,6 +39,46 @@ class ToolRegistryTest {
     }
 
     @Test
+    fun `schemaFor uses per-tool capability metadata for Plan visibility`() {
+        val safe = object : EngineTool {
+            override val name = "custom_safe"
+            override val mutation = MutationKind.WRITE
+            override val capabilities = ToolCapabilities(
+                name = name, mutation = mutation,
+                readOnly = true, destructive = false, needsApproval = false, alwaysAsk = false,
+                risk = RiskLevel.LOW, effect = ToolScheduler.Effect.READ, io = false,
+                planPolicy = PlanModePolicy.ALLOW,
+            )
+            override fun definition(): AgentToolDefinition =
+                AgentToolDefinition(name = name, description = "safe", parameters = emptyMap())
+            override suspend fun execute(argsJson: String, ctx: ToolContext) =
+                ToolExecutionResult("ok", true)
+        }
+        val denied = object : EngineTool {
+            override val name = "custom_denied"
+            override val mutation = MutationKind.READ
+            override val capabilities = ToolCapabilities(
+                name = name, mutation = mutation,
+                readOnly = false, destructive = false, needsApproval = false, alwaysAsk = false,
+                risk = RiskLevel.LOW, effect = ToolScheduler.Effect.READ, io = false,
+                planPolicy = PlanModePolicy.DENY,
+            )
+            override fun definition(): AgentToolDefinition =
+                AgentToolDefinition(name = name, description = "denied", parameters = emptyMap())
+            override suspend fun execute(argsJson: String, ctx: ToolContext) =
+                ToolExecutionResult("ok", true)
+        }
+        val registry = ToolRegistry().apply {
+            register(safe)
+            register(denied)
+        }
+        val plan = registry.schemaFor(DefaultPermissionGate(PermissionMode.PLAN))
+        assertEquals(listOf("custom_safe"), plan.map { it.name })
+        val auto = registry.schemaFor(DefaultPermissionGate(PermissionMode.AUTO))
+        assertEquals(setOf("custom_safe", "custom_denied"), auto.map { it.name }.toSet())
+    }
+
+    @Test
     fun `plan mode strips write tools from the schema`() {
         val r = ToolRegistry()
         r.register(FakeTool("file_read", MutationKind.READ))

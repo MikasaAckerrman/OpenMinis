@@ -24,6 +24,9 @@ class AgentToolsPlanFilterTest {
         assertFalse("file_write" in names)
         assertFalse("file_edit" in names)
         assertFalse("memory_write" in names)
+        // [P-25] explicit Plan matrix also hides browser_use and todo_write.
+        assertFalse("browser_use" in names)
+        assertFalse("todo_write" in names)
     }
 
     @Test
