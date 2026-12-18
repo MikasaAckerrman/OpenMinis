@@ -102,8 +102,10 @@ class DefaultPermissionGate(
         call: NormalizedToolCall,
         capabilities: ToolCapabilities,
     ): GateDecision {
-        val readOnlySafe =
-            capabilities.readOnly && !capabilities.destructive && !capabilities.needsApproval
+        val readOnlySafe = capabilities.readOnly &&
+            !capabilities.destructive &&
+            !capabilities.needsApproval &&
+            !capabilities.alwaysAsk
         val mustAsk = !readOnlySafe && (
             capabilities.alwaysAsk ||
                 (

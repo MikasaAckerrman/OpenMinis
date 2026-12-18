@@ -65,7 +65,8 @@ object AgentFileParser {
      * apart. Unknown names are STILL dropped (same contract as before) —
      * the set just no longer lies about what is real.
      */
-    private val KNOWN_TOOL_NAMES = com.openminis.app.engine.ToolCategories.ALL_TOOLS
+    private val KNOWN_TOOL_NAMES: Set<String>
+        get() = com.openminis.app.engine.ToolCategories.ALL_TOOLS
 
     fun parse(fileName: String, content: String): AgentFile? {
         val text = content.trim()

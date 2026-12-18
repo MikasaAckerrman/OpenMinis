@@ -21,15 +21,19 @@ object PlanModeMatrix {
         call: NormalizedToolCall,
         capabilities: ToolCapabilities,
         writePolicy: WritePolicy,
-    ): GateDecision = when (capabilities.planPolicy) {
-        PlanModePolicy.ALLOW -> GateDecision.Allow
-        PlanModePolicy.DENY -> deny(call.toolName)
-        PlanModePolicy.SHELL_READ_ONLY -> {
-            val command = commandOf(call)
-            if (!call.valid || command == null || writePolicy.isMutatingCommand(command)) {
-                deny(call.toolName)
-            } else {
-                GateDecision.Allow
+    ): GateDecision = if (!call.valid) {
+        GateDecision.Deny(call.error ?: "Malformed JSON arguments")
+    } else {
+        when (capabilities.planPolicy) {
+            PlanModePolicy.ALLOW -> GateDecision.Allow
+            PlanModePolicy.DENY -> deny(call.toolName)
+            PlanModePolicy.SHELL_READ_ONLY -> {
+                val command = commandOf(call)
+                if (command == null || writePolicy.isMutatingCommand(command)) {
+                    deny(call.toolName)
+                } else {
+                    GateDecision.Allow
+                }
             }
         }
     }

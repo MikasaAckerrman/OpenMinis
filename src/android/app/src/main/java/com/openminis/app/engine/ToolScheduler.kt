@@ -77,8 +77,8 @@ class ToolScheduler(
          * extractor reads. The dynamic `tg_*` surface is resolved by the
          * catalogue resolver rather than a static entry.
          */
-        val KEY_DECLARING_TOOLS: Set<String> =
-            ToolCapabilitiesCatalog.allRegistered()
+        val KEY_DECLARING_TOOLS: Set<String>
+            get() = ToolCapabilitiesCatalog.allRegistered()
                 .filter {
                     it.resourceKeys != ResourceKeyKind.NONE ||
                         it.uniqueKeyPerCall ||

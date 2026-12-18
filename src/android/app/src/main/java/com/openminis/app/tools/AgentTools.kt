@@ -27,7 +27,8 @@ object AgentTools {
      * injected engine-side only while the mode is armed, never an
      * allowlist-able worker tool.
      */
-    val ALL_TOOL_NAMES: Set<String> = com.openminis.app.engine.ToolCategories.ALL_TOOLS
+    val ALL_TOOL_NAMES: Set<String>
+        get() = com.openminis.app.engine.ToolCategories.ALL_TOOLS
 
     /**
      * Accept the loose aliases people naturally write in a graph JSON

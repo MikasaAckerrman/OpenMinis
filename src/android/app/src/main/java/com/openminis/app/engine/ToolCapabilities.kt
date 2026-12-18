@@ -385,9 +385,15 @@ object ToolCapabilitiesCatalog {
             null
         }
 
-    /** Register metadata for a new tool (or an explicit override). */
+    /**
+     * Register metadata for a new tool (or an explicit override). Any
+     * [EngineTool] registered in a [ToolRegistry] publishes its declared
+     * capabilities through this method, so every consumer reads the same
+     * object.
+     */
     fun register(capabilities: ToolCapabilities) {
-        extra[capabilities.name] = capabilities
+        val key = canonicalName(capabilities.name)
+        extra[key] = if (key == capabilities.name) capabilities else capabilities.copy(name = key)
     }
 
     fun unregister(name: String) {
@@ -396,35 +402,44 @@ object ToolCapabilitiesCatalog {
 
     fun allBuiltins(): List<ToolCapabilities> = BUILTINS
 
-    fun allRegistered(): List<ToolCapabilities> =
-        BUILTINS.filter { !extra.containsKey(it.name) } + extra.values.sortedBy { it.name }
+    /**
+     * All metadata currently available: built-ins in their declared order
+     * (an explicit override replaces the entry in place), followed by newly
+     * registered tools sorted by name.
+     */
+    fun allRegistered(): List<ToolCapabilities> {
+        val overriddenBuiltins = BUILTINS.map { extra[it.name] ?: it }
+        val newTools = extra.values
+            .filter { !builtinByName.containsKey(it.name) }
+            .sortedBy { it.name }
+        return overriddenBuiltins + newTools
+    }
 
     fun builtinNames(): Set<String> = builtinByName.keys
 
     fun forCategory(categoryKey: String): List<String> =
-        BUILTINS.filter { it.categoryKey == categoryKey }.map { it.name }
+        allRegistered().filter { it.categoryKey == categoryKey }.map { it.name }
 
     /**
      * Conservative metadata for a call whose tool has no declared metadata.
-     * Policy consumers use it to fail closed (Plan deny / Edit ask); the
-     * scheduler never labels such a call GLOBAL — it reports UNKNOWN.
+     * It fails closed for every declared mutation kind: PLAN denies, EDIT
+     * asks (unless explicitly allowlisted), and the scheduler reports
+     * [ToolScheduler.Effect.UNKNOWN] instead of guessing GLOBAL/READ.
      */
     fun fallback(toolName: String, mutation: MutationKind? = null): ToolCapabilities {
         val canonical = canonicalName(toolName)
-        val kind = mutation ?: MutationKind.EXECUTE
-        val readable = kind == MutationKind.READ
         return ToolCapabilities(
             name = canonical,
-            mutation = kind,
-            readOnly = readable,
-            destructive = !readable,
-            needsApproval = !readable,
+            mutation = mutation ?: MutationKind.EXECUTE,
+            readOnly = false,
+            destructive = true,
+            needsApproval = true,
             alwaysAsk = false,
-            risk = if (readable) RiskLevel.LOW else RiskLevel.HIGH,
+            risk = RiskLevel.HIGH,
             effect = ToolScheduler.Effect.UNKNOWN,
             io = false,
             resourceKeys = ResourceKeyKind.NONE,
-            planPolicy = if (readable) PlanModePolicy.ALLOW else PlanModePolicy.DENY,
+            planPolicy = PlanModePolicy.DENY,
         )
     }
 }

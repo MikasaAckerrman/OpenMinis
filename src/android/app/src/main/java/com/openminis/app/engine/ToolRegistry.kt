@@ -23,6 +23,15 @@ class ToolRegistry {
             "duplicate tool registration: ${tool.name}"
         }
         tools[tool.name] = tool
+        // [P-25] An EngineTool's declared capabilities are the single source
+        // for every engine consumer. Publish an explicit override into the
+        // catalogue so scheduler, policy, concurrency, preflight, categories
+        // and resource extractors all see the same metadata; the implicit
+        // fail-closed fallback is not published as if it were declared.
+        val declared = tool.capabilities
+        if (declared != ToolCapabilitiesCatalog.fallback(tool.name, tool.mutation)) {
+            ToolCapabilitiesCatalog.register(declared)
+        }
     }
 
     fun find(name: String): EngineTool? = tools[name]
