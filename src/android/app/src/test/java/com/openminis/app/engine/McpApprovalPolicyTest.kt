@@ -53,6 +53,12 @@ class McpApprovalPolicyTest {
         )
         assertEquals(McpApprovalVerdict.DEFER, noBudget.verdict)
         assertTrue(noBudget.reason!!.contains("budget exhausted"))
+
+        val readOnlyNoBudget = McpApprovalPolicy.envelope(
+            "call", McpToolClassification.READ_ONLY, remainingBudgetChars = 0,
+        )
+        assertEquals(McpApprovalVerdict.DEFER, readOnlyNoBudget.verdict)
+        assertTrue(readOnlyNoBudget.reason!!.contains("budget exhausted"))
     }
 
     @Test

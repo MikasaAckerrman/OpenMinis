@@ -13,6 +13,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,6 +38,7 @@ class McpCallToolPoolTest {
     private fun tool(
         name: String = "search",
         additionalProperty: Boolean = false,
+        timeoutMs: Long? = null,
     ): JSONObject {
         val schema = JSONObject().apply {
             put("type", "object")
@@ -48,6 +50,7 @@ class McpCallToolPoolTest {
             put("name", name)
             put("description", "tool $name")
             put("inputSchema", schema)
+            timeoutMs?.let { put("timeoutMs", it) }
         }
     }
 
@@ -190,6 +193,26 @@ class McpCallToolPoolTest {
         )
         assertTrue(granted.output, granted.success)
         assertEquals("ok", granted.output)
+        assertNull(granted.errorCode)
+        assertNull(granted.toEngineOutcome().errorCode)
+    }
+
+    @Test
+    fun `descriptor timeout metadata bounds the call timeout`() = runBlocking {
+        val live = toolsOutput(tool(timeoutMs = 4_000L))
+        val timeouts = ArrayList<Int>()
+        val responses = ArrayDeque(listOf(result(live), result("ok")))
+        val runner: suspend (List<String>, Int) -> ToolExecutionResult = { _, timeoutSec ->
+            timeouts += timeoutSec
+            responses.removeFirst()
+        }
+        val call = McpCallTool.executeCore(
+            """{"action":"call","server":"srv","tool":"search","args":"{\"q\":\"hi\"}"}""",
+            "s1", null, runner,
+        )
+        assertTrue(call.output, call.success)
+        assertNull(call.errorCode)
+        assertEquals(listOf(60, 5), timeouts)
     }
 
     @Test

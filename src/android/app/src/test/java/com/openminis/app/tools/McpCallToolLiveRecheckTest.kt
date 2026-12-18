@@ -8,6 +8,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -88,6 +89,8 @@ class McpCallToolLiveRecheckTest {
         )
         assertTrue(call.output, call.success)
         assertEquals("tool result", call.output)
+        assertNull(call.errorCode)
+        assertNull(call.toEngineOutcome().errorCode)
         assertEquals(
             listOf(
                 listOf("tools", "srv"),

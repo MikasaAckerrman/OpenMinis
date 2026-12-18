@@ -88,4 +88,38 @@ class McpPoolPolicyTest {
         assertTrue(first.await().isFailure)
         assertEquals("after", (second as McpLatchResult.Done).value)
     }
+
+    @Test
+    fun `concurrent waiters share the owners in-flight result`() = runBlocking {
+        val latch = McpWaitLatch()
+        var runs = 0
+        val first = async {
+            latch.run("k", timeoutMs = 500) {
+                runs += 1
+                delay(80)
+                "shared"
+            }
+        }
+        delay(20)
+        val second = latch.run("k", timeoutMs = 500) {
+            runs += 1
+            "second"
+        }
+        assertEquals("shared", (first.await() as McpLatchResult.Done).value)
+        assertEquals("shared", (second as McpLatchResult.Done).value)
+        assertEquals(1, runs)
+    }
+
+    @Test
+    fun `owner call is bounded by its timeout`() = runBlocking {
+        val latch = McpWaitLatch()
+        var finished = false
+        val result = latch.run("k", timeoutMs = 20) {
+            delay(300)
+            finished = true
+            "late"
+        }
+        assertEquals(McpLatchResult.TimedOut, result)
+        assertFalse(finished)
+    }
 }

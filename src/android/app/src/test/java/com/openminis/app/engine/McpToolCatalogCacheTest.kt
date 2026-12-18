@@ -86,6 +86,10 @@ class McpToolCatalogCacheTest {
         assertEquals(1, cache.size())
         assertTrue(cache.totalBytes() > 0)
 
+        @Suppress("UNCHECKED_CAST")
+        val delivered = hit.snapshot.tools as MutableMap<String, McpToolDescriptor>
+        delivered.clear()
+        assertNotNull(cache.get(key, "srv", nowMs = now)?.snapshot?.tool("search"))
         assertNotNull(cache.get(key, "srv", nowMs = now + 1_000L))
         assertNull(cache.get(key, "srv", nowMs = now + 1_001L))
         assertEquals(0, cache.size())

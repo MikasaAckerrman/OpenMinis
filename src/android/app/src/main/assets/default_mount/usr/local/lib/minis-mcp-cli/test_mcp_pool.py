@@ -331,6 +331,74 @@ class TransportTests(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+
+    def test_repeated_session_expired_is_terminal_after_one_reconnect(self):
+        transport = HTTPTransport({"url": "https://mcp.example"}, "srv")
+        transport._session_id = "old-session"
+        calls = []
+
+        def handler(url, **kw):
+            body = kw.get("json", {})
+            method = body.get("method", "")
+            calls.append(method)
+            if method == "tools/list":
+                return _FakeResponse(status=404, text="session gone")
+            if body.get("id") is not None:
+                return _FakeResponse(body={"jsonrpc": "2.0", "id": body.get("id"), "result": {}})
+            return _FakeResponse(body={})
+
+        http_mod.httpx = _FakeHttpx(handler)
+        with self.assertRaises(MCPError) as ctx:
+            transport.list_tools()
+        self.assertEqual(ctx.exception.code, "CONNECTION_ERROR")
+        self.assertFalse(ctx.exception.retryable)
+        self.assertEqual(calls.count("initialize"), 2)
+        self.assertEqual(calls.count("tools/list"), 2)
+
+    def test_parallel_reactive_oauth_calls_share_one_refresh(self):
+        tmp = tempfile.TemporaryDirectory()
+        http_mod.OAUTH_DIR = tmp.name
+        expired = {
+            "access_token": "old",
+            "refresh_token": "r1",
+            "expires_at": 1,
+            "token_endpoint": "https://auth.example/token",
+            "client_id": "cid",
+        }
+        http_mod._save_oauth_tokens("srv", expired)
+        holder = {"count": 0}
+        lock = threading.Lock()
+
+        def handler(url, **kw):
+            with lock:
+                holder["count"] += 1
+            time.sleep(0.06)
+            return _FakeResponse(body={"access_token": "fresh", "refresh_token": "r2", "expires_in": 3600})
+
+        http_mod.httpx = _FakeHttpx(handler)
+        transport = HTTPTransport(
+            {"url": "https://mcp.example", "oauth": {"clientId": "cid"}}, "srv")
+        results = []
+        errors = []
+
+        def worker():
+            try:
+                results.append(transport._oauth_access_token(force_refresh=True))
+            except Exception as exc:  # noqa: BLE001 - test collects failures
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5)
+        try:
+            self.assertEqual(errors, [])
+            self.assertEqual(holder["count"], 1)
+            self.assertEqual(results, ["fresh", "fresh"])
+        finally:
+            tmp.cleanup()
+
     def test_reactive_refresh_failure_does_not_return_stale_token(self):
         tmp = tempfile.TemporaryDirectory()
         http_mod.OAUTH_DIR = tmp.name
