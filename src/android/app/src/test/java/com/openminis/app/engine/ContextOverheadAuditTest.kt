@@ -335,7 +335,7 @@ class ContextOverheadAuditTest {
         val promptMemory = buildPrompt(ctx, memoryRepo, null, null)
         report("prompt-memory-only", promptMemory.prompt, basePrompt.length)
 
-        // Skills: bundled default (6) then a max-cap 20 skills list.
+        // Skills: bundled default (6) then a max-cap 10 skills list.
         val skillRepo = SkillRepository(ctx)
         report("fragment-skills-bundled", skillRepo.skillPromptFragment("__new__overhead-audit"))
         val promptSkills = buildPrompt(ctx, null, skillRepo, null)
@@ -347,11 +347,22 @@ class ContextOverheadAuditTest {
                 body = "body",
             )
         }
-        report("fragment-skills-max20", skillRepo.skillPromptFragment("__new__overhead-audit"))
+        val skillFragmentMax = skillRepo.skillPromptFragment("__new__overhead-audit")!!
+        report("fragment-skills-max10", skillFragmentMax)
+        org.junit.Assert.assertTrue(
+            "skills fragment must stay within ${SkillRepository.MAX_SKILL_FRAGMENT_CHARS} chars, " +
+                "was ${skillFragmentMax.length}",
+            skillFragmentMax.length <= SkillRepository.MAX_SKILL_FRAGMENT_CHARS,
+        )
+        org.junit.Assert.assertEquals(
+            "skills fragment must disclose exactly the count cap",
+            SkillRepository.MAX_SKILLS_IN_PROMPT,
+            Regex("<name>[^<]+</name>").findAll(skillFragmentMax).count(),
+        )
         val promptSkillsMax = buildPrompt(ctx, null, skillRepo, null)
-        report("prompt-skills-max20", promptSkillsMax.prompt, basePrompt.length)
+        report("prompt-skills-max10", promptSkillsMax.prompt, basePrompt.length)
 
-        // MCP: max 20 servers with notes over the 200-char truncation cap.
+        // MCP: max 10 servers with notes over the 200-char truncation cap.
         val mcpRepo = MCPRepository(ctx)
         for (i in 1..20) {
             mcpRepo.add(
@@ -362,9 +373,20 @@ class ContextOverheadAuditTest {
                 ),
             )
         }
-        report("fragment-mcp-max20", mcpRepo.mcpPromptFragment("__new__overhead-audit"))
+        val mcpFragmentMax = mcpRepo.mcpPromptFragment("__new__overhead-audit")!!
+        report("fragment-mcp-max10", mcpFragmentMax)
+        org.junit.Assert.assertTrue(
+            "MCP fragment must stay within ${MCPRepository.MAX_MCP_FRAGMENT_CHARS} chars, " +
+                "was ${mcpFragmentMax.length}",
+            mcpFragmentMax.length <= MCPRepository.MAX_MCP_FRAGMENT_CHARS,
+        )
+        org.junit.Assert.assertEquals(
+            "MCP fragment must disclose exactly the count cap",
+            MCPRepository.MAX_MCPS_IN_PROMPT,
+            mcpFragmentMax.lines().count { it.startsWith("- ") },
+        )
         val promptMcp = buildPrompt(ctx, null, null, mcpRepo)
-        report("prompt-mcp-max20", promptMcp.prompt, basePrompt.length)
+        report("prompt-mcp-max10", promptMcp.prompt, basePrompt.length)
 
         // Env names fragment (metadata only; values never read).
         val envEntries = JSONArray()
@@ -397,6 +419,20 @@ class ContextOverheadAuditTest {
         // Env names again for the full envelope (static repo hook cleared in a
         // finally would be cleaner; this is the end of the audit).
         ExecutionCoordinator.envVarRepository = envRepo
+
+        // [P-16] Heavy-install profile: max skills + max MCP + memory caps +
+        // env/plan, WITHOUT relevant-memory (no user text). Must fit <= 25K
+        // tokens with default tools after the 20->10 / fragment-char caps.
+        val heavyPrompt = buildPrompt(ctx, memoryRepo, skillRepo, mcpRepo, userText = null).prompt
+        val heavyTokens = TokenEstimator.ofChars(heavyPrompt.length.toLong() + defaultWire.totalBytes)
+        println(
+            "AUDIT TOTAL heavy-install-no-relevant systemChars=${heavyPrompt.length} " +
+                "schemaBytes=${defaultWire.totalBytes} overheadTokens=$heavyTokens",
+        )
+        org.junit.Assert.assertTrue(
+            "heavy-install without relevant must stay <= 25K tokens, got $heavyTokens",
+            heavyTokens <= 25_000,
+        )
 
         // All fragments together + all optional tools (upper envelope).
         val maxPrompt = buildPrompt(ctx, memoryRepo, skillRepo, mcpRepo, userText = "needle").prompt

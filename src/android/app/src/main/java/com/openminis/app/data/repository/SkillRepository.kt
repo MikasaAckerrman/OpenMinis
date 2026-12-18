@@ -46,10 +46,12 @@ class SkillRepository(private val context: Context) {
         private const val TAG = "SkillRepository"
         private const val DB_NAME = "skills.db"
         private const val DB_VERSION = 3
-        private const val MAX_SKILLS_IN_PROMPT = 20
-        private const val MAX_SKILL_DESC_LENGTH = 200
-        private const val RECENT_WINDOW_MS = 7L * 24 * 3600 * 1000
-        private const val RECENT_SLOTS = 10
+
+        // [P-16] Prompt caps: 10 skills max, 4 500 chars max per fragment
+        // (note included). 20 pushed heavy-install above the 25K-token target.
+        const val MAX_SKILLS_IN_PROMPT = 10
+        const val MAX_SKILL_DESC_LENGTH = 200
+        const val MAX_SKILL_FRAGMENT_CHARS = 4_500
         private const val NORMALIZE_THRESHOLD = 1000.0
 
         /** [T-android-skill-export] How long an exported zip stays on disk
@@ -224,8 +226,9 @@ class SkillRepository(private val context: Context) {
 
     /**
      * Build the system-prompt fragment that makes skills discoverable.
-     * Discloses up to [MAX_SKILLS_IN_PROMPT] skills with 3-tier priority
-     * (bundled > 7-day recent > most-used), matching iOS SkillStore.
+     * Discloses up to [MAX_SKILLS_IN_PROMPT] skills in a deterministic id
+     * order, capped at [MAX_SKILL_FRAGMENT_CHARS] chars (see
+     * [SkillPromptFragment]); useCount never affects selection/order.
      * Returns null when the session has no enabled skills.
      */
     /**
@@ -259,71 +262,7 @@ class SkillRepository(private val context: Context) {
                 else -> skill.isEnabled
             }
         }
-        if (enabled.isEmpty()) return null
-
-        val total = enabled.size
-        val selected: List<Skill>
-        val hasMore: Boolean
-
-        if (total <= MAX_SKILLS_IN_PROMPT) {
-            selected = enabled.sortedByDescending { it.updatedAt }
-            hasMore = false
-        } else {
-            val picked = linkedMapOf<String, Skill>() // preserves insertion order + id dedupe
-            // Priority 1: bundled
-            enabled.filter { it.importSource == ImportSource.BUNDLED }
-                .forEach { picked.putIfAbsent(it.id, it) }
-            // Priority 2: recently updated (within 7 days), up to RECENT_SLOTS more
-            val cutoff = System.currentTimeMillis() - RECENT_WINDOW_MS
-            val recentLimit = minOf(RECENT_SLOTS, MAX_SKILLS_IN_PROMPT - picked.size).coerceAtLeast(0)
-            enabled.asSequence()
-                .filter { it.updatedAt > cutoff && it.id !in picked }
-                .sortedByDescending { it.updatedAt }
-                .take(recentLimit)
-                .forEach { picked.putIfAbsent(it.id, it) }
-            // Priority 3: fill remaining slots by useCount (desc)
-            if (picked.size < MAX_SKILLS_IN_PROMPT) {
-                val remaining = MAX_SKILLS_IN_PROMPT - picked.size
-                enabled.asSequence()
-                    .filter { it.id !in picked }
-                    .sortedByDescending { it.useCount }
-                    .take(remaining)
-                    .forEach { picked.putIfAbsent(it.id, it) }
-            }
-            selected = picked.values.toList()
-            hasMore = total > selected.size
-        }
-
-        val xml = buildString {
-            append("<available_skills>\n")
-            for (skill in selected) {
-                var desc = skill.description
-                if (desc.length > MAX_SKILL_DESC_LENGTH) {
-                    desc = desc.substring(0, MAX_SKILL_DESC_LENGTH) + "…"
-                }
-                append("  <skill>\n")
-                append("    <name>").append(escapeXml(skill.name)).append("</name>\n")
-                append("    <description>").append(escapeXml(desc)).append("</description>\n")
-                append("    <path>/var/minis/skills/").append(skill.id).append("/SKILL.md</path>\n")
-                append("  </skill>\n")
-            }
-            append("</available_skills>")
-        }
-
-        return buildString {
-            append("Skills:\n")
-            append("Reusable instruction sets stored at /var/minis/skills/<name>/SKILL.md. Read the SKILL.md file to load full instructions before using a skill.\n\n")
-            append(xml)
-            if (hasMore) {
-                val selectedIds = selected.mapTo(HashSet(selected.size)) { it.id }
-                val omitted = enabled.filter { it.id !in selectedIds }
-                val maxUndisclosed = (100 - selected.size).coerceAtLeast(0)
-                val names = omitted.take(maxUndisclosed).joinToString(", ") { it.name }
-                append("\n\n")
-                append(omitted.size).append(" more skills not shown above: ").append(names)
-                append(". List /var/minis/skills/ or grep to search all.")
-            }
-        }
+        return SkillPromptFragment.build(enabled, System.currentTimeMillis())
     }
 
     /**
@@ -1490,11 +1429,6 @@ class SkillRepository(private val context: Context) {
         name.lowercase()
             .replace(Regex("[^a-z0-9]+"), "-")
             .trim('-')
-
-    private fun escapeXml(text: String): String =
-        text.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
 
     // -- Database Helper --
 

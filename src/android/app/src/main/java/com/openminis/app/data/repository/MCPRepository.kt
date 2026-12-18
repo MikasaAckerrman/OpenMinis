@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
+import com.openminis.app.data.PromptFragmentCap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,9 +39,16 @@ class MCPRepository(private val context: Context) {
         private const val TAG = "MCPRepository"
         private const val DB_NAME = "mcp.db"
         private const val DB_VERSION = 1
-        private const val MAX_MCPS_IN_PROMPT = 20
+
+        /**
+         * [P-16] Prompt caps: at most 10 servers and at most 3 000 chars for
+         * the whole fragment (note included). 20 used to let heavy-install
+         * exceed the 25K-token constant-start target together with 20 skills.
+         */
+        const val MAX_MCPS_IN_PROMPT = 10
         // Reuse the skill description cap so MCP notes truncate identically.
-        private const val MAX_NOTE_LENGTH = 200
+        const val MAX_NOTE_LENGTH = 200
+        const val MAX_MCP_FRAGMENT_CHARS = 3_000
     }
 
     // -- Data Types --
@@ -171,7 +179,9 @@ class MCPRepository(private val context: Context) {
             }
             idx++
         }
-        val sorted = out.sortedByDescending { it.createdAt }
+        val sorted = out.sortedWith(
+            compareByDescending<MCPServerConfig> { it.createdAt }.thenBy { it.id },
+        )
         // Persist the freshly-assigned createdAt values once so subsequent reads
         // are stable. Pass the list explicitly — _servers.value isn't updated
         // until load() returns this.
@@ -407,7 +417,9 @@ class MCPRepository(private val context: Context) {
         // Merge: overwrite same-name entries, keep the rest.
         val incomingIds = parsed.mapTo(HashSet()) { it.id }
         _servers.value = _servers.value.filter { it.id !in incomingIds } + parsed
-        _servers.value = _servers.value.sortedByDescending { it.createdAt }
+        _servers.value = _servers.value.sortedWith(
+            compareByDescending<MCPServerConfig> { it.createdAt }.thenBy { it.id },
+        )
         save()
         Log.i(TAG, "Imported ${parsed.size} MCP server(s)")
         return parsed
@@ -449,11 +461,16 @@ class MCPRepository(private val context: Context) {
 
     /**
      * Build the system-prompt fragment disclosing enabled MCP servers, Top
-     * [MAX_MCPS_IN_PROMPT] sorted by recent-add (createdAt desc — Android has
-     * no server-side use tracking; the CLI owns invocation). Notes are
-     * truncated at [MAX_NOTE_LENGTH] to match the skill description cap.
-     * Returns null when the session has no enabled servers. Format per the
-     * feature design doc §6a.
+     * [MAX_MCPS_IN_PROMPT] sorted by recent-add (createdAt desc, id asc
+     * tiebreak — Android has no server-side use tracking; the CLI owns
+     * invocation). Notes are truncated at [MAX_NOTE_LENGTH] to match the
+     * skill description cap. Returns null when the session has no enabled
+     * servers. Format per the feature design doc §6a.
+     *
+     * [P-16] Deterministic and bounded: selected servers are emitted in id
+     * order (byte-identical prompt prefix across calls/instances) and the
+     * whole fragment is capped at [MAX_MCP_FRAGMENT_CHARS] chars including
+     * the truncation note.
      */
     /**
      * [W1-overrides-batch] ONE query for the session's MCP overrides
@@ -486,12 +503,14 @@ class MCPRepository(private val context: Context) {
                     else -> server.enabled
                 }
             }
-            .sortedByDescending { it.createdAt }
+            .sortedWith(compareByDescending<MCPServerConfig> { it.createdAt }.thenBy { it.id })
         if (enabled.isEmpty()) return null
 
-        val selected = enabled.take(MAX_MCPS_IN_PROMPT)
+        // [P-16] Top-N selection is recent-add; emission order is id so the
+        // prompt bytes do not depend on store iteration order or clock ties.
+        val selected = enabled.take(MAX_MCPS_IN_PROMPT).sortedBy { it.id }
 
-        return buildString {
+        val fragment = buildString {
             append("Available MCP Servers (use minis-mcp-cli to discover and call):\n")
             for (s in selected) {
                 var note = s.note ?: ""
@@ -508,6 +527,11 @@ class MCPRepository(private val context: Context) {
             // localized; wording must match iOS verbatim.
             append("When adding or modifying an MCP server config (via minis-mcp-cli add / the UI), use \$\$VARNAME in env/headers/url values as a placeholder resolved at runtime from the system/App environment variables — do not hardcode secrets; reference an existing App environment variable as \$\$NAME.")
         }
+        return PromptFragmentCap.cap(
+            fragment,
+            MAX_MCP_FRAGMENT_CHARS,
+            "…(MCP server list truncated at $MAX_MCP_FRAGMENT_CHARS chars; see MCP settings for all)",
+        )
     }
 
     // -- Database Helper (session overrides only) --
