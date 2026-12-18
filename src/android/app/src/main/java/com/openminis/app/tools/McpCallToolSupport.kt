@@ -1,6 +1,7 @@
 package com.openminis.app.tools
 
 import com.openminis.app.engine.McpApprovalEnvelope
+import com.openminis.app.engine.McpApprovalPolicy
 import com.openminis.app.engine.McpPoolKey
 import com.openminis.app.engine.McpRecoveryPolicy
 import com.openminis.app.engine.McpWaitLatch
@@ -96,11 +97,24 @@ private fun mcpCheckServerAllowed(
         )
     }
 
-internal fun mcpFailureCode(res: ToolExecutionResult): ToolErrorCode {
-    if (res.success) return res.errorCode ?: ToolErrorCode.MCP_ERROR
-    val parsed = McpRecoveryPolicy.parseCliError(res.output)
-    return res.errorCode ?: McpRecoveryPolicy.toolErrorCode(parsed) ?: ToolErrorCode.MCP_ERROR
+internal fun mcpEffectiveTimeoutSec(requestedSec: Int, timeoutMs: Long?): Int {
+    if (timeoutMs == null || timeoutMs <= 0L) return requestedSec
+    val descriptorSec = ((timeoutMs + MILLIS_PER_SECOND - 1L) / MILLIS_PER_SECOND)
+        .toInt()
+        .coerceAtLeast(MIN_TOOL_TIMEOUT_SEC)
+    return minOf(requestedSec, descriptorSec, McpApprovalPolicy.MAX_TOOL_TIMEOUT_SEC)
 }
+
+private const val MILLIS_PER_SECOND = 1_000L
+private const val MIN_TOOL_TIMEOUT_SEC = 5
+
+internal fun mcpFailureCode(res: ToolExecutionResult): ToolErrorCode? =
+    if (res.success) {
+        null
+    } else {
+        val parsed = McpRecoveryPolicy.parseCliError(res.output)
+        res.errorCode ?: McpRecoveryPolicy.toolErrorCode(parsed) ?: ToolErrorCode.MCP_ERROR
+    }
 
 internal fun mcpModelResult(
     res: ToolExecutionResult,

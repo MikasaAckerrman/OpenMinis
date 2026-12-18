@@ -161,7 +161,7 @@ def _oauth_file_lock(server_name, timeout=OAUTH_LOCK_TIMEOUT_SECONDS):
     fcntl.flock is per open file description, so both threads and separate
     guest processes contend on the same lock file; callers fail closed."""
     if fcntl is None:
-        yield True
+        yield False
         return
     fd = None
     try:
@@ -400,7 +400,14 @@ class HTTPTransport:
                 raise
             self._session_id = None
             self.initialize()
-            return self._post(method, params)
+            try:
+                return self._post(method, params)
+            except MCPError as second:
+                if second.code == "SESSION_EXPIRED":
+                    raise MCPError(
+                        "CONNECTION_ERROR", second.message,
+                        status=second.status, retryable=False)
+                raise
 
     def list_tools(self):
         result = self._request("tools/list")

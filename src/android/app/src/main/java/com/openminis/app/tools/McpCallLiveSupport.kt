@@ -70,7 +70,10 @@ private suspend fun mcpAfterLiveCheck(
                 argv.add("--input")
                 argv.add(toolArgs)
             }
-            val res = ctx.runner(argv, ctx.timeoutSec)
+            val effectiveTimeout = mcpEffectiveTimeoutSec(
+                ctx.timeoutSec, decision.descriptor.timeoutMs,
+            )
+            val res = ctx.runner(argv, effectiveTimeout)
             mcpRememberLiveCatalog(server, liveOutput, res.success, ctx)
             if (!res.success) McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
             mcpModelResult(res, ctx.cap)

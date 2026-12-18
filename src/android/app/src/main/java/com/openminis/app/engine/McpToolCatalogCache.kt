@@ -104,7 +104,7 @@ class McpToolCatalogCache(
             }
             // Touch the access-order map so LRU eviction keeps this entry.
             entries[key] = entry
-            entry.catalog
+            cloneCatalog(entry.catalog)
         }
 
     fun put(
@@ -190,6 +190,15 @@ class McpToolCatalogCache(
         fun clearAllForTests() = DEFAULT.clearAllForTests()
     }
 }
+
+private fun cloneCatalog(catalog: McpCachedCatalog): McpCachedCatalog =
+    McpCachedCatalog(
+        snapshot = McpToolsSnapshot(LinkedHashMap(catalog.snapshot.tools), catalog.snapshot.digest),
+        sanitized = LinkedHashMap(catalog.sanitized),
+        rawOutput = catalog.rawOutput,
+        storedAtMs = catalog.storedAtMs,
+        bytes = catalog.bytes,
+    )
 
 private fun estimateCatalogBytes(
     rawOutput: String,

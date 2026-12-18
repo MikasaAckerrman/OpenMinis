@@ -59,14 +59,9 @@ object McpApprovalPolicy {
         val needsApproval = alwaysAsk || classification != McpToolClassification.READ_ONLY
         val budgetExhausted = remainingBudgetChars != null && remainingBudgetChars <= 0
         return when {
+            budgetExhausted -> deferredEnvelope("MCP result budget exhausted")
             !needsApproval -> McpApprovalEnvelope.allow()
-            !approvalAvailable || budgetExhausted -> deferredEnvelope(
-                if (!approvalAvailable) {
-                    "approval channel unavailable"
-                } else {
-                    "MCP result budget exhausted"
-                },
-            )
+            !approvalAvailable -> deferredEnvelope("approval channel unavailable")
             else -> McpApprovalEnvelope(
                 verdict = McpApprovalVerdict.REQUIRE_APPROVAL,
                 requiresApproval = true,
