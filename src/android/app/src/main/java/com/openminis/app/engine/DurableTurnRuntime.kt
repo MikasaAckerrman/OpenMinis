@@ -1,5 +1,7 @@
 package com.openminis.app.engine
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * [P-27] Couples the explicit [TurnMachine] with the durable [TurnJournal].
  *
@@ -15,7 +17,9 @@ class DurableTurnRuntime(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private var machine: TurnMachine = TurnMachine.start(turnId, sessionId)
-    private val intents = LinkedHashMap<String, ToolIntentRecord>()
+    // [P-28 follow-up] written by parallel tool coroutines and read by the
+    // collector thread; ConcurrentHashMap removes the in-memory data race.
+    private val intents = ConcurrentHashMap<String, ToolIntentRecord>()
 
     val phase: TurnPhase get() = machine.phase
 

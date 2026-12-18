@@ -4,6 +4,8 @@ import android.util.Base64
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.LLMError
+import com.openminis.app.data.model.LLMFailureCode
+import com.openminis.app.provider.StreamIdleTimeout
 import com.openminis.app.provider.applyUserAgentOverride
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
@@ -13,6 +15,8 @@ import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.LLMUsage
 import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.LLMProvider
+import com.openminis.app.provider.cancelQuietly
+import com.openminis.app.provider.closeQuietly
 import com.openminis.app.provider.safeOptString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +71,8 @@ class GeminiProvider(
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.MINUTES)
+        // [P-28] Per-chunk idle timeout replaces the 10-minute read timeout.
+        .readTimeout(StreamIdleTimeout.DEFAULT_IDLE_MS, TimeUnit.MILLISECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         // [T-stale-conn-ping] h2 keep-alive ping so a silently-dropped idle
         // connection is detected in ~15s instead of hanging the TTFB watchdog.
@@ -169,8 +174,8 @@ class GeminiProvider(
             .applyUserAgentOverride(null)
             .build()
 
+        val call = client.newCall(request)
         val response = run {
-            val call = client.newCall(request)
             // [T-android-stale-conn-proactive] TTFB watchdog — bounds ONLY the
             // header phase; see GEMINI_STREAM_TTFB_TIMEOUT_MS.
             val ttfbTimedOut = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -211,6 +216,7 @@ class GeminiProvider(
                 if (ttfbTimedOut.get()) {
                     throw LLMError.TransientError(
                         "no response from server (${GEMINI_STREAM_TTFB_TIMEOUT_MS / 1000}s) — check network/proxy",
+                        LLMFailureCode.TIMEOUT,
                     )
                 }
                 throw e
@@ -281,7 +287,7 @@ class GeminiProvider(
             response.close()
         }
         channel.close()
-        awaitClose()
+        awaitClose { call.cancelQuietly(); response.closeQuietly() }
     }
 
     private fun buildRequestBody(
@@ -650,6 +656,7 @@ class GeminiProvider(
             ) {
                 return LLMError.ProviderError(
                     com.openminis.app.provider.ContentFilterDetection.describe(body),
+                    LLMFailureCode.CONTENT_FILTER,
                 )
             }
             return LLMError.TransientError(message)

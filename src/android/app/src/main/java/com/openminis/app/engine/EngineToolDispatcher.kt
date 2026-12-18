@@ -256,11 +256,13 @@ private fun applyResultBudget(
         errorCode = outcome.errorCode,
         budget = budget,
     )
+    // [P-28 follow-up] Merge with a per-tool cap that already truncated the
+    // outcome instead of overwriting its full-length metadata.
     return outcome.copy(
         output = envelope.output,
         artifactPath = envelope.artifactPath ?: outcome.artifactPath,
-        truncated = envelope.truncated,
-        originalChars = envelope.originalChars,
+        truncated = outcome.truncated || envelope.truncated,
+        originalChars = maxOf(outcome.originalChars, envelope.originalChars),
     )
 }
 

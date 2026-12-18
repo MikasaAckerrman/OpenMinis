@@ -2,6 +2,7 @@ package com.openminis.app.engine
 
 import com.openminis.app.data.ContextBreakdown
 import com.openminis.app.data.model.AgentToolDefinition
+import com.openminis.app.data.model.LLMFailureCode
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -86,16 +87,27 @@ sealed interface StreamEvent {
     ) : StreamEvent
 
     /**
+     * [P-28] The provider's normalized finish reason (`stop`, `length`,
+     * `max_tokens`, `tool_calls`, ...), emitted before [Done] when known.
+     * The loop uses it for [com.openminis.app.provider.OutputLimitPolicy]
+     * continuation; legacy fakes that only emit [Done] keep reason=null.
+     */
+    data class FinishReason(val reason: String?) : StreamEvent
+
+    /**
      * [B42-network-retry] The stream died. [transient] is the gateway's
      * cause classification ([NetworkRetryPolicy.isTransientCause]) — the
      * engine loop auto-retries the round only for the transport class and
      * only before any tool was dispatched, so the verdict must ride the
      * event: by the time the loop sees it, the original throwable is gone.
+     * [P-28] adds the closed [code] and the server's Retry-After hint.
      */
     data class Failure(
         val message: String,
         val recoverable: Boolean,
         val transient: Boolean = false,
+        val code: LLMFailureCode = LLMFailureCode.UNKNOWN,
+        val retryAfterMs: Long? = null,
     ) : StreamEvent
     object Done : StreamEvent
 }

@@ -1,5 +1,7 @@
 package com.openminis.app.engine
 
+import java.util.Random
+
 /** [P-27] Optional engine-loop seams kept in one object (constructor stays small). */
 data class EngineLoopOptions(
     /** Durable journal for persist-before-effect + cold resume. */
@@ -13,4 +15,12 @@ data class EngineLoopOptions(
     /** Unified result budget/preview/artifact applied to executor output. */
     val resultBudget: ToolResultBudget = ToolResultBudget.UNLIMITED,
     val clock: () -> Long = System::currentTimeMillis,
+    /** [P-28] Random spread around the retry ladder; 0.0 keeps waits exact. */
+    val retryJitterFraction: Double = NetworkRetryPolicy.JITTER_FRACTION,
+    /** [P-28] Jitter source; tests inject a seeded generator. */
+    val retryRandom: Random = Random(),
+    /** [P-28] True when the caller has another group provider to hand over to. */
+    val fallbackAvailable: Boolean = false,
+    /** [P-28] Group fallback strategy `always`. */
+    val fallbackStrategyAlways: Boolean = false,
 )

@@ -3,6 +3,8 @@ package com.openminis.app.engine
 import com.openminis.app.data.ContextBreakdown
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.AgentToolDefinition
+import com.openminis.app.data.model.LLMError
+import com.openminis.app.data.model.LLMFailureCode
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.LLMStreamChunk.ThinkingDelta
@@ -19,7 +21,7 @@ import com.openminis.app.provider.LLMProvider
 import com.openminis.app.data.model.ThinkingLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.transform
 import org.json.JSONObject
 
 /**
@@ -157,8 +159,11 @@ class ProviderModelGateway(
             thinkingLevel = thinkingLevel,
             imageParts = imageParts,
         )
-            .mapNotNull(::toStreamEvent)
+            .transform { chunk ->
+                for (event in toStreamEvents(chunk)) emit(event)
+            }
             .catch { cause ->
+                val code = LLMError.failureCodeOf(cause)
                 emit(
                     StreamEvent.Failure(
                         message = cause.message ?: cause.javaClass.simpleName,
@@ -166,7 +171,10 @@ class ProviderModelGateway(
                         // [B42-network-retry] The loop can only retry what it can
                         // classify — the original throwable dies in this catch,
                         // so the transport verdict rides the event itself.
-                        transient = NetworkRetryPolicy.isTransientCause(cause),
+                        // [P-28] The closed code and Retry-After hint ride too.
+                        transient = NetworkRetryPolicy.isTransientCause(cause) || code.retryable,
+                        code = code,
+                        retryAfterMs = (cause as? LLMError.RateLimited)?.retryAfterMs,
                     ),
                 )
             }
@@ -238,6 +246,14 @@ class ProviderModelGateway(
      * the engine loop does not consume; their handling lives in the
      * persistence seam (M10), never as synthetic stream events.
      */
+    internal fun toStreamEvents(chunk: LLMStreamChunk): List<StreamEvent> = when (chunk) {
+        is Finished -> listOf(
+            StreamEvent.FinishReason(chunk.stopReason),
+            StreamEvent.Done,
+        )
+        else -> listOfNotNull(toStreamEvent(chunk))
+    }
+
     internal fun toStreamEvent(chunk: LLMStreamChunk): StreamEvent? = when (chunk) {
         is Text -> StreamEvent.TextDelta(chunk.text)
         is ThinkingDelta -> StreamEvent.ReasoningDelta(chunk.text)
@@ -256,7 +272,7 @@ class ProviderModelGateway(
             chunk.usage.cacheReadInputTokens ?: 0,
             chunk.usage.cacheCreationInputTokens ?: 0,
         )
-        is Finished -> StreamEvent.Done
+        is Finished -> null
         is ReasoningContent, is MediaAttachment, is Started -> null
     }
 

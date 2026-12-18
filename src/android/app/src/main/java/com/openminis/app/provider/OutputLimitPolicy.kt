@@ -5,7 +5,8 @@ package com.openminis.app.provider
  * AUTO-EXTENSION contract (user decision 23.09.2026): hitting the output
  * limit mid-answer must CONTINUE seamlessly — the partial answer stays,
  * the model resumes exactly at the cut — instead of dying behind an error
- * banner that the user has to resume by hand.
+ * banner that the user has to resume by hand. [P-28] EngineAgentLoop wires
+ * this policy to `finish_reason=length` with at most 3 continuations.
  */
 object OutputLimitPolicy {
     private val limitReasons = setOf(

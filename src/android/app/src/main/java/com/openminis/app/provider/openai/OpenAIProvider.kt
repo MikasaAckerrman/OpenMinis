@@ -152,7 +152,6 @@ class OpenAIProvider private constructor(
          * on the older client). Shared constant so future bumps touch one place.
          */
         private const val CODEX_CLIENT_VERSION = "0.144.1"
-
         /**
          * [T-android-stale-conn-retry-hang] Streaming time-to-first-byte
          * budget: response HEADERS must arrive within this window. Does NOT
@@ -217,7 +216,6 @@ class OpenAIProvider private constructor(
      * persisted. Values are raw JSON (String/Number/Boolean/JSONObject/JSONArray).
      */
     var imageExtraBody: Map<String, Any?> = emptyMap()
-
     /**
      * Extra HTTP headers merged into the /images/generations request (added, not
      * replacing the ctor extraHeaders). Per-call, never persisted.
@@ -244,7 +242,6 @@ class OpenAIProvider private constructor(
      * Mirrors iOS OpenAIProvider.chatExtraBody.
      */
     var chatExtraBody: Map<String, Any?> = emptyMap()
-
     /**
      * Extra HTTP headers merged into chat/completions and /responses requests,
      * applied AFTER the default set → same-name REPLACE semantics over every
@@ -365,8 +362,8 @@ class OpenAIProvider private constructor(
         return apiKey ?: throw LLMError.InvalidApiKey()
     }
 
-    // T-android-openai-codex-timeout: bump readTimeout 180s → 600s to
-    // match iOS. T171 had cut it to 180s on the theory that GPT-5.x
+    // T-android-openai-codex-timeout: [P-28] readTimeout matches iOS at 300s,
+    // also enforced per-chunk; T171's 180s cut rested on the theory that GPT-5.x
     // thinking warm-up tops out around 60-90s, but the Codex Responses
     // OAuth path on gpt-5.5 with a real-world agent body (440KB, 20
     // messages, 8 tools) routinely sits silent on the SSE stream for
@@ -377,8 +374,8 @@ class OpenAIProvider private constructor(
     // The 180s cap turned that normal reasoning silence into a hard
     // SocketTimeoutException (observed in 0.10-preview, log file
     // minis-2026-05-27.log around 13:28 — 3:00 of silence then trip).
-    // Going back to 600s leaves room for the longest realistic
-    // reasoning bursts; the cancel-race concern T171 hedged against
+    // [P-28] 300s covers the 3:10 reasoning silence and per-chunk idle
+    // timeout enforces it; the cancel-race concern T171 hedged against
     // (OkHttp call.cancel() racing a thread inside execute()) is
     // covered by the outer coroutine cancellation chain — Job.cancel
     // propagates down through the agent loop and the socket gets
@@ -397,7 +394,7 @@ class OpenAIProvider private constructor(
     // identity hash so concurrent streams can be disambiguated.
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(600, TimeUnit.SECONDS)
+        .readTimeout(com.openminis.app.provider.StreamIdleTimeout.DEFAULT_IDLE_MS, TimeUnit.MILLISECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         // [T-dns-pin] Mobile CGNAT resolvers are slow and lossy for the
         // API hosts we talk to (measured: dashscope 34/48 lookups >300ms,
@@ -760,6 +757,7 @@ class OpenAIProvider private constructor(
             if (ttfbTimedOut.get()) {
                 throw LLMError.TransientError(
                     "no response from server (${STREAM_TTFB_TIMEOUT_MS / 1000}s) — check network/proxy",
+                    com.openminis.app.data.model.LLMFailureCode.TIMEOUT,
                 )
             }
             throw e
@@ -1386,7 +1384,8 @@ class OpenAIProvider private constructor(
                 LLMError.TransientError(
                     "Stream ended after $sseEventCount events / $contentLen chars " +
                         "without finish_reason, response.completed or [DONE] — " +
-                        "probable server-side stream truncation"
+                        "probable server-side stream truncation",
+                    com.openminis.app.data.model.LLMFailureCode.STREAM_TRUNCATED,
                 ),
             )
         }
@@ -3289,6 +3288,7 @@ class OpenAIProvider private constructor(
             ) {
                 return LLMError.ProviderError(
                     com.openminis.app.provider.ContentFilterDetection.describe(body),
+                    com.openminis.app.data.model.LLMFailureCode.CONTENT_FILTER,
                 )
             }
             // 503 with permanent failure indicators → ProviderError (trigger group fallback)

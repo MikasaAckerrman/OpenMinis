@@ -1,5 +1,7 @@
 package com.openminis.app.engine
 
+import com.openminis.app.data.model.LLMFailureCode
+
 /**
  * [T-engine-events] Everything the agent loop can emit during a turn.
  *
@@ -73,6 +75,11 @@ sealed interface AgentEvent {
         val outputTokens: Int,
         val cacheReadTokens: Int = 0,
         val cacheWriteTokens: Int = 0,
+        /**
+         * [P-28] True for a failed/empty attempt: accounting records the
+         * failed usage slot (`usage=failed`) instead of silently dropping it.
+         */
+        val failed: Boolean = false,
     ) : AgentEvent
 
     /** PLAN mode: the agent finished exploring and presents its plan. */
@@ -82,7 +89,14 @@ sealed interface AgentEvent {
     data class TurnFinished(val reason: String) : AgentEvent
 
     /** The turn failed. [recoverable] — a retry may succeed (network class). */
-    data class Error(val message: String, val recoverable: Boolean) : AgentEvent
+    data class Error(
+        val message: String,
+        val recoverable: Boolean,
+        /** [P-28] Closed failure taxonomy code for retry/fallback/UI decisions. */
+        val code: LLMFailureCode? = null,
+        /** [P-28] FallbackDecision verdict: another provider may recover this turn. */
+        val fallbackSuggested: Boolean = false,
+    ) : AgentEvent
 
     /**
      * [B42-network-retry] A transient transport failure killed this round's
@@ -99,6 +113,8 @@ sealed interface AgentEvent {
         val maxRetries: Int,
         val waitMs: Long,
         val cause: String,
+        /** [P-28] Closed failure taxonomy code of the retried attempt. */
+        val code: LLMFailureCode? = null,
     ) : AgentEvent {
         /**
          * The one-line status the UI shows during the backoff wait.

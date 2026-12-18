@@ -4,11 +4,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import com.openminis.app.data.ContextNative
 import com.openminis.app.data.ContextNativeMode
 import com.openminis.app.data.ContextWindowBudget
 import com.openminis.app.data.LiveDietMode
+import com.openminis.app.data.model.LLMFailureCode
 import com.openminis.app.logging.AppLogger
+import com.openminis.app.provider.OutputLimitPolicy
 
 /**
  * [T-m7-agent-loop] The engine-side agent loop (M7 slice 4) — the round
@@ -106,6 +109,8 @@ class EngineAgentLoop(
         )
         runtime.start()
         var round = 0
+        // [P-28] Output-limit continuations spent on this turn (max 3).
+        var outputExtensionCount = 0
         // [Pressure] Context fullness per round: the provider's last measured
         // input tokens + an estimate of what the turn appended since. Log-only
         // (TurnPressure), nothing here reads it.
@@ -224,6 +229,13 @@ class EngineAgentLoop(
             // RoundRetrying event (revert + transient status).
             var streamFailure: StreamEvent.Failure? = null
             var attempt = 0
+            // [P-28] Per-round attempt state: visible-output retry boundary,
+            // text repetition guard, finish reason and empty-stream budget.
+            var hasVisibleOutput = false
+            var textGuard = TextRepetitionGuard()
+            var repetitionFinding: TextRepetitionFinding? = null
+            var finishReason: String? = null
+            var emptyRetryUsed = 0
             // [F1-context-wire] Build the diet view ONCE per round and measure
             // exactly the list that will ride. [Context], [Wire] and
             // [Pressure] share ONE TurnWireStats pass over the OUTBOUND list.
@@ -294,6 +306,10 @@ class EngineAgentLoop(
             )
             attemptLoop@ while (true) {
                 streamFailure = null
+                finishReason = null
+                repetitionFinding = null
+                hasVisibleOutput = false
+                textGuard = TextRepetitionGuard()
                 runtime.phase(TurnPhase.AWAITING_MODEL)
                 // [T-engine-maxtokens-parity] production budget from the driver
                 // (default 8192 for headless callers) — see TurnInput.maxTokens.
@@ -304,18 +320,25 @@ class EngineAgentLoop(
                 // structured scope ([T-m12-cancel-semantics] preserved).
                 coroutineScope {
                     val scope = this
-                    gateway.stream(outboundHistory.toList(), schema, maxTokens = input.maxTokens)
-                        .collect { event ->
-                            when (event) {
-                                is StreamEvent.TextDelta -> {
-                                    if (streamFailure == null) {
-                                        // [T-output-arrows] Collapse the arrow-run degeneration
-                                        // before it reaches the user and the saved message.
-                                        val clean = OutputSanitizer.sanitizeArrows(event.text)
-                                        turnText.append(clean)
-                                        send(AgentEvent.TextDelta(clean))
-                                    }
-                                }
+                    val collector = launch {
+                        try {
+                            gateway.stream(outboundHistory.toList(), schema, maxTokens = input.maxTokens)
+                                .collect { event ->
+                                    when (event) {
+                                        is StreamEvent.TextDelta -> {
+                                            if (streamFailure == null) {
+                                                // [T-output-arrows] Collapse the arrow-run degeneration
+                                                // before it reaches the user and the saved message.
+                                                val clean = OutputSanitizer.sanitizeArrows(event.text)
+                                                val finding = textGuard.accept(clean)
+                                                if (finding != null) {
+                                                    throw RepetitionLoopAbort(finding)
+                                                }
+                                                turnText.append(clean)
+                                                if (clean.isNotBlank()) hasVisibleOutput = true
+                                                send(AgentEvent.TextDelta(clean))
+                                            }
+                                        }
                             // Progressive surfaces pass straight through: the
                             // consumer renders reasoning/arg-echo UI exactly as
                             // the ViewModel loop does today — the engine never
@@ -337,6 +360,7 @@ class EngineAgentLoop(
                                     val loop = reasoningWatch.accept(event.text)
                                     if (loop == null) {
                                         turnReasoning.append(event.text)
+                                        if (event.text.isNotBlank()) hasVisibleOutput = true
                                         send(AgentEvent.ThinkingDelta(event.text))
                                     } else if (!reasoningDegenerate) {
                                         reasoningDegenerate = true
@@ -463,34 +487,73 @@ class EngineAgentLoop(
                                 // the post-scope state.
                                 streamFailure = event
                             StreamEvent.Done -> Unit
+                            is StreamEvent.FinishReason -> {
+                                if (streamFailure == null) finishReason = event.reason
+                            }
+                                    }
+                                }
+                        } catch (e: RepetitionLoopAbort) {
+                            repetitionFinding = e.finding
                         }
                     }
+                    collector.join()
+                }
+                val repetition = repetitionFinding
+                if (repetition != null && streamFailure == null) {
+                    // [P-28] A degenerate repeatable tail is discarded and the
+                    // request re-issued (ZCode repetition-loop contract).
+                    val message = "model output degenerated into a repetition loop in text " +
+                        "(compression=${repetition.compressionRatio}): " +
+                        repetition.preview.replace('\n', ' ')
+                    AppLogger.warning("Engine", message)
+                    streamFailure = StreamEvent.Failure(
+                        message = message,
+                        recoverable = true,
+                        transient = true,
+                        code = LLMFailureCode.MODEL_REPETITION_LOOP,
+                    )
                 }
                 val sf = streamFailure
                 if (sf == null) break@attemptLoop
-                if (NetworkRetryPolicy.shouldRetry(
-                        transient = sf.transient,
+                val decision = TurnFailurePolicy.decide(
+                    failure = sf,
+                    context = TurnFailureContext(
                         attempt = attempt,
+                        emptyAttempt = emptyRetryUsed,
                         toolsDispatched = dispatcher.hasDispatchedTools,
-                    )
-                ) {
+                        visibleOutput = hasVisibleOutput,
+                        fallbackAvailable = options.fallbackAvailable,
+                        strategyAlways = options.fallbackStrategyAlways,
+                        jitterFraction = options.retryJitterFraction,
+                        random = options.retryRandom,
+                    ),
+                )
+                if (decision.action == TurnFailureAction.RETRY) {
                     // [W2-39] A retry after a connection-level failure must
                     // not reuse the dead pooled socket; the gateway decides
                     // (production evicts the shared pool, fakes no-op).
-                    gateway.onTransientRetry(sf.message ?: "")
-                    attempt++
-                    val waitMs = NetworkRetryPolicy.waitMsForAttempt(attempt)
+                    gateway.onTransientRetry(sf.message)
+                    if (decision.usageFailed) {
+                        send(AgentEvent.Usage(0, 0, failed = true))
+                    }
+                    val code = TurnFailurePolicy.effectiveCode(sf)
+                    if (code == LLMFailureCode.EMPTY_RESPONSE) {
+                        emptyRetryUsed = decision.retryAttempt
+                    } else {
+                        attempt = decision.retryAttempt
+                    }
                     onEngineEvent(
-                        "[Retry] transient stream failure (round=$round, attempt=$attempt/" +
-                            "${NetworkRetryPolicy.MAX_RETRIES}, wait=${waitMs}ms): " +
-                            "${sf.message?.take(160)}",
+                        "[Retry] ${code.reason} (round=$round, attempt=${decision.retryAttempt}/" +
+                            "${decision.maxRetries}, wait=${decision.waitMs}ms): " +
+                            sf.message.take(160),
                     )
                     send(
                         AgentEvent.RoundRetrying(
-                            attempt = attempt,
-                            maxRetries = NetworkRetryPolicy.MAX_RETRIES,
-                            waitMs = waitMs,
+                            attempt = decision.retryAttempt,
+                            maxRetries = decision.maxRetries,
+                            waitMs = decision.waitMs,
                             cause = sf.message,
+                            code = code,
                         ),
                     )
                     // Void the failed attempt's accumulators — the retried
@@ -506,10 +569,18 @@ class EngineAgentLoop(
                     deferredCalls.clear()
                     deferredStarted = false
                     dispatcher.resetForRetry()
-                    kotlinx.coroutines.delay(waitMs)
+                    if (decision.waitMs > 0L) kotlinx.coroutines.delay(decision.waitMs)
                     continue@attemptLoop
                 }
-                failure = AgentEvent.Error(sf.message, sf.recoverable)
+                if (decision.usageFailed) {
+                    send(AgentEvent.Usage(0, 0, failed = true))
+                }
+                failure = AgentEvent.Error(
+                    message = sf.message,
+                    recoverable = decision.recoverable,
+                    code = TurnFailurePolicy.effectiveCode(sf),
+                    fallbackSuggested = decision.fallbackSuggested,
+                )
                 break@attemptLoop
             }
             failure?.let {
@@ -518,7 +589,38 @@ class EngineAgentLoop(
                 return@channelFlow
             }
 
+            val reachedOutputLimit = OutputLimitPolicy.reachedLimit(finishReason)
             if (pendingCalls.isEmpty()) {
+                if (reachedOutputLimit) {
+                    val nextExtension = outputExtensionCount + 1
+                    if (nextExtension <= OutputLimitPolicy.MAX_AUTO_EXTENSIONS) {
+                        // [P-28] Continue the same turn with an explicit
+                        // user continuation prompt; no tool is dispatched for
+                        // the truncated round and the 4th limit ends the turn.
+                        outputExtensionCount = nextExtension
+                        workingHistory.add(
+                            EngineMessage(
+                                role = EngineRole.ASSISTANT,
+                                text = turnText.toString(),
+                                reasoningContent = turnReasoning.toString().ifEmpty { null },
+                            ),
+                        )
+                        workingHistory.add(
+                            EngineMessage(
+                                role = EngineRole.USER,
+                                text = OutputLimitPolicy.continuationPrompt(nextExtension),
+                            ),
+                        )
+                        onEngineEvent(
+                            "[Continuation] round=$round extension=$nextExtension/" +
+                                "${OutputLimitPolicy.MAX_AUTO_EXTENSIONS} finish_reason=length",
+                        )
+                        continue
+                    }
+                    runtime.complete()
+                    send(AgentEvent.TurnFinished("length"))
+                    return@channelFlow
+                }
                 runtime.complete()
                 send(AgentEvent.TurnFinished("stop"))
                 return@channelFlow
@@ -602,3 +704,8 @@ class EngineAgentLoop(
         const val DEFAULT_TURN_ID_PREFIX = "session-turn:"
     }
 }
+
+/** Internal control flow: stop the current provider stream on repetition. */
+private class RepetitionLoopAbort(
+    val finding: TextRepetitionFinding,
+) : RuntimeException("model repetition loop")

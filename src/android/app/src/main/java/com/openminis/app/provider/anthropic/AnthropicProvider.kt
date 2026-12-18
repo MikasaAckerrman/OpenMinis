@@ -14,6 +14,8 @@ import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.ImageBudget
 import com.openminis.app.provider.LLMProvider
 import com.openminis.app.provider.applyUserAgentOverride
+import com.openminis.app.provider.cancelQuietly
+import com.openminis.app.provider.closeQuietly
 import com.openminis.app.provider.safeOptString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +85,7 @@ class AnthropicProvider(
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.MINUTES)
+        .readTimeout(com.openminis.app.provider.StreamIdleTimeout.DEFAULT_IDLE_MS, TimeUnit.MILLISECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         // [T-stale-conn-ping] h2 keep-alive ping so a silently-dropped idle
         // connection is detected in ~15s instead of hanging the TTFB watchdog.
@@ -161,17 +163,14 @@ class AnthropicProvider(
         // MB on long agent loops and stacked under GC pressure.
         val bodyStr = body.toString()
         val request = buildRequest(bodyStr, body)
-
         val startTime = System.currentTimeMillis()
-
         // [W1-headermap-lazy] Consumers (LLMRequestLog entries) live inside
         // BuildConfig.DEBUG blocks — build on demand instead of allocating
         // per request in release.
         fun debugHeaderMap(): Map<String, String> =
             request.headers.names().associateWith { request.headers[it] ?: "" }
-
+        val call = client.newCall(request)
         val response = run {
-            val call = client.newCall(request)
             // [T-android-stale-conn-proactive] TTFB watchdog — see companion
             // STREAM_TTFB_TIMEOUT_MS. Bounds ONLY the header phase.
             val ttfbTimedOut = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -212,6 +211,7 @@ class AnthropicProvider(
                 if (ttfbTimedOut.get()) {
                     throw LLMError.TransientError(
                         "no response from server (${STREAM_TTFB_TIMEOUT_MS / 1000}s) — check network/proxy",
+                        com.openminis.app.data.model.LLMFailureCode.TIMEOUT,
                     )
                 }
                 throw e
@@ -270,7 +270,6 @@ class AnthropicProvider(
         // no message_delta / message_stop / [DONE] — the old EOF path let the
         // accumulated fragment pass as a complete answer.
         var sawTerminalMarker = false
-
         try {
             var line: String?
             while (reader.readLine().also { line = it } != null) {
@@ -407,7 +406,8 @@ class AnthropicProvider(
                     "Stream truncated without completion marker",
                     com.openminis.app.data.model.LLMError.TransientError(
                         "Anthropic stream ended without message_delta, message_stop or [DONE] — " +
-                            "probable server-side stream truncation"
+                            "probable server-side stream truncation",
+                        com.openminis.app.data.model.LLMFailureCode.STREAM_TRUNCATED,
                     ),
                 )
             }
@@ -424,7 +424,7 @@ class AnthropicProvider(
             response.close()
         }
         channel.close()
-        awaitClose()
+        awaitClose { call.cancelQuietly(); response.closeQuietly() }
     }
 
     /**
@@ -500,7 +500,6 @@ class AnthropicProvider(
         body.put("model", model.id)
         body.put("max_tokens", maxTokens)
         body.put("stream", stream)
-
         if (temperature != null && !thinkingLevel.isEnabled && !modelRejectsTemperature(model.id)) {
             body.put("temperature", temperature)
         }
@@ -1294,6 +1293,7 @@ class AnthropicProvider(
             ) {
                 return LLMError.ProviderError(
                     com.openminis.app.provider.ContentFilterDetection.describe(body),
+                    com.openminis.app.data.model.LLMFailureCode.CONTENT_FILTER,
                 )
             }
             return LLMError.TransientError(message)

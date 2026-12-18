@@ -4,7 +4,7 @@ package com.openminis.app.engine
 
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONException
@@ -169,7 +169,15 @@ class FileTurnJournal(private val dir: File) : TurnJournal {
     private fun append(turnId: String, json: JSONObject) {
         synchronized(lock) {
             dir.mkdirs()
-            FileOutputStream(fileFor(turnId), true).use { out ->
+            val file = fileFor(turnId)
+            FileOutputStream(file, true).use { out ->
+                // [P-28 follow-up] A torn final line left by a crash has no
+                // newline; separate it so the new record is never glued onto it.
+                val needsSeparator = file.length() > 0 && RandomAccessFile(file, "r").use { raf ->
+                    raf.seek(file.length() - 1)
+                    raf.read() != '\n'.code
+                }
+                if (needsSeparator) out.write('\n'.code)
                 out.write(json.toString().toByteArray(Charsets.UTF_8))
                 out.write('\n'.code)
                 out.fd.sync()
@@ -207,14 +215,12 @@ private fun encodeIntent(type: String, record: ToolIntentRecord): JSONObject =
         put(FIELD_ARTIFACT_PATH, record.artifactPath ?: JSONObject.NULL)
     }
 
-private fun readFile(file: File): String {
-    if (!file.exists()) return ""
-    return try {
-        file.readText()
-    } catch (e: IOException) {
-        ""
-    }
-}
+/**
+ * [P-28 follow-up] Fail-closed read: an I/O error must not look like an empty
+ * journal, otherwise recovery could re-execute a side-effect intent.
+ */
+private fun readFile(file: File): String =
+    if (!file.exists()) "" else file.readText()
 
 private fun completeLines(content: String): List<String> {
     if (content.isEmpty()) return emptyList()

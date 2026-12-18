@@ -2,6 +2,7 @@ package com.openminis.app.provider
 
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.LLMError
+import com.openminis.app.data.model.LLMFailureCode
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.LLMResponse
@@ -97,7 +98,7 @@ interface LLMProvider {
     ): Flow<LLMStreamChunk> = streamMessageClamped(
         messages, systemPrompt, maxTokens, temperature, imageParts, tools,
         clampThinkingLevel(thinkingLevel),
-    ).gatedByDispatch(throttleKey)
+    ).gatedByDispatch(throttleKey).withChunkIdleTimeout()
 
     /**
      * Throttle bucket key for [LlmDispatchGate]. Provider RPM limits attach to
@@ -194,7 +195,10 @@ fun Flow<LLMStreamChunk>.failOnSilentEmptyCompletion(providerName: String): Flow
                 "(finishReason=${finishReason ?: "none"}, text=$hasVisibleText, " +
                 "tool=$hasCompletedToolCall, media=$hasMedia) — treating as transient",
         )
-        throw LLMError.TransientError(EmptyStreamPolicy.ERROR_DETAIL)
+        throw LLMError.TransientError(
+            EmptyStreamPolicy.ERROR_DETAIL,
+            LLMFailureCode.EMPTY_RESPONSE,
+        )
     }
 }
 

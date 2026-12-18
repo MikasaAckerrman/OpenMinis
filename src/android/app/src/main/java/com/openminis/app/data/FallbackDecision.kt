@@ -1,5 +1,8 @@
 package com.openminis.app.data
 
+import com.openminis.app.data.model.LLMError
+import com.openminis.app.data.model.LLMFailureCode
+
 /**
  * [T-exhausted-transient-falls-back] Should a failed turn hand over to the next
  * provider in the model group, or fail on this one?
@@ -64,6 +67,34 @@ object FallbackDecision {
         isEmptyResponse ||
         transientRetriesExhausted ||
         strategyIsAlways
+
+    /**
+     * [P-28] Closed-taxonomy overload: decisions come from [LLMFailureCode],
+     * not from message matching. Retry budget comes from the caller.
+     */
+    fun shouldFallback(
+        code: LLMFailureCode?,
+        transientRetriesExhausted: Boolean = false,
+        strategyIsAlways: Boolean = false,
+    ): Boolean = shouldFallback(
+        isRateLimit = code == LLMFailureCode.RATE_LIMITED,
+        isContentFilter = code == LLMFailureCode.CONTENT_FILTER,
+        isHttp5xxProviderError = code == LLMFailureCode.PROVIDER_ERROR,
+        isEmptyResponse = code == LLMFailureCode.EMPTY_RESPONSE,
+        transientRetriesExhausted = transientRetriesExhausted,
+        strategyIsAlways = strategyIsAlways,
+    ) || code == LLMFailureCode.INVALID_API_KEY || code == LLMFailureCode.QUOTA_EXCEEDED
+
+    /** [P-28] LLMError-typed convenience over [shouldFallback]. */
+    fun shouldFallback(
+        error: Throwable?,
+        transientRetriesExhausted: Boolean = false,
+        strategyIsAlways: Boolean = false,
+    ): Boolean = shouldFallback(
+        code = (error as? LLMError)?.code,
+        transientRetriesExhausted = transientRetriesExhausted,
+        strategyIsAlways = strategyIsAlways,
+    )
 
     /**
      * Has this turn spent its transient retry budget on the current provider?

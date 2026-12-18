@@ -1,14 +1,37 @@
 package com.openminis.app.data.model
 
 sealed class LLMError(message: String, cause: Throwable? = null) : Exception(message, cause) {
-    class InvalidApiKey(val detail: String = "") : LLMError(if (detail.isBlank()) "Invalid API key" else "Invalid API key: $detail")
-    class QuotaExceeded(val detail: String) : LLMError("Quota exceeded: $detail")
-    class NetworkError(cause: Throwable) : LLMError("Network error: ${cause.message}", cause)
-    class ProviderError(val detail: String) : LLMError("Provider error: $detail")
-    class DecodingError(cause: Throwable) : LLMError("Decoding error: ${cause.message}", cause)
-    class RateLimited(val retryAfterMs: Long? = null) : LLMError("Rate limited — please try again later")
-    class TransientError(val detail: String) : LLMError("Transient error: $detail")
-    class Cancelled : LLMError("Request was cancelled")
+    /** [P-28] Stable closed failure code for retry/fallback/UI decisions. */
+    abstract val code: LLMFailureCode
+
+    class InvalidApiKey(val detail: String = "") : LLMError(
+        if (detail.isBlank()) "Invalid API key" else "Invalid API key: $detail",
+    ) {
+        override val code: LLMFailureCode = LLMFailureCode.INVALID_API_KEY
+    }
+    class QuotaExceeded(val detail: String) : LLMError("Quota exceeded: $detail") {
+        override val code: LLMFailureCode = LLMFailureCode.QUOTA_EXCEEDED
+    }
+    class NetworkError(cause: Throwable) : LLMError("Network error: ${cause.message}", cause) {
+        override val code: LLMFailureCode = LLMFailureCode.NETWORK
+    }
+    class ProviderError(
+        val detail: String,
+        override val code: LLMFailureCode = LLMFailureCode.PROVIDER_ERROR,
+    ) : LLMError("Provider error: $detail")
+    class DecodingError(cause: Throwable) : LLMError("Decoding error: ${cause.message}", cause) {
+        override val code: LLMFailureCode = LLMFailureCode.DECODING_ERROR
+    }
+    class RateLimited(val retryAfterMs: Long? = null) : LLMError("Rate limited — please try again later") {
+        override val code: LLMFailureCode = LLMFailureCode.RATE_LIMITED
+    }
+    class TransientError(
+        val detail: String,
+        override val code: LLMFailureCode = LLMFailureCode.TRANSIENT,
+    ) : LLMError("Transient error: $detail")
+    class Cancelled : LLMError("Request was cancelled") {
+        override val code: LLMFailureCode = LLMFailureCode.CANCELLED
+    }
     /**
      * [T-llmerror-unknown-diagnosable] Anything that is none of the
      * errors above.
@@ -22,6 +45,8 @@ sealed class LLMError(message: String, cause: Throwable? = null) : Exception(mes
      * instead of repeating the platform's innards.
      */
     class Unknown(cause: Throwable?) : LLMError("Unknown error: ${describe(cause)}", cause) {
+        override val code: LLMFailureCode = LLMFailureCode.UNKNOWN
+
         init {
             if (cause != null) {
                 runCatching {
@@ -48,6 +73,15 @@ sealed class LLMError(message: String, cause: Throwable? = null) : Exception(mes
                 val name = cause.javaClass.simpleName
                 return if (name.isEmpty() || name == "Exception") detail else "$name: $detail"
             }
+        }
+    }
+
+    /** [P-28] Map any throwable into the closed failure taxonomy. */
+    companion object {
+        fun failureCodeOf(error: Throwable?): LLMFailureCode = when (error) {
+            is LLMError -> error.code
+            is java.io.IOException -> LLMFailureCode.NETWORK
+            else -> LLMFailureCode.UNKNOWN
         }
     }
 
