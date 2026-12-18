@@ -260,4 +260,41 @@ class ToolPolicyPipelineTest {
             seen,
         )
     }
+
+    @Test
+    fun `hook warning rides a separate feedback channel not tool output`() = runBlocking {
+        val outcome = ToolPolicyPipeline(
+            gate(PermissionMode.EDIT, allowlist = { _, _ -> true }),
+            hooks = ToolHookEvaluator {
+                ToolHookResult(message = "warn only")
+            },
+        ).run("shell_execute", """{"command":"echo hi"}""") { okResult }
+        assertTrue(outcome is ToolPolicyOutcome.Allowed)
+        val allowed = outcome as ToolPolicyOutcome.Allowed
+        assertEquals("executed", allowed.result.output)
+        assertFalse(allowed.result.output.contains("warn only"))
+        assertEquals("warn only", allowed.hookMessage)
+        assertEquals(1, allowed.hookFeedback.size)
+        val feedback = allowed.hookFeedback.single()
+        assertEquals(HookFeedbackPhase.PRE, feedback.phase)
+        assertEquals(HookEngine.Action.WARN, feedback.action)
+        assertEquals("warn only", feedback.text)
+    }
+
+    @Test
+    fun `hook feedback is capped on its own channel`() = runBlocking {
+        val longWarning = "w".repeat(HookFeedbackCap.MAX_SINGLE_CHARS + 2_000)
+        val outcome = ToolPolicyPipeline(
+            gate(PermissionMode.EDIT, allowlist = { _, _ -> true }),
+            hooks = ToolHookEvaluator { ToolHookResult(message = longWarning) },
+            hookArtifactStore = { "/var/minis/offloads/tools/hook_full.txt" },
+        ).run("shell_execute", """{"command":"echo hi"}""") { okResult }
+        val allowed = outcome as ToolPolicyOutcome.Allowed
+        assertEquals("executed", allowed.result.output)
+        val feedback = allowed.hookFeedback.single()
+        assertTrue(feedback.truncated)
+        assertEquals(longWarning.length, feedback.originalChars)
+        assertEquals("/var/minis/offloads/tools/hook_full.txt", feedback.artifactPath)
+        assertTrue(feedback.text.length <= HookFeedbackCap.MAX_SINGLE_CHARS)
+    }
 }

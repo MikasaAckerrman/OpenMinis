@@ -1,12 +1,15 @@
 package com.openminis.app.engine
 
+import java.io.File
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 class HookEngineTest {
 
@@ -22,18 +25,32 @@ class HookEngineTest {
         now = 0L
     }
 
-    private fun engine(): HookEngine = HookEngine(
+    private fun engine(
+        ignoreBrokenRules: Boolean = false,
+        trustPolicy: HookTrustPolicy = HookTrustPolicy.TrustOnFirstLoad,
+        logger: EngineLogger = EngineLogger.NONE,
+    ): HookEngine = HookEngine(
         rulesetPath = rulesFile.absolutePath,
+        logger = logger,
         clock = { now },
+        options = HookEngineOptions(
+            ignoreBrokenRules = ignoreBrokenRules,
+            trustPolicy = trustPolicy,
+        ),
     )
 
     private fun writeRules(json: String) {
         rulesFile.writeText(json)
-        // The stat gate keys on (mtime, length) — force a distinct mtime so a
-        // same-length rewrite within one mtime tick still invalidates.
+        // Advance both the file mtime and the engine clock past the reload
+        // interval; content digest is the authoritative change detector.
         rulesFile.setLastModified(rulesFile.lastModified() + 2000)
-        now += 10_000 // past the reload interval
+        now += 10_000
     }
+
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     @Test
     fun `pre block rule blocks`() {
@@ -82,15 +99,50 @@ class HookEngineTest {
     }
 
     @Test
-    fun `malformed ruleset fails open`() {
+    fun `malformed ruleset fails closed by default`() {
         writeRules("this is not json")
-        assertNull(engine().evaluatePre("shell_execute", """{"command":"rm -rf /"}"""))
+        val e = engine()
+        val v = e.evaluatePre("shell_execute", """{"command":"rm -rf /"}""")
+        assertEquals(HookEngine.Action.BLOCK, v!!.action)
+        assertTrue(v.message.contains("fail-closed"))
+        assertTrue(e.status is HookRulesetStatus.Broken)
+        assertEquals(HookEngine.Action.WARN, e.evaluatePost("t", "x")!!.action)
     }
 
     @Test
-    fun `missing ruleset fails open`() {
+    fun `missing ruleset is absent not broken`() {
         rulesFile.delete()
-        assertNull(engine().evaluatePre("shell_execute", """{"command":"rm -rf /"}"""))
+        val e = engine()
+        assertNull(e.evaluatePre("shell_execute", """{"command":"rm -rf /"}"""))
+        assertEquals(HookRulesetStatus.Absent, e.status)
+    }
+
+    @Test
+    fun `ignoreBrokenRules degrades failure to an explicit warning`() {
+        writeRules("this is not json")
+        val logs = mutableListOf<String>()
+        val e = engine(
+            ignoreBrokenRules = true,
+            logger = EngineLogger { level, _, message -> logs += "$level:$message" },
+        )
+        val v = e.evaluatePre("t", "x")!!
+        assertEquals(HookEngine.Action.WARN, v.action)
+        assertTrue(v.message.contains("ignored"))
+        assertTrue(logs.any { it.contains("WARNING") && it.contains("ignored") })
+        val status = e.status as HookRulesetStatus.Broken
+        assertTrue(status.ignoredByFlag)
+    }
+
+    @Test
+    fun `invalid regex or unknown action is broken fail-closed`() {
+        writeRules("""{"rules":[{"match":"[","action":"block","message":"bad"}]}""")
+        val e = engine()
+        assertEquals(HookEngine.Action.BLOCK, e.evaluatePre("t", "x")!!.action)
+        assertTrue(e.status is HookRulesetStatus.Broken)
+
+        writeRules("""{"rules":[{"match":"x","action":"explode","message":"bad"}]}""")
+        val e2 = engine()
+        assertEquals(HookEngine.Action.BLOCK, e2.evaluatePre("t", "x")!!.action)
     }
 
     @Test
@@ -107,13 +159,48 @@ class HookEngineTest {
     }
 
     @Test
-    fun `ruleset reloads on content change`() {
+    fun `ruleset reloads after explicit trust of new content`() {
         writeRules("""{"rules":[{"match":"alpha","action":"block","message":"v1"}]}""")
         val e = engine()
         assertEquals(HookEngine.Action.BLOCK, e.evaluatePre("t", "alpha")!!.action)
         assertNull(e.evaluatePre("t", "beta"))
         writeRules("""{"rules":[{"match":"beta","action":"block","message":"v2"}]}""")
+        assertTrue(e.trustCurrentRuleset())
         assertNull(e.evaluatePre("t", "alpha"))
         assertEquals(HookEngine.Action.BLOCK, e.evaluatePre("t", "beta")!!.action)
+    }
+
+    @Test
+    fun `same mtime and length substitution is detected by digest and blocked`() {
+        val v1 = """{"rules":[{"match":"alpha","action":"warn","message":"v1"}]}"""
+        val v2 = """{"rules":[{"match":"bravo","action":"warn","message":"v2"}]}"""
+        assertEquals(v1.length, v2.length)
+        writeRules(v1)
+        val e = engine()
+        assertEquals(HookEngine.Action.WARN, e.evaluatePre("t", "alpha")!!.action)
+        val originalMtime = rulesFile.lastModified()
+        rulesFile.writeText(v2)
+        rulesFile.setLastModified(originalMtime)
+        now += 10_000
+
+        val blocked = e.evaluatePre("t", "bravo")!!
+        assertEquals(HookEngine.Action.BLOCK, blocked.action)
+        assertTrue(blocked.message.contains("not trusted"))
+        val status = e.status as HookRulesetStatus.Untrusted
+        assertFalse(status.digest == status.trustedDigest)
+
+        assertTrue(e.trustCurrentRuleset())
+        assertEquals(HookEngine.Action.WARN, e.evaluatePre("t", "bravo")!!.action)
+        assertTrue(e.status is HookRulesetStatus.Active)
+    }
+
+    @Test
+    fun `pinned digest policy rejects a different ruleset digest`() {
+        val trustedJson = """{"rules":[{"match":"alpha","action":"warn","message":"ok"}]}"""
+        writeRules(trustedJson)
+        val e = engine(trustPolicy = HookTrustPolicy.Pinned(setOf(sha256(trustedJson))))
+        assertEquals(HookEngine.Action.WARN, e.evaluatePre("t", "alpha")!!.action)
+        writeRules("""{"rules":[{"match":"bravo","action":"warn","message":"no"}]}""")
+        assertEquals(HookEngine.Action.BLOCK, e.evaluatePre("t", "bravo")!!.action)
     }
 }
