@@ -75,6 +75,7 @@ class DurableTranscriptIntegrationTest {
                     "assistant",
                     """[{"type":"text","value":${org.json.JSONObject.quote(orphan.text)}}]""",
                     reasoningContent = orphan.thinking.ifEmpty { null },
+                    messageId = DurableTranscript.messageIdFor(orphan.streamId),
                 )
                 true
             }
@@ -91,6 +92,49 @@ class DurableTranscriptIntegrationTest {
         val replay = DurableTranscript.commitOrphans(dir, minChars = 1) { true }
         assertTrue(replay.committed.isEmpty())
         assertEquals(1, repo.loadMessages(sid).size)
+    }
+
+    @Test
+    fun `journal left after successful commit replays idempotently without duplicate`() = runBlocking {
+        val sid = "crash-window-session"
+        db.chatDao().insertSession(
+            ChatSessionEntity(id = sid, modelId = "m", createdAt = 1L, updatedAt = 1L),
+        )
+        val dir = tmp.newFolder()
+        StreamHeartbeat.appendDelta(dir, "window-stream", "only once")
+
+        fun commit(orphan: StreamHeartbeat.Orphan): Boolean {
+            runBlocking {
+                repo.appendMessage(
+                    sid,
+                    "assistant",
+                    """[{"type":"text","value":${org.json.JSONObject.quote(orphan.text)}}]""",
+                    reasoningContent = orphan.thinking.ifEmpty { null },
+                    messageId = DurableTranscript.messageIdFor(orphan.streamId),
+                )
+            }
+            return true
+        }
+
+        // Simulated death after durable insert, before journal deletion.
+        val first = DurableTranscript.commitOrphans(
+            dir,
+            minChars = 1,
+            deleteJournal = { _, _ -> false },
+            commit = ::commit,
+        )
+        assertFalse(first.complete)
+        assertEquals(1, repo.loadMessages(sid).size)
+        assertNotNull(StreamHeartbeat.readText(dir, "window-stream"))
+
+        // Restart: same deterministic id makes replay an idempotent no-op.
+        val second = DurableTranscript.commitOrphans(dir, minChars = 1, commit = ::commit)
+        assertTrue(second.complete)
+        assertEquals(listOf("window-stream"), second.committed)
+        val rows = repo.loadMessages(sid)
+        assertEquals(1, rows.size)
+        assertTrue(rows[0].partsJson.contains("only once"))
+        assertNull(StreamHeartbeat.readText(dir, "window-stream"))
     }
 
     @Test

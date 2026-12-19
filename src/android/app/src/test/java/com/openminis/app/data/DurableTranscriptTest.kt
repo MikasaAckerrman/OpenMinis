@@ -69,6 +69,50 @@ class DurableTranscriptTest {
     }
 
     @Test
+    fun `delete failure is not success and leaves journal for retry`() {
+        val dir = tmp.newFolder()
+        StreamHeartbeat.appendDelta(dir, "stream-delete", "committed but not cleaned")
+        val report = DurableTranscript.commitOrphans(
+            dir,
+            minChars = 1,
+            deleteJournal = { _, _ -> false },
+        ) { true }
+        assertFalse("delete failure must keep the report incomplete", report.complete)
+        assertTrue(report.committed.isEmpty())
+        assertEquals(listOf("stream-delete"), report.retained)
+        assertEquals("journal delete failed", report.cleanupFailures["stream-delete"])
+        assertNotNull(StreamHeartbeat.readText(dir, "stream-delete"))
+
+        val retry = DurableTranscript.commitOrphans(dir, minChars = 1) { true }
+        assertTrue(retry.complete)
+        assertEquals(listOf("stream-delete"), retry.committed)
+        assertNull(StreamHeartbeat.readText(dir, "stream-delete"))
+    }
+
+    @Test
+    fun `delete exception is captured as cleanup failure`() {
+        val dir = tmp.newFolder()
+        StreamHeartbeat.appendDelta(dir, "stream-delete-error", "still here")
+        val report = DurableTranscript.commitOrphans(
+            dir,
+            minChars = 1,
+            deleteJournal = { _, _ -> error("disk unavailable") },
+        ) { true }
+        assertFalse(report.complete)
+        assertEquals(listOf("stream-delete-error"), report.retained)
+        assertEquals("disk unavailable", report.cleanupFailures["stream-delete-error"])
+        assertNotNull(StreamHeartbeat.readText(dir, "stream-delete-error"))
+    }
+
+    @Test
+    fun `messageIdFor is deterministic per stream id`() {
+        val first = DurableTranscript.messageIdFor("stream-a")
+        assertEquals(first, DurableTranscript.messageIdFor("stream-a"))
+        assertFalse(first == DurableTranscript.messageIdFor("stream-b"))
+        assertEquals(36, first.length)
+    }
+
+    @Test
     fun `durable journal drops only a truncated final line`() {
         val dir = tmp.newFolder()
         val file = File(dir, "kill9" + StreamHeartbeat.FILE_SUFFIX)

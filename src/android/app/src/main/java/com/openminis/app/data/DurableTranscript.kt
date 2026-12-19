@@ -1,6 +1,7 @@
 package com.openminis.app.data
 
 import java.io.File
+import java.util.UUID
 
 /**
  * [P-33 / ZC-PP-026] Durable transcript / journal recovery API.
@@ -20,9 +21,17 @@ object DurableTranscript {
         val committed: List<String>,
         val retained: List<String>,
         val failures: Map<String, String>,
+        val cleanupFailures: Map<String, String> = emptyMap(),
     ) {
-        val complete: Boolean get() = retained.isEmpty() && failures.isEmpty()
+        val complete: Boolean
+            get() = retained.isEmpty() && failures.isEmpty() && cleanupFailures.isEmpty()
     }
+
+    /** Deterministic durable-row id for a journal stream (idempotent replay). */
+    fun messageIdFor(streamId: String): String =
+        UUID.nameUUIDFromBytes(
+            "openminis.durable-transcript:$streamId".toByteArray(Charsets.UTF_8),
+        ).toString()
 
     /** Read surviving orphans without consuming them. */
     fun pendingOrphans(
@@ -36,18 +45,23 @@ object DurableTranscript {
 
     /**
      * Two-phase recovery: invoke [commit] for each surviving orphan; delete
-     * its journal only when [commit] returns true. Exceptions from [commit]
-     * keep the journal and are reported in [RecoveryReport.failures].
+     * its journal only when [commit] returns true AND the deletion actually
+     * succeeded. A process death after the durable insert but before deletion
+     * leaves the journal for an idempotent replay (callers build the row with
+     * [messageIdFor]); a failed delete is reported in
+     * [RecoveryReport.cleanupFailures] and is not counted as complete.
      */
     @Suppress("TooGenericExceptionCaught")
     fun commitOrphans(
         dir: File,
         minChars: Int = StreamDurability.FIRST_WRITE_CHARS,
+        deleteJournal: (File, String) -> Boolean = StreamHeartbeat::deleteJournal,
         commit: (StreamHeartbeat.Orphan) -> Boolean,
     ): RecoveryReport {
         val committed = ArrayList<String>()
         val retained = ArrayList<String>()
         val failures = LinkedHashMap<String, String>()
+        val cleanupFailures = LinkedHashMap<String, String>()
         for (orphan in StreamHeartbeat.readOrphans(dir, minChars)) {
             val ok = try {
                 commit(orphan)
@@ -57,14 +71,24 @@ object DurableTranscript {
                 failures[orphan.streamId] = e.message ?: e.javaClass.simpleName
                 false
             }
-            if (ok) {
+            if (!ok) {
+                retained.add(orphan.streamId)
+                continue
+            }
+            val deleted = try {
+                deleteJournal(dir, orphan.streamId)
+            } catch (e: RuntimeException) {
+                cleanupFailures[orphan.streamId] = e.message ?: e.javaClass.simpleName
+                false
+            }
+            if (deleted) {
                 committed.add(orphan.streamId)
-                StreamHeartbeat.delete(dir, orphan.streamId)
             } else {
                 retained.add(orphan.streamId)
+                cleanupFailures.putIfAbsent(orphan.streamId, "journal delete failed")
             }
         }
-        return RecoveryReport(committed, retained, failures)
+        return RecoveryReport(committed, retained, failures, cleanupFailures)
     }
 }
 

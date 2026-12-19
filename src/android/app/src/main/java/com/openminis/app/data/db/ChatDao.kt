@@ -224,20 +224,22 @@ interface ChatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessage(message: MessageEntity)
 
-    /**
-     * [P-33 / ZC-PP-024] Allocate sort_order and insert the row + preview in
-     * ONE transaction. Computing MAX(sort_order)+1 inside the transaction
-     * closes the parallel-write race (two appendMessage calls could otherwise
-     * choose the same order before either insert ran).
-     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMessageIfAbsent(message: MessageEntity): Long
+
+    /** [P-33 / ZC-PP-024/026] sort_order + insert + preview in ONE txn; replay id returns existing. */
+    @Suppress("ReturnCount")
     @Transaction
     suspend fun insertNextWithPreview(
         message: MessageEntity,
         preview: String?,
         updatedAt: Long,
     ): MessageEntity {
+        getMessageById(message.id)?.let { return it }
         val ordered = message.copy(sortOrder = nextSortOrder(message.sessionId))
-        insertMessage(ordered)
+        if (insertMessageIfAbsent(ordered) == -1L) {
+            return getMessageById(message.id) ?: ordered
+        }
         updateLastMessage(message.sessionId, preview, updatedAt)
         return ordered
     }

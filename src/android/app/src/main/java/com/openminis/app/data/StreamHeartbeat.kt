@@ -104,12 +104,23 @@ object StreamHeartbeat {
         return sb.toString().ifEmpty { null }
     }
 
-    /** Remove the journal for one stream (both text and thinking). No-op when absent. */
-    fun delete(dir: File, streamId: String) {
-        runCatching {
-            File(dir, streamId + FILE_SUFFIX).delete()
-            File(dir, streamId + THINK_SUFFIX).delete()
+    /**
+     * Remove the journal for one stream (both text and thinking).
+     * [deleteJournal] reports failures instead of swallowing them; this legacy
+     * void-compatible wrapper keeps existing callers source-compatible.
+     */
+    fun delete(dir: File, streamId: String): Boolean = deleteJournal(dir, streamId)
+
+    /** Remove journal files; true only when neither text nor thinking remains. */
+    fun deleteJournal(dir: File, streamId: String): Boolean {
+        var deleted = true
+        for (suffix in listOf(FILE_SUFFIX, THINK_SUFFIX)) {
+            val file = File(dir, streamId + suffix)
+            if (file.exists() && !file.delete()) deleted = false
         }
+        return deleted &&
+            !File(dir, streamId + FILE_SUFFIX).exists() &&
+            !File(dir, streamId + THINK_SUFFIX).exists()
     }
 
     /** Remove every journal for the session (clear-chat / session delete). */

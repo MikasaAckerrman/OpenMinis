@@ -456,6 +456,7 @@ class ChatRepository(internal val dao: ChatDao) {
     suspend fun updateLastAssistantError(sessionId: String, errorInfo: String?) =
         dao.updateLastAssistantError(sessionId, errorInfo)
 
+    @Suppress("LongParameterList")
     suspend fun appendMessage(
         sessionId: String,
         role: String,
@@ -466,6 +467,8 @@ class ChatRepository(internal val dao: ChatDao) {
         // Persisted INSIDE the same insert as the row — the acceptance marker
         // is atomic with the message itself (see MessageEntity.sourcePromptIds).
         sourcePromptIds: List<String>? = null,
+        // [P-33 / ZC-PP-026] Deterministic id for idempotent journal replay.
+        messageId: String? = null,
     ): MessageEntity {
         val now = System.currentTimeMillis()
         // Cap the body so a runaway tool_result (e.g. a 13 MB browser_use
@@ -524,7 +527,7 @@ class ChatRepository(internal val dao: ChatDao) {
             reasoningContent
         }
         val message = MessageEntity(
-            id = UUID.randomUUID().toString(),
+            id = messageId ?: UUID.randomUUID().toString(),
             sessionId = sessionId,
             role = role,
             partsJson = capped,
