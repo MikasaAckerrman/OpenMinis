@@ -16,7 +16,7 @@
       "root": "src/android/app/src/test",
       "glob": "**/*.kt",
       "files": 371,
-      "tests": 2835,
+      "tests": 2844,
       "execution": "full",
       "ci_job": "JVM unit tests (no APK)",
       "status": "run (full JVM clone unit suite; actual JUnit XML counts are printed by CI and check_test_manifest.py)",
