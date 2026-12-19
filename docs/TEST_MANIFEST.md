@@ -6,7 +6,7 @@ Single registry of Minis test suites. Counts below are verified against the
 tree by `scripts/check_test_manifest.py`; CI also prints the actual counts from
 the JUnit XML report and lists every suite that is not executed.
 
-Manifest snapshot: `2026-12-19`.
+Manifest snapshot: `2026-12-20`.
 
 ## Policy
 
@@ -20,7 +20,7 @@ Manifest snapshot: `2026-12-19`.
 
 | Suite | Paths | Files | Tests | Execution | CI job | Status | Local command |
 |---|---|---:|---:|---|---|---|---|
-| `android-jvm` — Android JVM unit tests (Robolectric-compatible, clone variant) | `src/android/app/src/test/**/*.kt` | 365 | 2798 | full | JVM unit tests (no APK) | run (full JVM clone unit suite; actual JUnit XML counts are printed by CI and check_test_manifest.py) | `cd src/android && ./gradlew :app:testCloneUnitTest :app:jacocoCloneUnitTestReport --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"` |
+| `android-jvm` — Android JVM unit tests (Robolectric-compatible, clone variant) | `src/android/app/src/test/**/*.kt` | 371 | 2835 | full | JVM unit tests (no APK) | run (full JVM clone unit suite; actual JUnit XML counts are printed by CI and check_test_manifest.py) | `cd src/android && ./gradlew :app:testCloneUnitTest :app:jacocoCloneUnitTestReport --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"` |
 | `android-instrumented` — Android instrumented tests (androidTest) | `src/android/app/src/androidTest/**/*.kt` | 8 | 91 | compile-only | JVM unit tests (no APK) — :app:compileDebugAndroidTestKotlin | compile-only; execution not-run [НП] | `cd src/android && ./gradlew :app:compileDebugAndroidTestKotlin --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"` |
 | `gate-python` — Gate/script regression tests (Python unittest) | `scripts/tests/test_*.py` | 9 | 68 | full | Lint / dangerous-pattern / detekt gates (no APK) | run (CI + local) | `python3 -m unittest discover -s scripts/tests -v` |
 | `rootfs-mcp-cli-android` — Rootfs minis-mcp-cli startup-timeout + P-31 pool/OAuth tests (Android asset copy) | `src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/test_*.py` | 2 | 26 | full | Lint / dangerous-pattern / detekt gates (no APK) | run (26 tests, stdlib unittest; asset copy) | `cd src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli && python3 test_startup_timeout.py && python3 test_mcp_pool.py` |
@@ -70,7 +70,7 @@ Manifest snapshot: `2026-12-19`.
 - **Expected:** App launches, migrations complete, existing rows remain visible, no crash or schema validation error within 5 minutes.
   1. Build the clone variant only under separate G2/APK approval (never in P-05); do not touch a user's real profile.
   1. Install over an older clone build that has pre-existing sessions, messages and providers; launch the app and wait for the home screen.
-  1. Verify existing sessions/providers are readable after Room migrations AppDatabase v17 / ProviderDatabase v7; open one session and background/foreground the app.
+  1. Verify existing sessions/providers are readable after Room migrations AppDatabase v18 / ProviderDatabase v7; open one session and background/foreground the app.
   1. Check logcat for fatal exceptions or Room schema-validation errors; no credential entry and no provider network call is required.
 - **Reason:** G2 (device/emulator execution) and APK builds are forbidden in P-05; no APK/device/state changes were made.
 
