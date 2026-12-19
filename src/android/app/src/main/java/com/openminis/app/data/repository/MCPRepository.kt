@@ -537,6 +537,11 @@ class MCPRepository(private val context: Context) {
     // -- Database Helper (session overrides only) --
 
     private class McpDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+        override fun onConfigure(db: SQLiteDatabase) {
+            super.onConfigure(db)
+            com.openminis.app.data.db.StoragePragmas.apply(db)
+        }
+
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("""
                 CREATE TABLE mcp_session_overrides (

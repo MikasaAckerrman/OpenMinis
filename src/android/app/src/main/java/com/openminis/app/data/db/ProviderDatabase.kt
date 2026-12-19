@@ -27,6 +27,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * structured provider state, and the JSON mirror is the safety net, not
  * a substitute for proper migrations.
  */
+private const val PROVIDER_DB_VERSION = 7
+
 @Database(
     entities = [
         ProviderInstanceEntity::class,
@@ -40,7 +42,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AgentMailboxEntity::class,
         MissionLogEntity::class,
     ],
-    version = 7,
+    version = PROVIDER_DB_VERSION,
     exportSchema = true,
 )
 abstract class ProviderDatabase : RoomDatabase() {
@@ -225,17 +227,21 @@ abstract class ProviderDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): ProviderDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    ProviderDatabase::class.java,
-                    "provider.db",
-                )
-                    .addMigrations(
-                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                        MIGRATION_5_6, MIGRATION_6_7,
+                INSTANCE ?: run {
+                    StorageMigrationSafety.beforeOpen(context, "provider.db", PROVIDER_DB_VERSION)
+                    Room.databaseBuilder(
+                        context.applicationContext,
+                        ProviderDatabase::class.java,
+                        "provider.db",
                     )
-                    .build()
-                    .also { INSTANCE = it }
+                        .openHelperFactory(StorageOpenHelperFactory())
+                        .addMigrations(
+                            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                            MIGRATION_5_6, MIGRATION_6_7,
+                        )
+                        .build()
+                        .also { INSTANCE = it }
+                }
             }
         }
     }
