@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * [P-04] Room migration tests against the exported + historical schema JSON.
  *
  * Runs on the JVM through Robolectric (no device, no APK). Every adjacent
- * migration is validated together with the full 1->17 and 1->7 chains, and the
+ * migration is validated together with the full 1->18 and 1->7 chains, and the
  * full-chain tests pin row preservation across the upgrade.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -36,7 +36,7 @@ class DatabaseMigrationTest {
     )
 
     private companion object {
-        const val APP_VERSION = 17
+        const val APP_VERSION = 18
         const val PROVIDER_VERSION = 7
         val LEGACY_NO_INDEX_VERSIONS = listOf(4, 5)
     }
@@ -58,6 +58,7 @@ class DatabaseMigrationTest {
         AppDatabase.MIGRATION_14_15,
         AppDatabase.MIGRATION_15_16,
         AppDatabase.MIGRATION_16_17,
+        AppDatabase.MIGRATION_17_18,
     )
 
     private val providerMigrations = arrayOf(
@@ -87,8 +88,8 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun `app database migrates 1 to 17 and preserves rows`() {
-        val name = "app-full-1-17.db"
+    fun `app database migrates 1 to 18 and preserves rows`() {
+        val name = "app-full-1-18.db"
         appHelper.createDatabase(name, 1).apply {
             execSQL(
                 "INSERT INTO sessions (id, title, model_id, created_at, updated_at, category) " +
@@ -123,6 +124,46 @@ class DatabaseMigrationTest {
             assertEquals(0, cursor.getInt(2))
             assertTrue(cursor.isNull(3))
         }
+        migrated.close()
+    }
+
+    @Test
+    fun `app migration 17 to 18 adds content profile index and preserves rows`() {
+        val name = "app-17-18.db"
+        appHelper.createDatabase(name, 17).apply {
+            execSQL(
+                "INSERT INTO sessions (id, title, model_id, created_at, updated_at, category, " +
+                    "memory_enabled, edit_count, is_agent_showcase) " +
+                    "VALUES ('s-profile', 'title', 'model', 10, 20, 'cat', 1, 0, 0)",
+            )
+            execSQL(
+                "INSERT INTO messages (id, session_id, role, parts_json, created_at, " +
+                    "token_usage, sort_order, reasoning_content, stream_interrupt_count) VALUES " +
+                    "('m-profile', 's-profile', 'assistant', '[{\"type\":\"text\",\"value\":\"hi\"}]', " +
+                    "30, '{}', 0, 'think', 0)",
+            )
+            close()
+        }
+
+        val migrated = appHelper.runMigrationsAndValidate(
+            name,
+            APP_VERSION,
+            true,
+            AppDatabase.MIGRATION_17_18,
+        )
+        migrated.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' " +
+                "AND tbl_name = 'messages' AND name = 'index_messages_content_profile'",
+        ).use { cursor ->
+            assertTrue("content profile index must exist", cursor.moveToFirst())
+        }
+        migrated.query("SELECT role, parts_json, reasoning_content FROM messages WHERE id = 'm-profile'")
+            .use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("assistant", cursor.getString(0))
+                assertTrue(cursor.getString(1).contains("hi"))
+                assertEquals("think", cursor.getString(2))
+            }
         migrated.close()
     }
 

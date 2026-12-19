@@ -22,6 +22,13 @@ import androidx.room.PrimaryKey
         // usage scans filter WHERE role = 'user' AND created_at > — unindexed
         // full metadata scans across sessions.
         Index(value = ["role", "created_at"]),
+        // [P-33 / ZC-PP-024] Covering index for contentProfile="index" list
+        // reads: session_id + sort_order ordering, remaining columns in the
+        // index so metadata lists avoid touching heavy parts_json pages.
+        Index(
+            value = ["session_id", "sort_order", "id", "role", "created_at", "updated_at"],
+            name = "index_messages_content_profile",
+        ),
     ]
 )
 data class MessageEntity(

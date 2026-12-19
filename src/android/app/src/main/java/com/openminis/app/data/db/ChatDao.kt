@@ -10,14 +10,7 @@ import androidx.room.Transaction
 import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
-/**
- * Row projection for `ChatRepository.querySessionsMeta` (T188 — backing
- * the `minis-sessions-cli list` offload command). The SELECT shape is
- * dynamic (built from optional keyword/date/IN-list conditions), so we
- * use [RawQuery] + this POJO instead of a static `@Query`. Column names
- * here must exactly match the aliases the dynamic SQL emits — Room
- * binds by column name, not by ordinal.
- */
+/** Row projection for querySessionsMeta (T188); aliases match dynamic SQL. */
 data class SessionMetaRow(
     val id: String,
     val title: String?,
@@ -28,12 +21,6 @@ data class SessionMetaRow(
     @ColumnInfo(name = "msg_count") val msgCount: Int,
 )
 
-/**
- * Row projection for `ChatRepository.searchMessages` (T188 — backing
- * the `minis-sessions-cli search` offload command). Same RawQuery
- * pattern as [SessionMetaRow] — keyword count varies per call, so the
- * WHERE clause is built dynamically and bound with positional args.
- */
 /**
  * [W1-debug-day] Row projection for the `chat.sessions.usage` RPC: the
  * token_usage JSON column only — no parts_json blob deserialization.
@@ -52,12 +39,7 @@ data class MessageSearchRow(
     @ColumnInfo(name = "parts_json") val partsJson: String,
 )
 
-/**
- * Row projection for [ChatDao.lastMessageTailPerSession] (T-android-session-
- * paused-badge-hardkill). One row = the last message of a session (by
- * sort_order), carrying just the fields needed to decide whether the agent loop
- * was left interrupted, without loading the full history.
- */
+/** Last message tail per session for interrupted-tail detection. */
 data class SessionTailRow(
     @ColumnInfo(name = "session_id") val sessionId: String,
     val role: String,
@@ -212,6 +194,14 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
     suspend fun loadMessages(sessionId: String): List<MessageEntity>
 
+    // [P-33 / ZC-PP-024] contentProfile="index": covering-index metadata
+    // list; never selects parts_json or reasoning_content.
+    @Query(
+        "SELECT id, session_id, role, sort_order, created_at, updated_at " +
+            "FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC",
+    )
+    suspend fun loadMessageIndex(sessionId: String): List<MessageIndexRow>
+
     /**
      * [T-proactive-memory-perf] The last [limit] messages, oldest first.
      * The post-turn distiller only ever reads the final turn, so loading the
@@ -235,16 +225,21 @@ interface ChatDao {
     suspend fun insertMessage(message: MessageEntity)
 
     /**
-     * [W1-data-tx] One transaction for the append pair: the row lands and
-     * its preview stamps the session atomically. appendMessage previously
-     * paid three implicit transactions per message (nextSortOrder + INSERT
-     * + preview — several per round), and a crash between INSERT and
-     * preview left the session row stale ("bitая строка сессии").
+     * [P-33 / ZC-PP-024] Allocate sort_order and insert the row + preview in
+     * ONE transaction. Computing MAX(sort_order)+1 inside the transaction
+     * closes the parallel-write race (two appendMessage calls could otherwise
+     * choose the same order before either insert ran).
      */
     @Transaction
-    suspend fun appendWithPreview(message: MessageEntity, preview: String?, updatedAt: Long) {
-        insertMessage(message)
+    suspend fun insertNextWithPreview(
+        message: MessageEntity,
+        preview: String?,
+        updatedAt: Long,
+    ): MessageEntity {
+        val ordered = message.copy(sortOrder = nextSortOrder(message.sessionId))
+        insertMessage(ordered)
         updateLastMessage(message.sessionId, preview, updatedAt)
+        return ordered
     }
 
     /**

@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteBlobTooBigException
 import com.openminis.app.data.SessionHistoryCache
 import com.openminis.app.data.db.ChatDao
 import com.openminis.app.data.db.ChatSessionEntity
+import com.openminis.app.data.db.MessageContentProfile
 import com.openminis.app.data.db.MessageEntity
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
@@ -158,24 +159,7 @@ class ChatRepository(internal val dao: ChatDao) {
     suspend fun searchSessions(query: String): List<ChatSessionEntity> =
         dao.searchSessions("%$query%")
 
-    /**
-     * Load all messages for a session in bounded pages instead of a
-     * single SELECT * batch. The legacy `dao.loadMessages` path issued
-     * one query whose Cursor result, once materialised, easily exceeded
-     * the per-CursorWindow 2 MB ceiling on a session containing even one
-     * large tool_result blob (Issue #17) — Android then aborted with
-     * SQLiteBlobTooBigException and the chat loader hung the UI thread.
-     *
-     * This paginated loader keeps each underlying query small enough that
-     * the CursorWindow can hold a normal-shaped page. If a single page
-     * still contains an individual >2MB row we fall back to fetching
-     * that range row-by-row and substitute a proxy MessageEntity for
-     * any single row that genuinely can't be materialised — the
-     * transcript stays continuous instead of crashing the load.
-     *
-     * Existing oversized rows are not migrated; new oversized inserts
-     * are prevented by the cap in [appendMessage].
-     */
+    /** Paginated load bounded for CursorWindow; falls back row-by-row. */
     /**
      * [T-retry-instant] Cutoff rows WITHOUT partsJson bodies — the retry
      * path's anchor resolution. Full-row loading made every retry on a
@@ -228,6 +212,15 @@ class ChatRepository(internal val dao: ChatDao) {
             offset += limit
         }
         return out
+    }
+
+    /** [P-33 / ZC-PP-024] Lightweight contentProfile="index" list projection. */
+    suspend fun loadMessageIndex(
+        sessionId: String,
+        profile: MessageContentProfile = MessageContentProfile.INDEX,
+    ): List<com.openminis.app.data.db.MessageIndexRow> {
+        require(!profile.includesContent) { "loadMessageIndex is the index profile" }
+        return dao.loadMessageIndex(sessionId)
     }
 
     private suspend fun loadPageRowByRow(
@@ -474,7 +467,6 @@ class ChatRepository(internal val dao: ChatDao) {
         // is atomic with the message itself (see MessageEntity.sourcePromptIds).
         sourcePromptIds: List<String>? = null,
     ): MessageEntity {
-        val sortOrder = dao.nextSortOrder(sessionId)
         val now = System.currentTimeMillis()
         // Cap the body so a runaway tool_result (e.g. a 13 MB browser_use
         // dump — Issue #17) cannot land an oversize blob into a Room row
@@ -538,7 +530,7 @@ class ChatRepository(internal val dao: ChatDao) {
             partsJson = capped,
             createdAt = now,
             tokenUsage = tokenUsage,
-            sortOrder = sortOrder,
+            sortOrder = 0,
             reasoningContent = cappedReasoning,
             // [T-msg-timestamps-writer] The assistant row is INSERTED AT TURN
             // END ("the agent loop persists the authoritative assistant row
@@ -559,16 +551,15 @@ class ChatRepository(internal val dao: ChatDao) {
                     org.json.JSONArray().apply { for (id in ids) put(id) }.toString()
                 },
         )
-        // [W1-data-tx] Row + preview stamp in ONE transaction (was: insert
-        // then preview as two implicit writes).
+        // [W1-data-tx] sort_order, row and preview stamp in ONE transaction.
         val preview = extractTextPreview(capped)
-        dao.appendWithPreview(message, preview, now)
+        val ordered = dao.insertNextWithPreview(message, preview, now)
         // [T-session-history-cache] New row → count AND maxCreatedAt move;
         // the fingerprint check alone would catch this, but the hook keeps
         // the invalidation deterministic instead of relying on the load-time
         // query having run first.
         SessionHistoryCache.invalidate(sessionId)
-        return message
+        return ordered
     }
 
     /**
