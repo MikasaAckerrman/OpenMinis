@@ -23,4 +23,12 @@ data class EngineLoopOptions(
     val fallbackAvailable: Boolean = false,
     /** [P-28] Group fallback strategy `always`. */
     val fallbackStrategyAlways: Boolean = false,
+    /**
+     * [P-32 / ZC-RT-029] Stop hook seam. Production reads hooks.json through
+     * the shared ToolHooks engine + trust pinning; tests inject a fixed
+     * evaluator. A null verdict means "no hook".
+     */
+    val stopHook: StopHookEvaluator = StopHookEvaluator { ctx ->
+        com.openminis.app.tools.ToolHooks.evaluateStop(ctx)
+    },
 )

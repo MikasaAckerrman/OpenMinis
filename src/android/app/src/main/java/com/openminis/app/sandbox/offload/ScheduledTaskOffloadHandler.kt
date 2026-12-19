@@ -90,6 +90,13 @@ class ScheduledTaskOffloadHandler(private val context: Context) : NativeOffloadH
         if (target !is ScheduledTargetMode.RerunMessage && prompt.isBlank()) {
             throw IllegalArgumentException("--prompt required (except for rerun target)")
         }
+        // [P-32 / ZC-RT-029] Text-only refusal at the explicit cap (20).
+        val existing = manager.list().size
+        if (!com.openminis.app.scheduled.ScheduledTaskPolicy.canCreate(existing)) {
+            throw IllegalArgumentException(
+                com.openminis.app.scheduled.ScheduledTaskPolicy.refusalMessage(existing),
+            )
+        }
         val task = ScheduledTask(
             label = label,
             timeOfDayHour = hour,

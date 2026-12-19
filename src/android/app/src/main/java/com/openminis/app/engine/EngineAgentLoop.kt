@@ -111,6 +111,8 @@ class EngineAgentLoop(
         var round = 0
         // [P-28] Output-limit continuations spent on this turn (max 3).
         var outputExtensionCount = 0
+        // [P-32] Stop-hook continuations spent on this turn (max 3).
+        var stopContinuationCount = 0
         // [Pressure] Context fullness per round: the provider's last measured
         // input tokens + an estimate of what the turn appended since. Log-only
         // (TurnPressure), nothing here reads it.
@@ -621,6 +623,42 @@ class EngineAgentLoop(
                     send(AgentEvent.TurnFinished("length"))
                     return@channelFlow
                 }
+                // [P-32 / ZC-RT-029] Stop hook: a blocking verdict refuses
+                // the natural stop and feeds the message back as a USER
+                // continuation inside the SAME turn, capped at 3 so a broken
+                // or hostile ruleset can never loop forever.
+                val stopVerdict = runCatching {
+                    options.stopHook.evaluate(
+                        StopHookPolicy.context(input.sessionId, turnText.toString()),
+                    )
+                }.getOrNull()
+                val stopDecision = StopHookPolicy.decide(stopVerdict, stopContinuationCount)
+                if (stopDecision.continueTurn) {
+                    stopContinuationCount++
+                    workingHistory.add(
+                        EngineMessage(
+                            role = EngineRole.ASSISTANT,
+                            text = turnText.toString(),
+                            reasoningContent = turnReasoning.toString().ifEmpty { null },
+                        ),
+                    )
+                    workingHistory.add(
+                        EngineMessage(
+                            role = EngineRole.USER,
+                            text = StopHookPolicy.continuationPrompt(
+                                stopDecision.feedback ?: "resolve the hook condition",
+                                stopContinuationCount,
+                            ),
+                        ),
+                    )
+                    onEngineEvent(
+                        "[StopHook] continuation=$stopContinuationCount/" +
+                            "${StopHookPolicy.MAX_STOP_CONTINUATIONS} " +
+                            "reason=${(stopDecision.feedback ?: "").take(StopHookPolicy.MAX_LOG_REASON_CHARS)}",
+                    )
+                    continue
+                }
+                stopDecision.note?.let { onEngineEvent("[StopHook] $it") }
                 runtime.complete()
                 send(AgentEvent.TurnFinished("stop"))
                 return@channelFlow

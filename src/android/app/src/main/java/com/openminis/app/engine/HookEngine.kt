@@ -73,6 +73,7 @@ sealed interface HookRulesetStatus {
  *  - A missing ruleset is [HookRulesetStatus.Absent] and means "no hooks",
  *    not "broken".
  */
+@Suppress("TooManyFunctions")
 class HookEngine(
     private val rulesetPath: String,
     private val logger: EngineLogger = EngineLogger.NONE,
@@ -82,7 +83,7 @@ class HookEngine(
     private val options: HookEngineOptions = HookEngineOptions(),
 ) {
 
-    enum class Phase { PRE, POST }
+    enum class Phase { PRE, POST, STOP }
     enum class Action { BLOCK, WARN }
 
     class Verdict(val action: Action, val message: String)
@@ -115,6 +116,14 @@ class HookEngine(
     /** Post-execution feedback. Returns null when no POST rule engages. */
     fun evaluatePost(toolName: String, argsJson: String): Verdict? =
         evaluate(Phase.POST, toolName, argsJson)
+
+    /**
+     * [P-32 / ZC-RT-029] Stop hook: evaluated when the turn would finish
+     * naturally. BLOCK refuses the stop; the engine allows at most
+     * [StopHookPolicy.MAX_STOP_CONTINUATIONS] continuations per turn.
+     */
+    fun evaluateStop(contextText: String): Verdict? =
+        evaluate(Phase.STOP, "", contextText)
 
     /**
      * Explicit user re-admission of the current ruleset content. Pins its
@@ -306,6 +315,7 @@ private object HookRulesetParser {
         when (raw?.trim()?.lowercase()) {
             null, "", "pre" -> HookEngine.Phase.PRE
             "post" -> HookEngine.Phase.POST
+            "stop" -> HookEngine.Phase.STOP
             else -> failRules("rule[$index] has unknown phase '$raw'")
         }
 
@@ -315,7 +325,7 @@ private object HookRulesetParser {
         index: Int,
     ): HookEngine.Action = when (raw?.trim()?.lowercase()) {
         null, "", "warn" -> HookEngine.Action.WARN
-        "block" -> if (phase == HookEngine.Phase.PRE) HookEngine.Action.BLOCK else HookEngine.Action.WARN
+        "block" -> if (phase == HookEngine.Phase.POST) HookEngine.Action.WARN else HookEngine.Action.BLOCK
         else -> failRules("rule[$index] has unknown action '$raw'")
     }
 
@@ -334,7 +344,11 @@ private object HookRulesetParser {
 
 private fun hookBoundaryVerdict(phase: HookEngine.Phase, message: String): HookEngine.Verdict =
     HookEngine.Verdict(
-        if (phase == HookEngine.Phase.PRE) HookEngine.Action.BLOCK else HookEngine.Action.WARN,
+        if (phase == HookEngine.Phase.PRE || phase == HookEngine.Phase.STOP) {
+            HookEngine.Action.BLOCK
+        } else {
+            HookEngine.Action.WARN
+        },
         message,
     )
 

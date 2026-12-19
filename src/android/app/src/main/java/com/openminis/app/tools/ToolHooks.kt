@@ -103,6 +103,13 @@ object ToolHooks {
     fun evaluatePost(toolName: String, argsJson: String): String? =
         engine.evaluatePost(toolName, argsJson)?.message
 
+    /**
+     * [P-32 / ZC-RT-029] Stop hook on the shared engine (same ruleset,
+     * digest trust and re-admission state as PRE/POST).
+     */
+    fun evaluateStop(turnContext: String): HookEngine.Verdict? =
+        engine.evaluateStop(turnContext)
+
     /** Current ruleset lifecycle state (active/absent/broken/untrusted). */
     fun status(): HookRulesetStatus = engine.status
 

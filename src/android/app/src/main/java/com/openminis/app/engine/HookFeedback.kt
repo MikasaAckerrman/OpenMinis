@@ -1,7 +1,7 @@
 package com.openminis.app.engine
 
-/** [P-26] Which hook phase produced a feedback attachment. */
-enum class HookFeedbackPhase { PRE, POST }
+/** [P-26][P-32] Which hook phase produced a feedback attachment. */
+enum class HookFeedbackPhase { PRE, POST, STOP }
 
 /**
  * [P-26] Hook feedback travels on its own channel / attachment — never

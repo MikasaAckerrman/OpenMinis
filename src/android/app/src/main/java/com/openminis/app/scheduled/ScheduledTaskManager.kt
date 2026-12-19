@@ -34,6 +34,14 @@ class ScheduledTaskManager(private val context: Context) {
     fun get(taskId: String): ScheduledTask? = store.get(taskId)
 
     fun create(task: ScheduledTask): ScheduledTask {
+        // [P-32 / ZC-RT-029] Explicit creation cap: never register unbounded
+        // AlarmManager entries. The CLI handler reports the refusal as text;
+        // this guard keeps any other caller honest too.
+        val existing = store.all().size
+        if (!ScheduledTaskPolicy.canCreate(existing)) {
+            AppLogger.warning(TAG, ScheduledTaskPolicy.refusalMessage(existing))
+            return task
+        }
         store.upsert(task)
         if (task.enabled) registerAlarm(task)
         return task
