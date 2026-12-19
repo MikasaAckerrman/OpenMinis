@@ -3,6 +3,7 @@ package com.openminis.app.tools
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.sandbox.ExecutionCoordinator
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,11 +68,78 @@ object BgTaskTools {
         /** GUEST-facing path for the model's file_read ("/var/minis/…"). */
         val guestLogPath: String,
         @Volatile var job: Job? = null,
-    )
+    ) {
+        /** [P-32 / ZC-RT-025] Event-first completion signal for awaiters. */
+        val terminal: CompletableDeferred<Unit> = CompletableDeferred()
+    }
 
     // Process-global registry: outlives any single ChatViewModel instance.
     private val tasks = ConcurrentHashMap<String, Task>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var appContext: android.content.Context? = null
+
+    private const val PREFS = "minis_bg_tasks"
+    private const val KEY_TASKS = "tasks_json"
+
+    /**
+     * [P-32 / ZC-RT-025] Restore persisted tasks after process death: every
+     * row still RUNNING belonged to the dead process and becomes LOST; the
+     * log file remains readable through bg_check.
+     */
+    fun restoreFromDisk(context: android.content.Context) {
+        val app = context.applicationContext
+        appContext = app
+        val raw = app.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .getString(KEY_TASKS, null)
+        val snaps = BgTaskPolicy.restoreSnapshots(BgTaskPolicy.decodeSnapshots(raw))
+        tasks.clear()
+        for (s in snaps) {
+            val log = File(
+                s.hostLogPath.ifBlank {
+                    File(app.cacheDir, "bg-tasks/${s.id}.log").absolutePath
+                },
+            )
+            val t = Task(
+                id = s.id, sessionId = s.sessionId, command = s.command,
+                startedAtMs = s.startedAtMs, state = s.state, exitCode = s.exitCode,
+                logFile = log, guestLogPath = s.guestLogPath,
+            )
+            if (BgTaskPolicy.isTerminal(s.state)) t.terminal.complete(Unit)
+            tasks[s.id] = t
+        }
+        persist()
+    }
+
+    private fun persist() {
+        val ctx = appContext ?: return
+        val snaps = tasks.values.map { t ->
+            BgTaskPolicy.Snapshot(
+                id = t.id, sessionId = t.sessionId, command = t.command,
+                startedAtMs = t.startedAtMs, state = t.state, exitCode = t.exitCode,
+                guestLogPath = t.guestLogPath, hostLogPath = t.logFile.absolutePath,
+            )
+        }
+        try {
+            ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putString(KEY_TASKS, BgTaskPolicy.encodeSnapshots(snaps)).commit()
+        } catch (e: org.json.JSONException) {
+            android.util.Log.w("BgTaskTools", "persist failed: ${e.message}")
+        }
+    }
+
+    /** [P-32] Event-first wait: wakes on the task's terminal event, with a
+     *  bounded exponential-backoff fallback when the event is missed. */
+    suspend fun awaitTerminal(taskId: String, timeoutMs: Long): String? {
+        val t = tasks[taskId] ?: return null
+        BgTaskPolicy.awaitTerminal(
+            isTerminal = { BgTaskPolicy.isTerminal(t.state) },
+            awaitEvent = { t.terminal.await() },
+            timeoutMs = timeoutMs,
+        )
+        return t.state
+    }
 
     fun definitions(): List<AgentToolDefinition> = listOf(
         bgRunDefinition(), bgCheckDefinition(), bgListDefinition(), bgKillDefinition(),
@@ -209,6 +277,7 @@ object BgTaskTools {
         context: android.content.Context,
         exec: suspend (bgSessionId: String, appendLine: (String) -> Unit) -> Pair<Int, String>, // (exitCode, output)
     ): Task {
+        appContext = context.applicationContext
         val id = nextId(label)
         val guestLog = "$LOG_DIR/$id.log"
         val hostLog = com.openminis.app.sandbox.PRootKernel
@@ -242,22 +311,22 @@ object BgTaskTools {
             try {
                 val (exit, _) = exec(bgSessionId, appendLine)
                 task.exitCode = exit
-                task.state = when {
+                val state = when {
                     exit == 124 -> "TIMEOUT"
                     exit == 0 -> "DONE"
                     else -> "FAILED"
                 }
+                finish(task, state)
                 appendLine("[bg] finished: exit=$exit state=${task.state}")
             } catch (ce: kotlinx.coroutines.CancellationException) {
-                // bg_kill path: the KILLED state was already set by kill()
-                // — do NOT overwrite it. runCatching would swallow the
-                // cancellation and mislabel the task FAILED.
-                if (task.state != "KILLED") task.state = "KILLED"
+                // bg_kill path: the KILLED state may already be set by kill()
+                // — finish is idempotent and completes the completion event.
+                finish(task, "KILLED")
                 throw ce
             } catch (t: Throwable) {
                 task.exitCode = -1
-                task.state = "FAILED"
                 runCatching { appendLine("[bg] crashed: ${t.message}") }
+                finish(task, "FAILED")
             } finally {
                 // [T-bg-private-session] Release the private session.
                 //
@@ -287,14 +356,25 @@ object BgTaskTools {
             }
         }
         register(task)
+        persist()
         runCatching { log.appendText("[$started] bg_run: $command\n") }
         return task
     }
 
+    private fun finish(task: Task, state: String) {
+        task.state = state
+        task.terminal.complete(Unit)
+        persist()
+    }
+
     fun kill(taskId: String): Boolean {
         val t = tasks[taskId] ?: return false
-        t.job?.cancel()
-        t.state = "KILLED"
+        // Already terminal: kill is a no-op (do not overwrite DONE/FAILED
+        // with KILLED, as the tool contract already promises).
+        if (!BgTaskPolicy.isTerminal(t.state)) {
+            t.job?.cancel()
+            finish(t, "KILLED")
+        }
         return true
     }
 
