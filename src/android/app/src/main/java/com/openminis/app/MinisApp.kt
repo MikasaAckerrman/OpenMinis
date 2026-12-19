@@ -293,7 +293,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         //
         // It has to happen before any agent can start, and onCreate is
         // before everything the app does.
-        com.openminis.app.offload.AgentBoardLogic.markProcessStart(System.currentTimeMillis())
+        com.openminis.app.offload.SubagentStartup.onAppCreate(this@MinisApp)
         // [T-board-orphan-sweep] The rows the previous process left behind
         // are not runs: nothing is running them, and nothing ever will.
         // Closing them here - once, at the start, where "the old process

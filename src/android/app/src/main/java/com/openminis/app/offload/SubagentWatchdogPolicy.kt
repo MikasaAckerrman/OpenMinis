@@ -58,6 +58,26 @@ object SubagentWatchdogPolicy {
         if (seconds >= 1) effectiveTimeoutMs(seconds * 1000L) else null
 
     /**
+     * [P-32 / ZC-RT-020] Background runs get a longer hard ceiling than
+     * foreground batch members — the whole point of background is to
+     * outlive one turn — but still a mobile-sized bound: 5 minutes, shorter
+     * than ZCode's 10-minute inactivity default, so a wedged run cannot hold
+     * a hidden session and its limiter slot forever. A settings override is
+     * clamped into the same 30s..5min envelope.
+     */
+    const val BACKGROUND_DEFAULT_TIMEOUT_MS = 300_000L
+
+    fun backgroundTimeoutMs(overrideMs: Long?): Long =
+        (overrideMs ?: BACKGROUND_DEFAULT_TIMEOUT_MS)
+            .coerceIn(MIN_TIMEOUT_MS, BACKGROUND_DEFAULT_TIMEOUT_MS)
+
+    /** [P-32 / ZC-RT-020] Stall verdict for a background run. */
+    fun shouldBackgroundStallCancel(
+        idleMs: Long?,
+        hasStreamLife: Boolean,
+    ): Boolean = shouldStallCancel(idleMs, STALL_TIMEOUT_MS, hasStreamLife)
+
+    /**
      * Stall verdict: KNOWN activity aged past the threshold. An unknown age
      * (null — the child has not begun its graph yet) is deliberately alive:
      * the hard ceiling owns that window, the stall detector owns silence

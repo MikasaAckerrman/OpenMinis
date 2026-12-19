@@ -78,7 +78,12 @@ object SubagentExecutor {
      */
     private val graphScopes = AgentGraphScopes()
 
-    private class ActiveBackground(val preview: String, val job: kotlinx.coroutines.Job)
+    private class ActiveBackground(
+        val preview: String,
+        val job: kotlinx.coroutines.Job,
+        val steers: java.util.concurrent.ConcurrentLinkedQueue<String> =
+            java.util.concurrent.ConcurrentLinkedQueue(),
+    )
 
     /** [T-spawn-many] Phone ceilings: parallel tool agents + background spawns. */
     // [T-parallel-agents] The ceilings come from AgentConcurrency so the
@@ -281,6 +286,7 @@ object SubagentExecutor {
      * error to report, not a crash. runCatching at every hop, finally for
      * the bookkeeping (ceiling slot, ephemeral graph config).
      */
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     private fun launchBackground(
         context: Context,
         app: MinisApp,
@@ -298,6 +304,7 @@ object SubagentExecutor {
         val scope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.Dispatchers.IO + (parentJob ?: kotlinx.coroutines.Job())
         )
+        val steers = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var deliver: String? = null
             try {
@@ -311,41 +318,59 @@ object SubagentExecutor {
                         description = task, workspaceDir = null, dependsOnJson = dependsOnJson,
                     )
                 }
+                // [P-32 / ZC-RT-020] Persist the active run so the next
+                // process can restore and close it; guard it with the same
+                // watchdog ceiling + stall detector as foreground batch runs.
+                SubagentBackgroundAndroid.attachTo(context)
+                SubagentBackgroundStore.start(
+                    BackgroundRunRecord(spawnId, teamId, role, task.take(1000), System.currentTimeMillis()),
+                )
+                val timeoutMs = SubagentWatchdogPolicy.backgroundTimeoutMs(timeoutOverrideMs)
                 val text = try {
-                    val result = AgentGraphRunner.run(context, graph.id, task, taskId = spawnId, ephemeral = true)
-                    val formatted = formatResult(role, result)
-                    if (teamId != null) {
-                        AgentBoardRecorder.taskFinished(
-                            context, taskId = spawnId, teamId = teamId,
-                            assignedAgentId = null,
-                            succeeded = result.status == RunStatus.SUCCESS,
-                            result = formatted,
-                        )
+                    val outcome = SubagentBackgroundGuard.run(spawnId, timeoutMs) {
+                        AgentGraphRunner.run(context, graph.id, task, taskId = spawnId, ephemeral = true)
                     }
-                    formatted
+                    when (outcome) {
+                        is SubagentBackgroundGuard.Outcome.Completed -> {
+                            val result = outcome.value
+                            val formatted = formatResult(role, result)
+                            if (teamId != null) {
+                                AgentBoardRecorder.taskFinished(
+                                    context, taskId = spawnId, teamId = teamId, assignedAgentId = null,
+                                    succeeded = result.status == RunStatus.SUCCESS, result = formatted,
+                                )
+                            }
+                            formatted
+                        }
+                        is SubagentBackgroundGuard.Outcome.TimedOut -> {
+                            val msg = SubagentWatchdogPolicy.timeoutSection(outcome.timeoutMs)
+                            if (teamId != null) {
+                                AgentBoardRecorder.taskFinished(
+                                    context, taskId = spawnId, teamId = teamId,
+                                    assignedAgentId = null, succeeded = false, result = msg,
+                                )
+                            }
+                            msg
+                        }
+                        is SubagentBackgroundGuard.Outcome.Stalled -> {
+                            val msg = SubagentWatchdogPolicy.stallSection(outcome.stallTimeoutMs)
+                            if (teamId != null) {
+                                AgentBoardRecorder.taskFinished(
+                                    context, taskId = spawnId, teamId = teamId,
+                                    assignedAgentId = null, succeeded = false, result = msg,
+                                )
+                            }
+                            msg
+                        }
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     // [T-subagent-background-ceiling] A cancelled run is not a
-                    // failed run.
-                    //
-                    // CancellationException is an Exception, so the general
-                    // handler below would swallow it: the cancellation would
-                    // stop propagating, which is the one thing structured
-                    // concurrency depends on, and the task would be recorded
-                    // on the board as FAILED - a claim about the run that is
-                    // not true.
-                    //
-                    // The board is told the truth first, so the row does not
-                    // stay RUNNING for a run that no longer exists, and then
-                    // the cancellation is rethrown.
+                    // failed run: record CANCELLED on the board and rethrow.
                     if (teamId != null) {
                         AgentBoardRecorder.taskFinished(
                             context, taskId = spawnId, teamId = teamId,
                             assignedAgentId = null, succeeded = false,
-                            result = "background run cancelled",
-                            // [T-board-cancelled-status] The user stopped
-                            // it. Recording that as FAILED would say the run
-                            // broke, which is not what happened.
-                            cancelled = true,
+                            result = "background run cancelled", cancelled = true,
                         )
                     }
                     throw e
@@ -362,22 +387,17 @@ object SubagentExecutor {
                     }
                     "Subagent (${role.lowercase()}) background run failed: ${e.message}"
                 }
-                deliver = text
+                deliver = text + SubagentSteerPolicy.formatQueued(steers.toList())
             } finally {
                 activeBackground.remove(spawnId)
                 backgroundLimiter.release()
+                SubagentBackgroundStore.finish(spawnId)
                 runCatching { app.providerRepository.deleteAgentGraph(graph.id) }
                 // [T-soft-cancel-signal] Exactly ONE delivery on EVERY
-                // terminal path. The callback used to fire only when the run
-                // produced a result, so a cancelled run - or a failure before
-                // the run started - left the parent waiting on its deferred
-                // forever: the parent's turn hung, with no result and no
-                // error, while the child was already gone. The signal now
-                // belongs to the bookkeeping, next to the permit release.
+                // terminal path, next to the permit release.
                 runCatching {
                     onBackgroundResult?.invoke(
-                        spawnId,
-                        role,
+                        spawnId, role,
                         deliver ?: "Subagent (${role.lowercase()}) ended without a result " +
                             "(the run was cancelled or failed before it produced output).",
                     )
@@ -388,7 +408,7 @@ object SubagentExecutor {
                 }
             }
         }
-        activeBackground[spawnId] = ActiveBackground("$role: ${task.take(80)}", job)
+        activeBackground[spawnId] = ActiveBackground("$role: ${task.take(80)}", job, steers)
         job.start()
         return "spawned: $spawnId ($role, running in background — result will arrive as notification)"
     }
@@ -567,6 +587,9 @@ object SubagentExecutor {
             modelEntryId = agent.modelEntryId.orEmpty(),
             modelRole = if (agent.modelEntryId != null) "" else (agent.modelRole ?: "analyst"),
             mcpServers = agent.mcpServers,
+            permissionMode = agent.permissionMode.orEmpty(),
+            plugin = true,
+            memory = agent.memory,
         )
         val graph = AgentGraph(
             id = "ephemeral-${node.id}",
@@ -712,17 +735,9 @@ object SubagentExecutor {
                     "to spawn '${spec.role}' (delegation matrix policy)."
             }
         }
-        // [T-agent-dedup][B45-false-dedup] Mechanical duplicate gate
-        // against the team's ACTIVE BOARD rows only. The same-batch
-        // sibling comparison is GONE (device round, vc157): an explicit
-        // spawn_many batch of near-identical task TEMPLATES on distinct
-        // targets ("create a.txt, sleep 9" / "create b.txt, sleep 12")
-        // shares every content word, crossed the 0.70 Jaccard line, and
-        // two of three agents were silently dropped BEFORE the conflict
-        // scheduler ever saw them. Sibling distinctness is the
-        // TaskConflictDetector's job (paths, not prose); the board gate
-        // keeps its anti-loop purpose (a task duplicating an ACTIVE
-        // row is refused with an honest note).
+        // [T-agent-dedup][B45-false-dedup] Duplicate gate against ACTIVE BOARD rows
+        // only (same-batch sibling comparison is gone — it dropped distinct task
+        // templates). Sibling distinctness is TaskConflictDetector's path job.
         val boardTaskTexts = if (spawnerSessionId != null) {
             runCatching {
                 com.openminis.app.data.db.ProviderDatabase.getInstance(context)
@@ -891,17 +906,8 @@ object SubagentExecutor {
                                     // agent stays one bad agent.
                                     runCatching {
                                         // [T-subagent-nesting] spawnMany resolves the
-                                        // depth cap ONCE per batch (the spawner is
-                                        // fixed): workers spawned from a worker
-                                        // session get the delegation tools stripped,
-                                        // same rule as spawn().
-                                        // [B8] The child's nesting right is NOT the
-                                        // matrix verdict: only an ORCHESTRATOR hired
-                                        // from the main chat nests. A custom: target
-                                        // (resolveRole == null) keeps the A8xA3
-                                        // single/batch parity — a custom agent hired
-                                        // from MAIN delegates, hired from a worker
-                                        // session it does not.
+                                        // depth cap once per batch; workers get delegation
+                                        // tools stripped (B8), custom parity preserved.
                                         val targetRole = resolveRole(spec.role)
                                         val childCanNest = if (targetRole == null) {
                                             spawnerRole == null
@@ -963,15 +969,8 @@ object SubagentExecutor {
                                                 kotlinx.coroutines.delay(
                                                     SubagentWatchdogPolicy.STALL_CHECK_INTERVAL_MS,
                                                 )
-                                                // [B45-stall-pulse] The TTFT gate:
-                                                // a run whose stream has never
-                                                // pulsed is the hard ceiling's
-                                                // problem, not the stall
-                                                // detector's — the vc158 live
-                                                // report had healthy members
-                                                // killed at 30.001s while their
-                                                // provider thought about the
-                                                // first tokens.
+                                                // [B45-stall-pulse] TTFT gate: no stream
+                                                // pulse = hard ceiling's job, not stall's.
                                                 if (SubagentWatchdogPolicy.shouldStallCancel(
                                                         AgentRunProgress.idleMs(node.id),
                                                         hasStreamLife = AgentRunProgress.hasStreamLife(node.id),
@@ -999,15 +998,8 @@ object SubagentExecutor {
                                             foregroundRuns.remove(node.id, childJob)
                                         }
                                     }.getOrElse { e ->
-                                        // [B36] The timeout's own cancellation must
-                                        // stay recognisable: rethrow so
-                                        // withTimeoutOrNull converts it into the
-                                        // null that maps to the timeout section. A
-                                        // stall arrives as a childJob cancellation
-                                        // and carries its marker; a plain
-                                        // cancellation (user abort) keeps the
-                                        // historical swallow — it degrades to an
-                                        // error section exactly as it always did.
+                                        // [B36] Timeout cancellation rethrows to the
+                                        // timeout section; stall marker; plain cancel = error.
                                         when {
                                             e is kotlinx.coroutines.TimeoutCancellationException -> throw e
                                             stalledFlag.get() &&
@@ -1239,6 +1231,25 @@ object SubagentExecutor {
         return true
     }
 
+    /** [P-32 / ZC-RT-019] Minimal steer: one-line message queued to a running
+     *  background child and reported with its delivered result; full park /
+     *  SendMessage is deliberately not ported. */
+    fun steerBackground(spawnId: String, message: String): String {
+        val invalid = SubagentSteerPolicy.validate(message)
+        val entry = activeBackground[spawnId]
+        return when {
+            invalid != null -> invalid
+            entry == null -> "steer: no active background subagent '$spawnId'"
+            !entry.job.isActive -> "steer: background subagent '$spawnId' is not running"
+            entry.steers.size >= SubagentSteerPolicy.MAX_QUEUED_STEERS ->
+                "steer: queue full (max ${SubagentSteerPolicy.MAX_QUEUED_STEERS} messages)"
+            else -> {
+                entry.steers.add(message.trim())
+                "steer queued for $spawnId (delivered with its result)"
+            }
+        }
+    }
+
     /**
      * [T-agent-cancel-test] Registers a background entry for tests, so the
      * cancellation contract can be exercised without running a real agent.
@@ -1350,20 +1361,9 @@ object SubagentExecutor {
         val spawnId = node.id
         return if (foreground) {
             if (spawnerRole != null) {
-                // [T-soft-cancel] A child hired by an agent must survive the
-                // parent's cancellation.
-                //
-                // The tokens of the child are already spent and its result is
-                // still wanted, so the child runs in its OWN scope
-                // (parentJob = null) while the parent waits for the outcome
-                // through a deferred that the background callback completes.
-                // If the parent is cancelled first, the parent stops waiting
-                // and the child keeps working; the board records the real
-                // outcome, so the work is not lost.
-                //
-                // The phone ceiling is enforced here too: launchBackground
-                // releases the permit when the child ends, so it has to be
-                // taken before the call.
+                // [T-soft-cancel] A child hired by an agent survives the parent's
+                // cancellation in its own scope; the permit is taken first because
+                // launchBackground releases it when the child ends.
                 if (!backgroundLimiter.tryAcquire()) {
                     runCatching { app.providerRepository.deleteAgentGraph(graph.id) }
                     return "spawn refused: $MAX_BACKGROUND background subagents are already " +
