@@ -1,9 +1,12 @@
 package com.openminis.app.data.db
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
+import com.openminis.app.util.SafeDir
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -165,6 +168,52 @@ class DatabaseMigrationTest {
                 assertEquals("think", cursor.getString(2))
             }
         migrated.close()
+    }
+
+    @Test
+    fun `Room open with storage helper snapshots v17 and migrates under guard`() {
+        val name = "app-storage-open-${System.nanoTime()}.db"
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        try {
+            appHelper.createDatabase(name, 17).close()
+            val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+                .openHelperFactory(StorageOpenHelperFactory())
+                .addMigrations(*appMigrations)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val support = db.openHelper.writableDatabase
+                support.query("PRAGMA user_version").use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals(APP_VERSION, c.getInt(0))
+                }
+                support.query(
+                    "SELECT name FROM sqlite_master WHERE type='index' " +
+                        "AND name='index_messages_content_profile'",
+                ).use { c -> assertTrue(c.moveToFirst()) }
+            } finally {
+                db.close()
+            }
+            val file = context.getDatabasePath(name)
+            val backup = File(file.parentFile, "$name.v17.bak")
+            assertTrue("pre-migration backup must exist", backup.exists())
+            assertEquals(StorageChecksum.sha256(backup), File(backup.path + ".sha256").readText())
+            val backupDb = SQLiteDatabase.openDatabase(backup.path, null, SQLiteDatabase.OPEN_READONLY)
+            try {
+                assertEquals(17, backupDb.version)
+            } finally {
+                backupDb.close()
+            }
+            val lock = MigrationFileLock(File(file.parentFile, "${file.name}.migration.lock"))
+            assertTrue("migration lock must be released after open", lock.tryAcquire())
+            lock.release()
+        } finally {
+            context.deleteDatabase(name)
+            val parent = context.getDatabasePath(name).parentFile
+            if (parent != null) {
+                SafeDir.listFiles(parent) { it.name.startsWith("$name") }?.forEach { it.delete() }
+            }
+        }
     }
 
     @Test

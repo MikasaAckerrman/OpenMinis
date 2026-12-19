@@ -72,30 +72,50 @@ private class RetryingOpenHelper(
     override val databaseName: String
         get() = configuration.name ?: ""
 
+    @Synchronized
     override fun setWriteAheadLoggingEnabled(enabled: Boolean) {
         walPreference = enabled
         delegate?.setWriteAheadLoggingEnabled(enabled)
     }
 
+    // The migration guard wraps the WHOLE retry sequence: the cross-process
+    // lock is held from before the delegate opens until SQLiteOpenHelper's
+    // onUpgrade/onOpen completes (or fails), never released between pre-check
+    // and Room's lazy open. @Synchronized also serializes delegate/reset/close.
+    @get:Synchronized
     override val writableDatabase: SupportSQLiteDatabase
-        get() = StorageRetryPolicy.run(
-            onRetry = { _, _ -> resetDelegate() },
-            block = { ensureDelegate().writableDatabase },
-        )
+        get() = StorageMigrationSafety.withOpenGuard(
+            context = configuration.context,
+            dbName = configuration.name,
+            targetVersion = configuration.callback.version,
+        ) {
+            StorageRetryPolicy.run(
+                onRetry = { _, _ -> resetDelegateLocked() },
+                block = { ensureDelegateLocked().writableDatabase },
+            )
+        }
 
+    @get:Synchronized
     override val readableDatabase: SupportSQLiteDatabase
-        get() = StorageRetryPolicy.run(
-            onRetry = { _, _ -> resetDelegate() },
-            block = { ensureDelegate().readableDatabase },
-        )
+        get() = StorageMigrationSafety.withOpenGuard(
+            context = configuration.context,
+            dbName = configuration.name,
+            targetVersion = configuration.callback.version,
+        ) {
+            StorageRetryPolicy.run(
+                onRetry = { _, _ -> resetDelegateLocked() },
+                block = { ensureDelegateLocked().readableDatabase },
+            )
+        }
 
+    @Synchronized
     override fun close() {
         val current = delegate
         delegate = null
         if (current != null) closeQuietly(current)
     }
 
-    private fun ensureDelegate(): SupportSQLiteOpenHelper {
+    private fun ensureDelegateLocked(): SupportSQLiteOpenHelper {
         val current = delegate
         if (current != null) return current
         val created = factory.create(configuration)
@@ -104,7 +124,7 @@ private class RetryingOpenHelper(
         return created
     }
 
-    private fun resetDelegate() {
+    private fun resetDelegateLocked() {
         val current = delegate
         delegate = null
         if (current != null) closeQuietly(current)

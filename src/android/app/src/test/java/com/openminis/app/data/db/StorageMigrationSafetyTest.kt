@@ -2,13 +2,20 @@ package com.openminis.app.data.db
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.test.core.app.ApplicationProvider
 import com.openminis.app.util.SafeDir
 import java.io.File
+import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -18,8 +25,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * [P-33 / ZC-PP-025] Pre-open migration safety: backup copy + SHA-256,
- * bounded file lock, and no backup when the version already matches.
+ * [P-33 / ZC-PP-025] Open-time migration safety: backup copy + SHA-256,
+ * bounded file lock held through the actual Room open/onUpgrade, unreadable
+ * version still backed up, and no backup when the version already matches.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
@@ -39,6 +47,13 @@ class StorageMigrationSafetyTest {
         db.version = version
         db.close()
         return file
+    }
+
+    private fun cleanup(name: String) {
+        context.deleteDatabase(name)
+        val parent = context.getDatabasePath(name).parentFile ?: return
+        SafeDir.listFiles(parent) { it.name.startsWith("$name.") || it.name == "$name.migration.lock" }
+            ?.forEach { it.delete() }
     }
 
     @Test
@@ -78,48 +93,211 @@ class StorageMigrationSafetyTest {
     }
 
     @Test
-    fun `file lock is bounded and second holder sees busy until release`() {
-        val lockFile = File(tmp.newFolder("lock"), "minis.db.migration.lock")
-        val first = MigrationFileLock(lockFile)
-        val second = MigrationFileLock(lockFile)
-        assertTrue(first.acquire(100, 10))
-        val started = System.nanoTime()
-        assertFalse(second.acquire(60, 10))
-        val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-        assertTrue("bounded wait must be short, was ${elapsedMs}ms", elapsedMs < 1_000L)
-        first.release()
-        assertTrue(second.acquire(200, 10))
-        second.release()
-    }
-
-    @Test
-    fun `beforeOpen snapshots a v17 database before the v18 migration`() {
+    fun `acquireForOpen snapshots v17 under lock and holds it until close`() {
         val name = "p33-safety-${System.nanoTime()}.db"
         try {
             val file = createVersionedDb(name, 17)
-            val prep = StorageMigrationSafety.beforeOpen(context, name, 18, lockTimeoutMs = 100)
-            assertNotNull(prep)
-            assertEquals(17, prep!!.fromVersion)
-            assertEquals(18, prep.toVersion)
-            val backup = File(prep.backupPath!!)
+            val guard = StorageMigrationSafety.acquireForOpen(context, name, 18, lockTimeoutMs = 100)
+            assertNotNull(guard)
+            val preparation = guard!!.preparation
+            assertEquals(17, preparation.fromVersion)
+            assertEquals(18, preparation.toVersion)
+            val backup = File(preparation.backupPath!!)
             assertTrue(backup.exists())
             assertEquals(StorageChecksum.sha256(backup), File(backup.path + ".sha256").readText())
+            // The lock stays held while the caller performs the actual open.
+            val secondLock = MigrationFileLock(File(file.parentFile, "$name.migration.lock"))
+            assertFalse("lock must remain held after acquireForOpen", secondLock.tryAcquire())
+            guard.close()
+            assertTrue("lock released on close", secondLock.tryAcquire())
+            secondLock.release()
             assertEquals(17, StorageMigrationSafety.readUserVersion(file))
-            // Already-current database: no backup / no preparation.
-            assertNull(StorageMigrationSafety.beforeOpen(context, name, 17, lockTimeoutMs = 100))
+            // Already-current database: no guard / no backup.
+            assertNull(StorageMigrationSafety.acquireForOpen(context, name, 17, lockTimeoutMs = 100))
         } finally {
-            context.deleteDatabase(name)
+            cleanup(name)
         }
     }
 
     @Test
-    fun `beforeOpen returns null for a fresh absent database`() {
-        val name = "p33-absent-${System.nanoTime()}.db"
-        assertNull(StorageMigrationSafety.beforeOpen(context, name, 18, lockTimeoutMs = 50))
+    fun `unreadable version is still backed up under lock instead of skipped`() {
+        val name = "p33-unreadable-${System.nanoTime()}.db"
+        var locked: SQLiteDatabase? = null
+        try {
+            val file = createVersionedDb(name, 17)
+            // An exclusive writer makes PRAGMA user_version unreadable, the
+            // same failure shape as a WAL/recovery or busy database.
+            locked = SQLiteDatabase.openDatabase(
+                file.path,
+                null,
+                SQLiteDatabase.OPEN_READWRITE,
+            )
+            locked.beginTransaction()
+            assertNull(
+                "precondition: version must be unreadable while locked",
+                StorageMigrationSafety.readUserVersion(file),
+            )
+            val guard = StorageMigrationSafety.acquireForOpen(context, name, 18, lockTimeoutMs = 100)
+            assertNotNull("unreadable version must still guard the open", guard)
+            val preparation = guard!!.preparation
+            assertNull(preparation.fromVersion)
+            val backup = File(preparation.backupPath!!)
+            assertTrue(backup.name.endsWith(".vunknown.bak"))
+            assertTrue(backup.exists())
+            assertEquals(StorageChecksum.sha256(backup), File(backup.path + ".sha256").readText())
+            val secondLock = MigrationFileLock(File(file.parentFile, "$name.migration.lock"))
+            assertFalse("guard must hold the lock for an unreadable database", secondLock.tryAcquire())
+            guard.close()
+            assertTrue(secondLock.tryAcquire())
+            secondLock.release()
+        } finally {
+            if (locked != null) {
+                locked.endTransaction()
+                locked.close()
+            }
+            cleanup(name)
+        }
+    }
+
+    private fun runAsync(block: () -> Unit): Thread = Thread(block).also { it.start() }
+
+    private fun proxyDatabase(): SupportSQLiteDatabase =
+        Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "isOpen" -> true
+                "toString" -> "FakeUpgradeDb"
+                "hashCode" -> 1
+                else -> null
+            }
+        } as SupportSQLiteDatabase
+
+    private fun blockingUpgradeFactory(
+        entered: CountDownLatch,
+        dbProxy: SupportSQLiteDatabase,
+    ): SupportSQLiteOpenHelper.Factory = object : SupportSQLiteOpenHelper.Factory {
+        override fun create(
+            configuration: SupportSQLiteOpenHelper.Configuration,
+        ): SupportSQLiteOpenHelper = object : SupportSQLiteOpenHelper {
+            override val databaseName: String = configuration.name ?: ""
+            private var upgraded = false
+            override fun setWriteAheadLoggingEnabled(enabled: Boolean) { /* fake */ }
+            override val writableDatabase: SupportSQLiteDatabase
+                get() {
+                    if (!upgraded) {
+                        upgraded = true
+                        entered.countDown()
+                        configuration.callback.onUpgrade(dbProxy, 1, 2)
+                    }
+                    return dbProxy
+                }
+            override val readableDatabase: SupportSQLiteDatabase
+                get() = writableDatabase
+            override fun close() { /* fake */ }
+        }
     }
 
     @Test
-    fun `beforeOpen fails fast when the migration lock is held`() {
+    fun `corrupt database header is still backed up under lock instead of skipped`() {
+        val name = "p33-corrupt-${System.nanoTime()}.db"
+        try {
+            val file = context.getDatabasePath(name)
+            file.parentFile?.mkdirs()
+            file.writeText("not a sqlite database")
+            assertNull(StorageMigrationSafety.readUserVersion(file))
+            assertTrue("header check must not remove the file", file.exists())
+            val guard = StorageMigrationSafety.acquireForOpen(context, name, 18, lockTimeoutMs = 100)
+            assertNotNull(guard)
+            val preparation = guard!!.preparation
+            assertNull(preparation.fromVersion)
+            val backup = File(preparation.backupPath!!)
+            assertTrue(backup.name.endsWith(".vunknown.bak"))
+            assertEquals("not a sqlite database", backup.readText())
+            assertEquals(StorageChecksum.sha256(backup), File(backup.path + ".sha256").readText())
+            val secondLock = MigrationFileLock(File(file.parentFile, "$name.migration.lock"))
+            assertFalse(secondLock.tryAcquire())
+            guard.close()
+            assertTrue(secondLock.tryAcquire())
+            secondLock.release()
+        } finally {
+            cleanup(name)
+        }
+    }
+
+    @Test
+    fun `lock is held through onUpgrade and a second opener waits for it`() {
+        val name = "p33-upgrade-lock-${System.nanoTime()}.db"
+        val upgradeEntered = CountDownLatch(1)
+        val releaseUpgrade = CountDownLatch(1)
+        val secondDone = CountDownLatch(1)
+        val secondError = AtomicReference<Throwable?>(null)
+        val openResult = AtomicReference<SupportSQLiteDatabase?>(null)
+        val openFailure = AtomicReference<Throwable?>(null)
+        val dbProxy = proxyDatabase()
+        var opener: Thread? = null
+        var second: Thread? = null
+        var helper: SupportSQLiteOpenHelper? = null
+        try {
+            createVersionedDb(name, 1)
+            val callback = object : SupportSQLiteOpenHelper.Callback(2) {
+                override fun onCreate(db: SupportSQLiteDatabase) { /* fake */ }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    upgradeEntered.countDown()
+                    assertTrue(releaseUpgrade.await(3, TimeUnit.SECONDS))
+                }
+            }
+            helper = StorageOpenHelperFactory(
+                blockingUpgradeFactory(upgradeEntered, dbProxy),
+            ).create(
+                SupportSQLiteOpenHelper.Configuration(context, name, callback, false, false),
+            )
+            opener = runAsync {
+                try { openResult.set(helper!!.writableDatabase) } catch (t: Throwable) { openFailure.set(t) }
+            }
+            assertTrue("onUpgrade must start", upgradeEntered.await(3, TimeUnit.SECONDS))
+            val backup = File(context.getDatabasePath(name).parentFile, "$name.v1.bak")
+            assertTrue("backup must exist while onUpgrade runs", backup.exists())
+            second = runAsync {
+                try {
+                    StorageMigrationSafety.acquireForOpen(
+                        context, name, 2, lockTimeoutMs = 2_000,
+                    )?.close()
+                } catch (t: Throwable) {
+                    secondError.set(t)
+                } finally {
+                    secondDone.countDown()
+                }
+            }
+            assertFalse(
+                "second opener must wait while onUpgrade runs",
+                secondDone.await(150, TimeUnit.MILLISECONDS),
+            )
+            releaseUpgrade.countDown()
+            opener.join(3_000)
+            second.join(4_000)
+            assertNull(openFailure.get())
+            assertSame(dbProxy, openResult.get())
+            assertNull(secondError.get())
+            assertTrue("second opener resumes after lock release", secondDone.await(1, TimeUnit.SECONDS))
+        } finally {
+            releaseUpgrade.countDown()
+            opener?.join(1_000)
+            second?.join(1_000)
+            helper?.close()
+            cleanup(name)
+        }
+    }
+
+    @Test
+    fun `acquireForOpen returns null for a fresh absent database`() {
+        val name = "p33-absent-${System.nanoTime()}.db"
+        assertNull(StorageMigrationSafety.acquireForOpen(context, name, 18, lockTimeoutMs = 50))
+    }
+
+    @Test
+    fun `acquireForOpen fails fast when the migration lock is held`() {
         val name = "p33-locked-${System.nanoTime()}.db"
         val lock = MigrationFileLock(File(context.getDatabasePath(name).parentFile, "$name.migration.lock"))
         try {
@@ -128,7 +306,7 @@ class StorageMigrationSafetyTest {
             val started = System.nanoTime()
             var failed: IllegalStateException? = null
             try {
-                StorageMigrationSafety.beforeOpen(context, name, 18, lockTimeoutMs = 80)
+                StorageMigrationSafety.acquireForOpen(context, name, 18, lockTimeoutMs = 80)
             } catch (e: IllegalStateException) {
                 failed = e
             }
@@ -141,7 +319,7 @@ class StorageMigrationSafetyTest {
             assertEquals(0, backups.size)
         } finally {
             lock.release()
-            context.deleteDatabase(name)
+            cleanup(name)
         }
     }
 }

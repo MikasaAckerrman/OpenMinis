@@ -9,6 +9,12 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -237,5 +243,148 @@ class StorageConfigTest {
         assertEquals(3, opened)
         assertEquals(3, created)
         helper.close()
+    }
+
+    private fun proxyDatabase(): SupportSQLiteDatabase =
+        Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "isOpen" -> true
+                "toString" -> "FakeSupportSqliteDatabase"
+                "hashCode" -> 1
+                else -> null
+            }
+        } as SupportSQLiteDatabase
+
+    @Test
+    fun `parallel opens serialize retry loops and create one delegate sequence`() {
+        val created = AtomicInteger(0)
+        val opened = AtomicInteger(0)
+        val dbProxy = proxyDatabase()
+        val fakeFactory = object : SupportSQLiteOpenHelper.Factory {
+            override fun create(
+                configuration: SupportSQLiteOpenHelper.Configuration,
+            ): SupportSQLiteOpenHelper = object : SupportSQLiteOpenHelper {
+                override val databaseName: String = configuration.name ?: ""
+                override fun setWriteAheadLoggingEnabled(enabled: Boolean) { /* fake */ }
+                override val writableDatabase: SupportSQLiteDatabase
+                    get() {
+                        val call = opened.incrementAndGet()
+                        Thread.sleep(5)
+                        if (call <= 2) error("database is locked")
+                        return dbProxy
+                    }
+                override val readableDatabase: SupportSQLiteDatabase
+                    get() = writableDatabase
+                override fun close() { /* fake */ }
+            }.also { created.incrementAndGet() }
+        }
+        val callback = object : SupportSQLiteOpenHelper.Callback(1) {
+            override fun onCreate(db: SupportSQLiteDatabase) { /* fake */ }
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) { /* fake */ }
+        }
+        val config = SupportSQLiteOpenHelper.Configuration(
+            context,
+            "p33-parallel-${System.nanoTime()}.db",
+            callback,
+            false,
+            false,
+        )
+        val helper = StorageOpenHelperFactory(fakeFactory).create(config)
+        val threads = 8
+        val start = CountDownLatch(1)
+        val results = arrayOfNulls<SupportSQLiteDatabase>(threads)
+        val failures = CopyOnWriteArrayList<Throwable>()
+        val pool = Executors.newFixedThreadPool(threads)
+        try {
+            repeat(threads) { index ->
+                pool.submit {
+                    try {
+                        start.await()
+                        results[index] = helper.writableDatabase
+                    } catch (t: Throwable) {
+                        failures.add(t)
+                    }
+                }
+            }
+            start.countDown()
+            pool.shutdown()
+            assertTrue("parallel opens must finish", pool.awaitTermination(10, TimeUnit.SECONDS))
+            assertTrue("parallel opens failed: $failures", failures.isEmpty())
+            assertTrue(results.all { it === dbProxy })
+            assertEquals("one serialized delegate/retry sequence", 3, created.get())
+        } finally {
+            pool.shutdownNow()
+            helper.close()
+        }
+    }
+
+    @Test
+    fun `second concurrent open waits for in-flight open and shares the delegate`() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val created = AtomicInteger(0)
+        val calls = AtomicInteger(0)
+        val dbProxy = proxyDatabase()
+        val fakeFactory = object : SupportSQLiteOpenHelper.Factory {
+            override fun create(
+                configuration: SupportSQLiteOpenHelper.Configuration,
+            ): SupportSQLiteOpenHelper = object : SupportSQLiteOpenHelper {
+                override val databaseName: String = configuration.name ?: ""
+                override fun setWriteAheadLoggingEnabled(enabled: Boolean) { /* fake */ }
+                override val writableDatabase: SupportSQLiteDatabase
+                    get() {
+                        if (calls.incrementAndGet() == 1) {
+                            entered.countDown()
+                            assertTrue(release.await(3, TimeUnit.SECONDS))
+                        }
+                        return dbProxy
+                    }
+                override val readableDatabase: SupportSQLiteDatabase
+                    get() = writableDatabase
+                override fun close() { /* fake */ }
+            }.also { created.incrementAndGet() }
+        }
+        val callback = object : SupportSQLiteOpenHelper.Callback(1) {
+            override fun onCreate(db: SupportSQLiteDatabase) { /* fake */ }
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) { /* fake */ }
+        }
+        val config = SupportSQLiteOpenHelper.Configuration(
+            context,
+            "p33-wait-${System.nanoTime()}.db",
+            callback,
+            false,
+            false,
+        )
+        val helper = StorageOpenHelperFactory(fakeFactory).create(config)
+        val firstDone = AtomicBoolean(false)
+        val secondDone = CountDownLatch(1)
+        val first = Thread {
+            try { helper.writableDatabase } finally { firstDone.set(true) }
+        }.also { it.start() }
+        assertTrue("first open must enter", entered.await(3, TimeUnit.SECONDS))
+        val second = Thread {
+            try { helper.writableDatabase } finally { secondDone.countDown() }
+        }.also { it.start() }
+        try {
+            assertFalse(
+                "second open must wait for the in-flight open",
+                secondDone.await(120, TimeUnit.MILLISECONDS),
+            )
+            release.countDown()
+            first.join(3_000)
+            second.join(3_000)
+            assertTrue(firstDone.get())
+            assertTrue(secondDone.await(1, TimeUnit.SECONDS))
+            assertEquals("one delegate created", 1, created.get())
+            assertEquals("both opens share the delegate", 2, calls.get())
+        } finally {
+            release.countDown()
+            first.join(1_000)
+            second.join(1_000)
+            helper.close()
+        }
     }
 }

@@ -112,10 +112,13 @@ python3 -m unittest discover -s scripts/tests -v
   are applied in `onConfigure`/`onOpen`; a transient lock is retried with
   bounded exponential backoff (total < 1 s). The separate MCP session-override
   `SQLiteOpenHelper` (`MCPRepository.McpDbHelper`) applies the same
-  `StoragePragmas` in `onConfigure`. Before opening a database whose
-  `user_version` is older than the target, `StorageMigrationSafety.beforeOpen`
-  takes a bounded (5 s) file lock and copies the DB + WAL/SHM sidecars to a
-  versioned `.bak` with a `.sha256` sidecar (newest two kept).
+  `StoragePragmas` in `onConfigure`. `StorageOpenHelperFactory` wraps the
+  actual lazy Room open/retry with `StorageMigrationSafety.withOpenGuard`,
+  which holds the bounded (5 s) cross-process file lock from before SQLite
+  opens until Room's `onUpgrade`/`onOpen` finishes, and copies the DB +
+  WAL/SHM sidecars to a versioned `.bak` with a `.sha256` sidecar (newest two
+  kept). If `user_version` cannot be read, the backup is still taken under the
+  lock (`.vunknown.bak`) instead of skipping protection.
 - `MigrationLedger` pins SHA-256 of every adjacent migration's executed SQL;
   `MigrationLedgerTest` verifies the immutable ledger and rejects changed,
   missing or unexpected migrations.

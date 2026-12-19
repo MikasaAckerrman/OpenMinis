@@ -228,7 +228,6 @@ abstract class ProviderDatabase : RoomDatabase() {
         fun getInstance(context: Context): ProviderDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: run {
-                    StorageMigrationSafety.beforeOpen(context, "provider.db", PROVIDER_DB_VERSION)
                     Room.databaseBuilder(
                         context.applicationContext,
                         ProviderDatabase::class.java,
