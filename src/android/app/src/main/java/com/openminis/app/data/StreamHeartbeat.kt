@@ -124,35 +124,52 @@ object StreamHeartbeat {
         val thinking: String = "",
     )
 
-    /**
-     * Read + delete every surviving journal (text AND thinking), oldest
-     * first (file mtime — the write order). A stream materializes when its
-     * TEXT or its THINKING crossed [minChars] — a turn that spent 10k chars
-     * reasoning and died before emitting prose recovers its thinking block
-     * too, not just a bare "interrupted" row. Sub-threshold files are
-     * deleted WITHOUT recovery: the only sub-threshold files come from the
-     * cancel race (an append landing between read and delete), and
-     * materializing those would spam the chat with fragments.
-     */
-    fun recoverOrphans(dir: File, minChars: Int = StreamDurability.FIRST_WRITE_CHARS): List<Orphan> {
+    private fun journalIds(dir: File): List<Pair<String, Long>> {
         val ids = runCatching {
             (SafeDir.listFiles(dir) { f -> f.name.endsWith(FILE_SUFFIX) }?.map { it.name.removeSuffix(FILE_SUFFIX) } ?: emptyList()) +
                 (SafeDir.listFiles(dir) { f -> f.name.endsWith(THINK_SUFFIX) }?.map { it.name.removeSuffix(THINK_SUFFIX) } ?: emptyList())
         }.getOrNull() ?: return emptyList()
         // (streamId, earliest mtime across its two files)
-        val ordered = ids.distinct().mapNotNull { id ->
+        return ids.distinct().mapNotNull { id ->
             val mt = listOf(FILE_SUFFIX, THINK_SUFFIX)
                 .map { File(dir, id + it) }
                 .filter { it.exists() }
                 .minOfOrNull { it.lastModified() } ?: return@mapNotNull null
             id to mt
         }.sortedBy { it.second }
+    }
+
+    /**
+     * [P-33 / ZC-PP-026] Non-destructive read of surviving orphans: the
+     * journal files stay on disk until the caller commits the recovered rows
+     * ([DurableTranscript.commitOrphans]). Sub-threshold fragments are not
+     * returned and not deleted here.
+     */
+    fun readOrphans(dir: File, minChars: Int = StreamDurability.FIRST_WRITE_CHARS): List<Orphan> {
         val out = mutableListOf<Orphan>()
-        for ((id, _) in ordered) {
+        for ((id, _) in journalIds(dir)) {
             val text = readJournal(dir, id, FILE_SUFFIX) ?: ""
             val thinking = readJournal(dir, id, THINK_SUFFIX) ?: ""
-            val survives = text.length >= minChars || thinking.length >= minChars
-            if (survives) {
+            if (text.length >= minChars || thinking.length >= minChars) {
+                out.add(Orphan(id, text, thinking))
+            }
+        }
+        return out
+    }
+
+    /**
+     * Read + delete every surviving journal (text AND thinking), oldest
+     * first (file mtime — the write order). A stream materializes when its
+     * TEXT or THINKING crossed [minChars]. Sub-threshold files are deleted
+     * WITHOUT recovery (legacy one-phase behavior; durable commit ordering
+     * lives in [DurableTranscript.commitOrphans]).
+     */
+    fun recoverOrphans(dir: File, minChars: Int = StreamDurability.FIRST_WRITE_CHARS): List<Orphan> {
+        val out = mutableListOf<Orphan>()
+        for ((id, _) in journalIds(dir)) {
+            val text = readJournal(dir, id, FILE_SUFFIX) ?: ""
+            val thinking = readJournal(dir, id, THINK_SUFFIX) ?: ""
+            if (text.length >= minChars || thinking.length >= minChars) {
                 out.add(Orphan(id, text, thinking))
             }
             runCatching {
