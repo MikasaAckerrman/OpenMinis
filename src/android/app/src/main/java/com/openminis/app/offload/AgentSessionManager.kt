@@ -7,6 +7,8 @@ import com.openminis.app.tools.AgentToolPolicyStore
 import com.openminis.app.tools.AgentSystemPromptStore
 import com.openminis.app.tools.AgentRuntimePolicyStore
 import com.openminis.app.tools.AgentWorkspaceStore
+import com.openminis.app.tools.SubagentPermissionAndroid
+import com.openminis.app.tools.SubagentPermissionPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -79,7 +81,25 @@ internal object AgentSessionManager {
     ): String = withContext(Dispatchers.IO) {
         val sessionId = HeadlessChatRunner.ensureSession(context, null)
         HeadlessChatRunner.applyModelOverride(context, sessionId, modelEntryId, null)
-        AgentToolPolicyStore.setPolicy(sessionId, allowedTools)
+        // [P-32 / ZC-RT-018] Per-child permission snapshot: computed from the
+        // spawning session's persisted mode + allowlist (bound by task id in
+        // AgentBoardRecorder), never from a shared UI StateFlow. Registered
+        // before the first prompt and persisted so it survives process death.
+        val parentSessionId = agentRunId?.let { SubagentRunContext.parentFor(it) }
+        val nodeOptions = agentRunId?.let { SubagentRunContext.optionsFor(it) }
+        val parentMode = SubagentPermissionAndroid.readParentMode(context, parentSessionId)
+        val parentTools = parentSessionId?.let { AgentToolPolicyStore.policyFor(it) }
+        val snapshot = SubagentPermissionPolicy.computeSnapshot(
+            sessionId = sessionId,
+            parentSessionId = parentSessionId,
+            parentMode = parentMode,
+            parentTools = parentTools,
+            childTools = allowedTools,
+            requestedMode = SubagentPermissionPolicy.parseMode(nodeOptions?.requestedMode),
+            isPlugin = nodeOptions?.plugin ?: false,
+        )
+        SubagentPermissionAndroid.register(context, snapshot)
+        AgentToolPolicyStore.setPolicy(sessionId, snapshot.allowedTools)
         com.openminis.app.tools.AgentMcpPolicyStore.setPolicy(sessionId, mcpServers)
         AgentRuntimePolicyStore.setMaxOutputTokens(sessionId, maxOutputTokens)
         if (workspaceHostPath != null) AgentWorkspaceStore.set(sessionId, workspaceHostPath)
@@ -146,6 +166,7 @@ internal object AgentSessionManager {
         context: Context,
         sessionId: String,
     ) = withContext(Dispatchers.IO) {
+        SubagentPermissionAndroid.clear(context, sessionId)
         AgentToolPolicyStore.clearPolicy(sessionId)
         com.openminis.app.tools.AgentMcpPolicyStore.clearPolicy(sessionId)
         AgentSystemPromptStore.clearPrompt(sessionId)

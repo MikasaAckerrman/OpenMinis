@@ -121,6 +121,17 @@ data class AgentNode(
      * Empty (default) = this node gets its own session, as before.
      */
     val sessionGroup: String = "",
+
+    /** [P-32 / ZC-RT-018] Optional requested permission mode ("PLAN"/"EDIT"/"AUTO");
+     *  the child snapshot clamps it to the parent's mode (restrict-only). */
+    val permissionMode: String = "",
+
+    /** [P-32 / ZC-RT-018] True for custom-agent files (user plugins) — provenance
+     *  recorded in the child snapshot; can only restrict, never elevate. */
+    val plugin: Boolean = false,
+
+    /** [P-32 / ZC-RT-021] Opt-in compact persistent-memory section (capped, measured). */
+    val memory: Boolean = false,
 ) {
     val isValid: Boolean
         get() = role != AgentRole.ORCHESTRATOR || id == "orchestrator"

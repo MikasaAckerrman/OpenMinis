@@ -67,6 +67,19 @@ object PlanSubmitTool {
         suspend fun ask(question: String, options: List<String>): String
     }
 
+    private fun childSessionRefusal(sessionId: String): ToolExecutionResult? =
+        if (!SubagentPermissionStore.isChildSession(sessionId)) {
+            null
+        } else {
+            ToolExecutionResult(
+                "plan_submit is disabled for subagent sessions: a child runs headless and " +
+                    "cannot obtain user approval. Continue within your current permission " +
+                    "mode or report the blocker in your handoff.",
+                false,
+            )
+        }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     suspend fun execute(
         argsJson: String,
         sessionId: String,
@@ -75,6 +88,10 @@ object PlanSubmitTool {
         store: TodoStore = TodoStore.shared,
         onApproved: () -> Unit,
     ): ToolExecutionResult {
+        // [P-32 / ZC-RT-018] Plan approval needs a user on screen; a child
+        // subagent is headless. Refuse before asking so the model gets an
+        // immediate answer instead of a hung turn.
+        childSessionRefusal(sessionId)?.let { return it }
         val args = runCatching { JSONObject(argsJson) }.getOrElse {
             return ToolExecutionResult("Error: malformed arguments", false)
         }

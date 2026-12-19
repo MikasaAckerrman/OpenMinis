@@ -119,6 +119,13 @@ object AskUserGate {
         allowFreeText: Boolean = true,
         ttlMs: Long = DEFAULT_TTL_MS,
     ): String {
+        // [P-32 / ZC-RT-018] A subagent child is headless: there is no UI
+        // attached to its session, so waiting here would hang until TTL.
+        // Answer immediately with a denial the model can act on.
+        if (com.openminis.app.tools.SubagentPermissionStore.isChildSession(sessionId)) {
+            return "DENIED: subagent sessions run headless and cannot ask the user — " +
+                "continue within your current permissions or report the blocker."
+        }
         val effectiveTtl = if (ttlMs > 0L) ttlMs else DEFAULT_TTL_MS
         val entry = createEntry(sessionId, question, options, allowFreeText, effectiveTtl)
         val id = entry.request.id

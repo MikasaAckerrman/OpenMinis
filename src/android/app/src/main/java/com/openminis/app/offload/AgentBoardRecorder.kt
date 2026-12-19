@@ -39,6 +39,10 @@ internal object AgentBoardRecorder {
     ): Unit = withContext(NonCancellable + Dispatchers.IO) {
         runCatching {
             val now = System.currentTimeMillis()
+            // [P-32 / ZC-RT-018] Bind the spawning session to this task id
+            // before any worker session exists: AgentSessionManager reads it
+            // to compute the child's permission snapshot from its parent.
+            SubagentRunContext.bind(taskId, teamId)
             val dao = ProviderDatabase.getInstance(context).agentBoardDao()
             dao.upsertTask(
                 AgentTaskEntity(
@@ -150,6 +154,7 @@ internal object AgentBoardRecorder {
         // gone either way. This line is outside the runCatching block, so
         // it runs even when that write failed.
         AgentBoardLiveness.markDone(taskId)
+        SubagentRunContext.unbind(taskId)
     }
 
     /** Cross-turn team summary for the next spawn's result header. Null = no history. */

@@ -40,6 +40,10 @@ object AgentFileParser {
         val mcpServers: List<String>? = null,
         /** Tool-call budget for the spawned run. */
         val maxTurns: Int = DEFAULT_MAX_TURNS,
+        /** [P-32 / ZC-RT-018] Optional requested mode: PLAN | EDIT | AUTO. */
+        val permissionMode: String? = null,
+        /** [P-32 / ZC-RT-021] Opt-in compact persistent memory (default off). */
+        val memory: Boolean = false,
         /** The whole body — developer instructions, injected verbatim. */
         val instructions: String,
         val fileName: String,
@@ -101,6 +105,14 @@ object AgentFileParser {
             ?.takeIf { it in 1..64 }
             ?: AgentFile.DEFAULT_MAX_TURNS
 
+        // [P-32 / ZC-RT-018] Optional permission request; unknown values are
+        // ignored (the default stays "inherit parent mode").
+        val permissionMode = fields["permissionMode"]?.trim()?.uppercase()
+            ?.takeIf { it in setOf("PLAN", "EDIT", "AUTO") }
+
+        // [P-32 / ZC-RT-021] Opt-in persistent memory is off unless explicit.
+        val memory = fields["memory"]?.trim()?.lowercase() in setOf("true", "1", "yes", "on")
+
         val instructions = body.trim()
         if (instructions.isEmpty()) return null
 
@@ -112,6 +124,8 @@ object AgentFileParser {
             tools = tools,
             mcpServers = mcpServers,
             maxTurns = maxTurns,
+            permissionMode = permissionMode,
+            memory = memory,
             instructions = instructions,
             fileName = fileName,
         )

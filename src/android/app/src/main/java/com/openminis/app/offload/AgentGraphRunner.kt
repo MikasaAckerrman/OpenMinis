@@ -200,15 +200,9 @@ internal object AgentGraphRunner {
                 "contextBudget=${graph.config.contextBudgetTokens}",
         )
 
-        // [T-agent-graph-showcase] One readable session narrating the run. Worker
-        // sessions stay hidden; this is what the user opens. Created before the
-        // first node so the very first "started" line has somewhere to land, and
-        // before the artifact dir is resolved so artifacts land in the workspace
-        // THIS session's `minis://workspace/...` links point at.
-        // [T-spawn-subagent-ephemeral] An ephemeral run narrates itself through
-        // the tool result and the live progress card in the ORIGINATING chat —
-        // a showcase session would be a hidden, never-openable row: every list
-        // query filters on agent_run_id IS NULL, and the showcase sets it.
+        // [T-agent-graph-showcase] One readable session narrating the run, hidden
+        // from the session list. Ephemeral runs stay narrative-free (live card in
+        // the originating chat); a showcase row would be an undeletable leftover.
         val showcaseId = if (ephemeral) {
             null
         } else {
@@ -235,17 +229,9 @@ internal object AgentGraphRunner {
         try {
             AgentRunProgress.begin(taskId, graph.name)
 
-            // Prepare artifact directory.
-            //
-            // ARTIFACT_DIR_BASE is a Linux path inside the PRoot rootfs, so it must be
-            // translated before any host-side File call. Doing it once here keeps
-            // every later write honest; `File("/var/minis/…")` silently points at a
-            // non-existent host directory and every write throws ENOENT.
-            //
-            // Resolved against the showcase session when there is one: `workspace` is
-            // a per-session subdir, and the global mount map is last-writer-wins
-            // across sessions, so the session-scoped resolver is the only one that
-            // reliably answers "where will the link in THIS chat point".
+            // Prepare artifact directory. ARTIFACT_DIR_BASE is inside the PRoot
+            // rootfs, so translate it before any host File call. Resolve against
+            // the showcase session when present (global mount map is last-writer).
             val artifactDir = "$ARTIFACT_DIR_BASE/$taskId"
             val artifactHostDir = (
                 if (showcaseId != null) {
@@ -396,17 +382,9 @@ internal object AgentGraphRunner {
             // so it cannot mask the exception that is on its way out.
             if (ephemeral) {
                 AgentRunProgress.clear(taskId)
-                // [B51-timeout-cleanup] THE vc162/vc166 freeze complement: the
-                // post-success cleanup above is SKIPPED when executeGraph
-                // throws — and spawn_many's 180s ceiling cancels every
-                // timed-out member exactly that way. Each skipped cleanup
-                // left the worker's proot + /bin/sh pair alive forever
-                // (deleteSession is the only caller of
-                // sessionDidTerminate): an accumulating zombie pool that
-                // burns CPU while the device is idle. Release on every exit
-                // path — under NonCancellable, because THIS finally runs
-                // inside an already-cancelled coroutine and a bare suspend
-                // call would die before doing any work.
+                // [B51-timeout-cleanup] spawn_many's timeout cancels executeGraph and
+                // skips the success cleanup; release worker sessions on every exit path
+                // under NonCancellable, or proot + /bin/sh pairs leak forever.
                 val st = leakedState
                 if (!ephemeralReleased && st != null) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -831,6 +809,7 @@ internal object AgentGraphRunner {
         val sessionKey = node.sessionGroup.ifBlank { runtimeId }
         val sessionStore = if (node.sessionGroup.isBlank()) state.sessionMap else state.sessionByGroup
         val existingSession = sessionStore[sessionKey]
+        SubagentRunContext.bindOptions(state.taskId, node.permissionMode, node.plugin)
         val sessionId = existingSession ?: AgentSessionManager.createAndBindSession(
             context = context,
             modelEntryId = modelEntryId,
@@ -925,17 +904,31 @@ internal object AgentGraphRunner {
         // chars (~5 500 tokens) of android-*/minis-config/browser_use/memory docs
         // the worker's schema does not even expose — paid on every call of every
         // role, and it framed the role contract as a footnote to argue against.
+        val promptText = com.openminis.app.tools.AgentWorkerPrompt.build(
+            assistantName = com.openminis.app.agent.SoulStore.cachedMetadata.value.name.trim().ifEmpty { "Minis" },
+            roleContract = systemPrompt,
+            allowedTools = node.allowedTools.map { com.openminis.app.tools.AgentTools.canonicalToolName(it) },
+            workspaceDir = state.artifactDir,
+        )
+        // [P-32 / ZC-RT-021] Optional persistent memory: only when the node/file
+        // opts in AND the app-level core-memory gate is on; capped + measured.
+        val memorySection = if (node.memory && com.openminis.app.data.CoreMemoryPrefs.isEnabled()) {
+            SubagentMemoryPolicy.buildSection(
+                com.openminis.app.data.CoreMemoryStore.blocks().map { it.label to it.value },
+            )
+        } else {
+            ""
+        }
+        if (memorySection.isNotEmpty()) {
+            com.openminis.app.logging.AppLogger.info(
+                "SubagentMemory",
+                "session=$sessionId injected_tokens=${SubagentMemoryPolicy.measureTokens(memorySection)} " +
+                    "cap=${SubagentMemoryPolicy.DEFAULT_MAX_TOKENS}",
+            )
+        }
         com.openminis.app.tools.AgentSystemPromptStore.setPrompt(
             sessionId,
-            com.openminis.app.tools.AgentWorkerPrompt.build(
-                assistantName = com.openminis.app.agent.SoulStore
-                    .cachedMetadata.value.name.trim().ifEmpty { "Minis" },
-                roleContract = systemPrompt,
-                allowedTools = node.allowedTools.map {
-                    com.openminis.app.tools.AgentTools.canonicalToolName(it)
-                },
-                workspaceDir = state.artifactDir,
-            ),
+            if (memorySection.isEmpty()) promptText else promptText + "\n\n" + memorySection,
             standalone = true,
         )
 
