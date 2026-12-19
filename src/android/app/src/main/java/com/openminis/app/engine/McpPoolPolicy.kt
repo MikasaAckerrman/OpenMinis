@@ -2,7 +2,6 @@ package com.openminis.app.engine
 
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
@@ -109,16 +108,20 @@ sealed interface McpLatchResult<out T> {
     data object TimedOut : McpLatchResult<Nothing>
 }
 
+private class LatchBox<T>(val value: T)
+
 /**
- * [P-31][ZC-RT-024] Bounded single-flight wait/latch for cold MCP connects.
- * Concurrent callers for the same key share the first caller's result; the
- * owner's block is bounded by the same timeout, and waiters return an explicit
- * [McpLatchResult.TimedOut] instead of hanging past their deadline.
+ * [P-31][ZC-RT-024] Bounded per-key serialization latch for cold MCP connects.
+ * Callers sharing a key take turns instead of sharing one caller's final
+ * result: the owner runs its block within its remaining deadline, and a waiter
+ * (bounded by its own deadline) later acquires the gate and runs its own block.
+ * Owner failure or cancellation releases the gate without cancelling waiters;
+ * every caller only receives the result of its own block.
  */
 class McpWaitLatch(
     private val clock: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) {
-    private val gates = ConcurrentHashMap<String, CompletableDeferred<McpLatchResult<Any?>>>()
+    private val gates = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
     suspend fun <T> run(
         key: String,
@@ -126,68 +129,44 @@ class McpWaitLatch(
         block: suspend () -> T,
     ): McpLatchResult<T> {
         val deadline = clock() + timeoutMs.coerceAtLeast(1L)
-        var result: McpLatchResult<T>? = null
-        while (result == null) {
-            val gate = CompletableDeferred<McpLatchResult<Any?>>()
-            val existing = gates.putIfAbsent(key, gate)
-            result = if (existing == null) {
-                runOwner(key, gate, timeoutMs, block)
+        var outcome: McpLatchResult<T>? = null
+        while (outcome == null) {
+            val remaining = deadline - clock()
+            outcome = if (remaining <= 0L) {
+                McpLatchResult.TimedOut
             } else {
-                awaitShared(existing, deadline)
+                acquireOrWait(key, remaining, block)
             }
         }
-        return requireNotNull(result)
+        return outcome
     }
 
-    @Suppress("UNCHECKED_CAST", "TooGenericExceptionCaught")
-    private suspend fun <T> runOwner(
+    private suspend fun <T> acquireOrWait(
         key: String,
-        gate: CompletableDeferred<McpLatchResult<Any?>>,
-        timeoutMs: Long,
+        remaining: Long,
         block: suspend () -> T,
-    ): McpLatchResult<T> {
-        var result: McpLatchResult<T>? = null
-        try {
-            val shared: McpLatchResult<Any?> =
-                withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) { block() }
-                    ?.let { McpLatchResult.Done(it) }
-                    ?: McpLatchResult.TimedOut
-            result = shared as McpLatchResult<T>
-        } catch (e: Exception) {
-            gates.remove(key, gate)
-            gate.completeExceptionally(e)
-            throw e
-        } finally {
-            val completed = result
-            if (completed != null) {
-                gates.remove(key, gate)
-                gate.complete(completed as McpLatchResult<Any?>)
-            }
-        }
-        return requireNotNull(result)
-    }
-
-    @Suppress("UNCHECKED_CAST", "TooGenericExceptionCaught", "InstanceOfCheckForException")
-    private suspend fun <T> awaitShared(
-        existing: CompletableDeferred<McpLatchResult<Any?>>,
-        deadline: Long,
     ): McpLatchResult<T>? {
-        val remaining = deadline - clock()
-        val shared = if (remaining > 0L) {
-            try {
-                withTimeoutOrNull(remaining) { existing.await() }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                null
-            }
+        val gate = CompletableDeferred<Unit>()
+        val existing = gates.putIfAbsent(key, gate)
+        return if (existing == null) {
+            runOwner(key, gate, remaining, block)
         } else {
+            withTimeoutOrNull(remaining) { existing.await() }
             null
         }
-        return when {
-            shared != null -> shared as McpLatchResult<T>
-            clock() >= deadline -> McpLatchResult.TimedOut
-            else -> null
-        }
+    }
+
+    private suspend fun <T> runOwner(
+        key: String,
+        gate: CompletableDeferred<Unit>,
+        timeoutMs: Long,
+        block: suspend () -> T,
+    ): McpLatchResult<T> = try {
+        val box = withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) { LatchBox(block()) }
+        if (box == null) McpLatchResult.TimedOut else McpLatchResult.Done(box.value)
+    } finally {
+        gates.remove(key, gate)
+        gate.complete(Unit)
     }
 
     companion object {

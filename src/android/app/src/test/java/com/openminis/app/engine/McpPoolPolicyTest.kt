@@ -1,8 +1,11 @@
 package com.openminis.app.engine
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -11,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** [P-31] Pool identity, recovery budget/terminal errors and bounded wait. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class McpPoolPolicyTest {
 
     @Test
@@ -59,8 +63,9 @@ class McpPoolPolicyTest {
     }
 
     @Test
-    fun `bounded wait returns timed out while first caller runs`() = runBlocking {
-        val latch = McpWaitLatch()
+    fun `bounded wait returns timed out while first caller runs`() = runTest {
+        val scheduler = testScheduler
+        val latch = McpWaitLatch(clock = { scheduler.currentTime })
         val first = async {
             latch.run("k", timeoutMs = 500) {
                 delay(120)
@@ -76,43 +81,101 @@ class McpPoolPolicyTest {
     }
 
     @Test
-    fun `failed first caller releases waiters and waiter runs afterwards`() = runBlocking {
-        val latch = McpWaitLatch()
+    fun `failed owner releases waiter and waiter runs its own block`() = runTest {
+        val scheduler = testScheduler
+        val latch = McpWaitLatch(clock = { scheduler.currentTime })
+        val order = mutableListOf<String>()
         val first = async {
             runCatching {
-                latch.run<Unit>("k", timeoutMs = 500) { throw IllegalStateException("boom") }
+                latch.run<Unit>("k", timeoutMs = 500) {
+                    order += "owner"
+                    delay(60)
+                    error("boom")
+                }
             }
         }
         delay(20)
-        val second = latch.run("k", timeoutMs = 500) { "after" }
+        val second = async {
+            latch.run("k", timeoutMs = 500) {
+                order += "waiter"
+                "after"
+            }
+        }
+        delay(20)
         assertTrue(first.await().isFailure)
-        assertEquals("after", (second as McpLatchResult.Done).value)
+        assertEquals("after", (second.await() as McpLatchResult.Done).value)
+        assertEquals(listOf("owner", "waiter"), order)
     }
 
     @Test
-    fun `concurrent waiters share the owners in-flight result`() = runBlocking {
-        val latch = McpWaitLatch()
-        var runs = 0
+    fun `concurrent callers serialize and each runs its own block`() = runTest {
+        val scheduler = testScheduler
+        val latch = McpWaitLatch(clock = { scheduler.currentTime })
+        val order = mutableListOf<String>()
         val first = async {
             latch.run("k", timeoutMs = 500) {
-                runs += 1
-                delay(80)
-                "shared"
+                order += "first-start"
+                delay(60)
+                order += "first-end"
+                "first"
             }
         }
         delay(20)
-        val second = latch.run("k", timeoutMs = 500) {
-            runs += 1
-            "second"
+        val second = async {
+            latch.run("k", timeoutMs = 500) {
+                order += "second"
+                "second"
+            }
         }
-        assertEquals("shared", (first.await() as McpLatchResult.Done).value)
-        assertEquals("shared", (second as McpLatchResult.Done).value)
-        assertEquals(1, runs)
+        assertEquals("first", (first.await() as McpLatchResult.Done).value)
+        assertEquals("second", (second.await() as McpLatchResult.Done).value)
+        assertEquals(listOf("first-start", "first-end", "second"), order)
     }
 
     @Test
-    fun `owner call is bounded by its timeout`() = runBlocking {
-        val latch = McpWaitLatch()
+    fun `cancelled owner releases waiter and waiter runs its own block`() = runTest {
+        val scheduler = testScheduler
+        val latch = McpWaitLatch(clock = { scheduler.currentTime })
+        val owner = async {
+            latch.run("k", timeoutMs = 500) {
+                awaitCancellation()
+            }
+        }
+        delay(20)
+        val waiter = async {
+            latch.run("k", timeoutMs = 500) { "waiter-result" }
+        }
+        delay(20)
+        owner.cancelAndJoin()
+        assertTrue(owner.isCancelled)
+        assertEquals("waiter-result", (waiter.await() as McpLatchResult.Done).value)
+    }
+
+    @Test
+    fun `waiter that becomes owner uses remaining deadline`() = runTest {
+        val scheduler = testScheduler
+        val latch = McpWaitLatch(clock = { scheduler.currentTime })
+        val owner = async {
+            latch.run("k", timeoutMs = 500) {
+                delay(200)
+                "owner"
+            }
+        }
+        val waiter = async {
+            latch.run("k", timeoutMs = 300) {
+                delay(1_000)
+                "late"
+            }
+        }
+        assertEquals("owner", (owner.await() as McpLatchResult.Done).value)
+        assertEquals(McpLatchResult.TimedOut, waiter.await())
+        assertEquals(300L, scheduler.currentTime)
+    }
+
+    @Test
+    fun `owner call is bounded by its timeout`() = runTest {
+        val scheduler = testScheduler
+        val latch = McpWaitLatch(clock = { scheduler.currentTime })
         var finished = false
         val result = latch.run("k", timeoutMs = 20) {
             delay(300)
@@ -121,5 +184,6 @@ class McpPoolPolicyTest {
         }
         assertEquals(McpLatchResult.TimedOut, result)
         assertFalse(finished)
+        assertEquals(20L, scheduler.currentTime)
     }
 }
