@@ -75,6 +75,7 @@ class McpPoolPolicyTest {
         delay(20)
         val second = latch.run("k", timeoutMs = 20) { "second" }
         assertEquals(McpLatchResult.TimedOut, second)
+        assertTrue(first.isActive)
         assertEquals("first", (first.await() as McpLatchResult.Done).value)
         val third = latch.run("k", timeoutMs = 100) { "third" }
         assertEquals("third", (third as McpLatchResult.Done).value)
@@ -152,28 +153,34 @@ class McpPoolPolicyTest {
     }
 
     @Test
-    fun `waiter that becomes owner uses remaining deadline`() = runTest {
+    fun `waiter runs its own block past its wait deadline once it acquires the gate`() = runTest {
         val scheduler = testScheduler
         val latch = McpWaitLatch(clock = { scheduler.currentTime })
+        val order = mutableListOf<String>()
         val owner = async {
             latch.run("k", timeoutMs = 500) {
+                order += "owner-start"
                 delay(200)
+                order += "owner-end"
                 "owner"
             }
         }
+        delay(20)
         val waiter = async {
             latch.run("k", timeoutMs = 300) {
+                order += "waiter"
                 delay(1_000)
-                "late"
+                "waiter"
             }
         }
         assertEquals("owner", (owner.await() as McpLatchResult.Done).value)
-        assertEquals(McpLatchResult.TimedOut, waiter.await())
-        assertEquals(300L, scheduler.currentTime)
+        assertEquals("waiter", (waiter.await() as McpLatchResult.Done).value)
+        assertEquals(listOf("owner-start", "owner-end", "waiter"), order)
+        assertEquals(1_200L, scheduler.currentTime)
     }
 
     @Test
-    fun `owner call is bounded by its timeout`() = runTest {
+    fun `owner block is not cut by the wait timeout`() = runTest {
         val scheduler = testScheduler
         val latch = McpWaitLatch(clock = { scheduler.currentTime })
         var finished = false
@@ -182,8 +189,8 @@ class McpPoolPolicyTest {
             finished = true
             "late"
         }
-        assertEquals(McpLatchResult.TimedOut, result)
-        assertFalse(finished)
-        assertEquals(20L, scheduler.currentTime)
+        assertEquals("late", (result as McpLatchResult.Done).value)
+        assertTrue(finished)
+        assertEquals(300L, scheduler.currentTime)
     }
 }

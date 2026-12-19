@@ -108,22 +108,38 @@ internal fun mcpEffectiveTimeoutSec(requestedSec: Int, timeoutMs: Long?): Int {
 private const val MILLIS_PER_SECOND = 1_000L
 private const val MIN_TOOL_TIMEOUT_SEC = 5
 
-internal fun mcpFailureCode(res: ToolExecutionResult): ToolErrorCode? =
-    if (res.success) {
-        null
-    } else {
-        val parsed = McpRecoveryPolicy.parseCliError(res.output)
-        res.errorCode ?: McpRecoveryPolicy.toolErrorCode(parsed) ?: ToolErrorCode.MCP_ERROR
-    }
+internal fun mcpFailureCode(res: ToolExecutionResult): ToolErrorCode? {
+    if (res.success) return null
+    val parsed = McpRecoveryPolicy.parseCliError(res.output)
+    val rawTimeout = res.output.trimStart().startsWith(RAW_TIMEOUT_OUTPUT_PREFIX)
+    return res.errorCode ?: when {
+        res.timedOut || rawTimeout -> ToolErrorCode.TIMEOUT
+        else -> McpRecoveryPolicy.toolErrorCode(parsed)
+    } ?: ToolErrorCode.MCP_ERROR
+}
 
 internal fun mcpModelResult(
     res: ToolExecutionResult,
     cap: (String) -> String,
-): ToolExecutionResult = ToolExecutionResult(
-    output = mcpCapModel(res.output, cap),
-    success = res.success,
-    errorCode = mcpFailureCode(res),
-)
+    operation: String = "MCP request",
+): ToolExecutionResult {
+    val errorCode = mcpFailureCode(res)
+    val timedOut = !res.success && errorCode == ToolErrorCode.TIMEOUT
+    val raw = if (timedOut) {
+        "Error: $operation timed out after it started — it may still finish on " +
+            "the server; check before retrying.\n${res.output.ifBlank { "(no output)" }}"
+    } else {
+        res.output
+    }
+    return ToolExecutionResult(
+        output = mcpCapModel(raw, cap),
+        success = res.success,
+        timedOut = timedOut,
+        errorCode = errorCode,
+    )
+}
+
+internal const val RAW_TIMEOUT_OUTPUT_PREFIX = "[Command timed out after"
 
 internal fun mcpCapModel(output: String, cap: (String) -> String): String =
     cap(if (output.isBlank()) "(no output)" else output)

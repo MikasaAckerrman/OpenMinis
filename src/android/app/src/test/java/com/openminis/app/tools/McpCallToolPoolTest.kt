@@ -5,6 +5,7 @@ import com.openminis.app.engine.McpLiveRecheck
 import com.openminis.app.engine.McpPoolKey
 import com.openminis.app.engine.McpToolCatalogCache
 import com.openminis.app.engine.ToolErrorCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -240,5 +241,174 @@ class McpCallToolPoolTest {
         assertTrue(second.output.contains("wait timed out"))
         assertTrue(second.output.contains("was not executed"))
         assertTrue(first.await().success)
+    }
+
+    @Test
+    fun `call longer than wait timeout uses its own execution timeout`() = runBlocking {
+        val live = toolsOutput(tool())
+        val calls = mutableListOf<List<String>>()
+        val timeouts = mutableListOf<Int>()
+        val runner: suspend (List<String>, Int) -> ToolExecutionResult = { argv, timeoutSec ->
+            calls += argv
+            timeouts += timeoutSec
+            if (argv.first() == "tools") {
+                result(live)
+            } else {
+                delay(120)
+                result("slow but ok")
+            }
+        }
+        val res = McpCallTool.executeCore(
+            """{"action":"call","server":"srv","tool":"search","args":"{\"q\":\"hi\"}","timeout":5}""",
+            "s1", null, runner,
+            options = McpCallOptions(workspaceKey = "/w", waitTimeoutMs = 20),
+        )
+        assertTrue(res.output, res.success)
+        assertEquals("slow but ok", res.output)
+        assertNull(res.errorCode)
+        assertEquals(listOf("tools", "call"), calls.map { it.first() })
+        assertEquals(listOf(5, 5), timeouts)
+    }
+
+    @Test
+    fun `tools refresh longer than wait timeout succeeds`() = runBlocking {
+        val live = toolsOutput(tool())
+        var calls = 0
+        var seenTimeout = -1
+        val runner: suspend (List<String>, Int) -> ToolExecutionResult = { _, timeoutSec ->
+            calls += 1
+            seenTimeout = timeoutSec
+            delay(120)
+            result(live)
+        }
+        val res = McpCallTool.executeCore(
+            """{"action":"tools","server":"srv","refresh":true,"timeout":5}""",
+            "s1", null, runner,
+            options = McpCallOptions(workspaceKey = "/w", waitTimeoutMs = 20),
+        )
+        assertTrue(res.output, res.success)
+        assertEquals(1, calls)
+        assertEquals(5, seenTimeout)
+    }
+
+    @Test
+    fun `parallel call waiter times out while owner keeps running`() = runBlocking {
+        val live = toolsOutput(tool())
+        val ownerStarted = CompletableDeferred<Unit>()
+        val releaseOwner = CompletableDeferred<Unit>()
+        val calls = mutableListOf<List<String>>()
+        val runner: suspend (List<String>, Int) -> ToolExecutionResult = { argv, _ ->
+            calls += argv
+            if (argv.first() == "tools") {
+                result(live)
+            } else {
+                ownerStarted.complete(Unit)
+                releaseOwner.await()
+                result("owner call result")
+            }
+        }
+        val args = """{"action":"call","server":"srv","tool":"search","args":"{\"q\":\"hi\"}"}"""
+        val owner = async {
+            McpCallTool.executeCore(
+                args, "s1", null, runner,
+                options = McpCallOptions(workspaceKey = "/w", waitTimeoutMs = 500),
+            )
+        }
+        ownerStarted.await()
+        val waiter = McpCallTool.executeCore(
+            args, "s1", null, runner,
+            options = McpCallOptions(workspaceKey = "/w", waitTimeoutMs = 20),
+        )
+        assertFalse(waiter.success)
+        assertEquals(ToolErrorCode.TIMEOUT, waiter.errorCode)
+        assertTrue(waiter.output.contains("wait timed out"))
+        assertTrue(waiter.output.contains("call was not executed"))
+        assertFalse(owner.isCompleted)
+        releaseOwner.complete(Unit)
+        val ownerResult = owner.await()
+        assertTrue(ownerResult.output, ownerResult.success)
+        assertEquals("owner call result", ownerResult.output)
+        assertEquals(2, calls.size)
+        assertEquals(1, calls.count { it.firstOrNull() == "call" })
+    }
+
+    @Test
+    fun `call timeout after start reports started execution and does not retry`() = runBlocking {
+        val live = toolsOutput(tool())
+        val calls = mutableListOf<List<String>>()
+        val runner: suspend (List<String>, Int) -> ToolExecutionResult = { argv, timeoutSec ->
+            calls += argv
+            if (argv.first() == "tools") {
+                result(live)
+            } else {
+                assertEquals(5, timeoutSec)
+                delay(120)
+                result("[Command timed out after 5s]", false)
+            }
+        }
+        val res = McpCallTool.executeCore(
+            """{"action":"call","server":"srv","tool":"search","args":"{\"q\":\"hi\"}","timeout":5}""",
+            "s1", null, runner,
+            options = McpCallOptions(workspaceKey = "/w", waitTimeoutMs = 20),
+        )
+        assertFalse(res.success)
+        assertEquals(ToolErrorCode.TIMEOUT, res.errorCode)
+        assertEquals(ToolErrorCode.TIMEOUT, res.toEngineOutcome().errorCode)
+        assertTrue(res.timedOut)
+        assertTrue(res.output.contains("MCP call for server 'srv' timed out after it started"))
+        assertTrue(res.output.contains("may still finish"))
+        assertFalse(res.output.contains("was not executed"))
+        assertFalse(res.output.contains("was not called"))
+        assertEquals(1, calls.count { it.firstOrNull() == "call" })
+        assertEquals(2, calls.size)
+    }
+
+    @Test
+    fun `tools refresh timeout after start reports started execution and does not retry`() = runBlocking {
+        var calls = 0
+        var seenTimeout = -1
+        val runner: suspend (List<String>, Int) -> ToolExecutionResult = { _, timeoutSec ->
+            calls += 1
+            seenTimeout = timeoutSec
+            delay(120)
+            result("[Command timed out after 5s]", false)
+        }
+        val res = McpCallTool.executeCore(
+            """{"action":"tools","server":"srv","refresh":true,"timeout":5}""",
+            "s1", null, runner,
+            options = McpCallOptions(workspaceKey = "/w", waitTimeoutMs = 20),
+        )
+        assertFalse(res.success)
+        assertEquals(ToolErrorCode.TIMEOUT, res.errorCode)
+        assertEquals(ToolErrorCode.TIMEOUT, res.toEngineOutcome().errorCode)
+        assertTrue(res.timedOut)
+        assertTrue(res.output.contains("MCP tools refresh for server 'srv' timed out after it started"))
+        assertTrue(res.output.contains("may still finish"))
+        assertFalse(res.output.contains("was not executed"))
+        assertEquals(1, calls)
+        assertEquals(5, seenTimeout)
+    }
+
+    @Test
+    fun `live descriptor check timeout blocks the call without running it`() = runBlocking {
+        val calls = mutableListOf<List<String>>()
+        val runner: suspend (List<String>, Int) -> ToolExecutionResult = { argv, timeoutSec ->
+            calls += argv
+            assertEquals(5, timeoutSec)
+            delay(120)
+            result("[Command timed out after 5s]", false)
+        }
+        val res = McpCallTool.executeCore(
+            """{"action":"call","server":"srv","tool":"search","args":"{\"q\":\"hi\"}","timeout":5}""",
+            "s1", null, runner,
+            options = McpCallOptions(workspaceKey = "/w", waitTimeoutMs = 20),
+        )
+        assertFalse(res.success)
+        assertEquals(ToolErrorCode.TIMEOUT, res.errorCode)
+        assertTrue(res.timedOut)
+        assertTrue(res.output.contains("live descriptor check timed out"))
+        assertTrue(res.output.contains("tool 'search' was not called"))
+        assertEquals(1, calls.size)
+        assertEquals(listOf("tools", "srv", "--live"), calls.single())
     }
 }

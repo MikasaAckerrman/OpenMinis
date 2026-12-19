@@ -32,6 +32,7 @@ object McpCallTool {
     const val NAME = "mcp"
     private const val MAX_OUTPUT_CHARS = ToolResultCap.MCP_MAX_CHARS
     private const val DEFAULT_TIMEOUT_SEC = 60
+    private const val EXIT_TIMEOUT = 124
 
     fun definition(): AgentToolDefinition = AgentToolDefinition(
         name = NAME,
@@ -144,7 +145,7 @@ object McpCallTool {
 
     private suspend fun handleList(ctx: McpCallContext): ToolExecutionResult {
         val res = ctx.runner(listOf("list"), ctx.timeoutSec)
-        if (!res.success) return mcpModelResult(res, ctx.cap)
+        if (!res.success) return mcpModelResult(res, ctx.cap, "MCP server list")
         val filtered = if (ctx.allowedServers != null) {
             filterListOutput(res.output, ctx.allowedServers)
         } else {
@@ -165,7 +166,10 @@ object McpCallTool {
                 ctx.runner(argv, ctx.timeoutSec)
             }
             when (latch) {
-                McpLatchResult.TimedOut -> mcpWaitTimeout(server)
+                McpLatchResult.TimedOut -> mcpWaitTimeout(
+                    server,
+                    if (ctx.refresh) "tools refresh" else "tools request",
+                )
                 is McpLatchResult.Done<*> -> mcpToolsResult(
                     server, latch.value as ToolExecutionResult, ctx,
                 )
@@ -180,7 +184,12 @@ object McpCallTool {
     ): ToolExecutionResult {
         if (!res.success) {
             McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
-            return mcpModelResult(res, ctx.cap)
+            val operation = if (ctx.refresh) {
+                "MCP tools refresh for server '$server'"
+            } else {
+                "MCP tools request for server '$server'"
+            }
+            return mcpModelResult(res, ctx.cap, operation)
         }
         return when (val parsed = McpLiveRecheck.parseToolsOutput(res.output)) {
             is McpToolsParseResult.Error -> {
@@ -301,8 +310,15 @@ object McpCallTool {
             ),
         )
         val output = result.output.trim()
+        val timedOut = result.exitCode == EXIT_TIMEOUT &&
+            output.startsWith(RAW_TIMEOUT_OUTPUT_PREFIX)
         val ok = result.exitCode == 0
-        return ToolExecutionResult(output, ok)
+        return ToolExecutionResult(
+            output = output,
+            success = ok,
+            timedOut = timedOut,
+            errorCode = if (timedOut) ToolErrorCode.TIMEOUT else null,
+        )
     }
 
     /**

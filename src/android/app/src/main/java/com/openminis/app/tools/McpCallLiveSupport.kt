@@ -19,7 +19,7 @@ internal suspend fun mcpLiveRecheckAndCall(
         mcpLiveRecheckAndCallNow(server, tool, toolArgs, ctx)
     }
     return when (latch) {
-        McpLatchResult.TimedOut -> mcpWaitTimeout(server)
+        McpLatchResult.TimedOut -> mcpWaitTimeout(server, "call")
         is McpLatchResult.Done<*> -> latch.value as ToolExecutionResult
     }
 }
@@ -35,11 +35,20 @@ private suspend fun mcpLiveRecheckAndCallNow(
     val live = ctx.runner(listOf("tools", server, "--live"), ctx.timeoutSec)
     return if (!live.success) {
         McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
-        ToolExecutionResult(
+        val failureCode = mcpFailureCode(live)
+        val message = if (failureCode == ToolErrorCode.TIMEOUT) {
+            "Error: MCP live descriptor check timed out for server '$server' — tool " +
+                "'$tool' was not called; check server health before retrying.\n" +
+                mcpCapModel(live.output, ctx.cap)
+        } else {
             "Error: MCP live descriptor check failed for server '$server' — tool " +
-                "'$tool' was not called.\n${mcpCapModel(live.output, ctx.cap)}",
+                "'$tool' was not called.\n${mcpCapModel(live.output, ctx.cap)}"
+        }
+        ToolExecutionResult(
+            message,
             false,
-            errorCode = mcpFailureCode(live),
+            timedOut = failureCode == ToolErrorCode.TIMEOUT,
+            errorCode = failureCode,
         )
     } else {
         mcpAfterLiveCheck(server, tool, toolArgs, live.output, ctx)
@@ -76,7 +85,7 @@ private suspend fun mcpAfterLiveCheck(
             val res = ctx.runner(argv, effectiveTimeout)
             mcpRememberLiveCatalog(server, liveOutput, res.success, ctx)
             if (!res.success) McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
-            mcpModelResult(res, ctx.cap)
+            mcpModelResult(res, ctx.cap, "MCP call for server '$server'")
         }
     }
 }
@@ -97,11 +106,13 @@ private fun mcpRememberLiveCatalog(
 internal fun mcpWaitKey(ctx: McpCallContext, phase: String, server: String): String =
     "$phase:${ctx.poolKey.wireKey()}:${server.trim().lowercase()}"
 
-internal fun mcpWaitTimeout(server: String): ToolExecutionResult = ToolExecutionResult(
-    "Error: MCP wait timed out for server '$server' — call was not executed; try again.",
-    false,
-    errorCode = ToolErrorCode.TIMEOUT,
-)
+internal fun mcpWaitTimeout(server: String, operation: String = "call"): ToolExecutionResult =
+    ToolExecutionResult(
+        "Error: MCP wait timed out for server '$server' — $operation was not executed; try again.",
+        false,
+        timedOut = true,
+        errorCode = ToolErrorCode.TIMEOUT,
+    )
 
 internal fun mcpApprovalFailure(
     envelope: McpApprovalEnvelope?,

@@ -108,13 +108,13 @@ sealed interface McpLatchResult<out T> {
     data object TimedOut : McpLatchResult<Nothing>
 }
 
-private class LatchBox<T>(val value: T)
-
 /**
  * [P-31][ZC-RT-024] Bounded per-key serialization latch for cold MCP connects.
  * Callers sharing a key take turns instead of sharing one caller's final
- * result: the owner runs its block within its remaining deadline, and a waiter
- * (bounded by its own deadline) later acquires the gate and runs its own block.
+ * result: the owner runs its own block to completion, and a waiter bounded by
+ * its own wait deadline later acquires the gate and runs its own block.
+ * [timeoutMs] limits only how long a caller waits to acquire the gate; the
+ * block keeps its own execution budget (the MCP runner owns the CLI timeout).
  * Owner failure or cancellation releases the gate without cancelling waiters;
  * every caller only receives the result of its own block.
  */
@@ -149,7 +149,7 @@ class McpWaitLatch(
         val gate = CompletableDeferred<Unit>()
         val existing = gates.putIfAbsent(key, gate)
         return if (existing == null) {
-            runOwner(key, gate, remaining, block)
+            runOwner(key, gate, block)
         } else {
             withTimeoutOrNull(remaining) { existing.await() }
             null
@@ -159,11 +159,9 @@ class McpWaitLatch(
     private suspend fun <T> runOwner(
         key: String,
         gate: CompletableDeferred<Unit>,
-        timeoutMs: Long,
         block: suspend () -> T,
     ): McpLatchResult<T> = try {
-        val box = withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) { LatchBox(block()) }
-        if (box == null) McpLatchResult.TimedOut else McpLatchResult.Done(box.value)
+        McpLatchResult.Done(block())
     } finally {
         gates.remove(key, gate)
         gate.complete(Unit)
