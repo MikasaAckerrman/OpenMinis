@@ -291,9 +291,8 @@ class MinisApp : Application(), ImageLoaderFactory {
         // Recording the process start is what makes that an exact fact
         // instead of a guess based on how long the row has been untouched.
         //
-        // It has to happen before any agent can start, and onCreate is
-        // before everything the app does.
-        com.openminis.app.offload.SubagentStartup.onAppCreate(this@MinisApp)
+        // It has to happen before any agent can start, after the :acra gate
+        // below so the reporter process never restores/clears app state.
         // [T-board-orphan-sweep] The rows the previous process left behind
         // are not runs: nothing is running them, and nothing ever will.
         // Closing them here - once, at the start, where "the old process
@@ -330,6 +329,7 @@ class MinisApp : Application(), ImageLoaderFactory {
             Log.i("MinisApp", "skipping app init in :acra reporter process")
             return
         }
+        com.openminis.app.offload.SubagentStartup.onAppCreate(this@MinisApp)
         // [W1-acra-gate] The orphan sweep launched BEFORE the :acra gate: the
         // reporter process booted ProviderDatabase and polled it for process
         // lifetime — in TWO processes. Gate placement now matches the
