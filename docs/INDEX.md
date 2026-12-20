@@ -10,7 +10,10 @@
 | [README.md](../README.md) | обзор продукта и проекта |
 | [BUILDING.md](../BUILDING.md) | сборка native-зависимостей и приложения |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | политика зеркала и pull request |
+| [SECURITY.md](../SECURITY.md) | политика сообщения об уязвимостях и обзор security-гейтов |
 | [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) | сторонние лицензии |
+| [docs/SUPPLY_CHAIN.md](SUPPLY_CHAIN.md) | supply-chain pins, checksums, secret/license/audit gates, redaction и native search hardening (P-39) |
+| [docs/APK_INVENTORY.md](APK_INVENTORY.md) | статический inventory Android-исходников/assets/ресурсов/зависимостей без сборки APK (P-39) |
 | [docs/architecture/POLICY.md](architecture/POLICY.md) | архитектурная политика, baseline-исключения, changed closure |
 | [config/lint/README.md](../config/lint/README.md) | lint- и warning-baselines |
 | [docs/TEST_MANIFEST.md](TEST_MANIFEST.md) | реестр тестовых suite-ов и unrun-статусов |
@@ -70,3 +73,6 @@
 | `python3 scripts/check_push_guard.py --target HEAD` | чистый worktree и target=HEAD; pre-push hook `.githooks/pre-push` |
 | `python3 scripts/check_workspace_freshness.py` | свежесть относительно default branch; единый resolver `scripts/git_policy.py` |
 | `python3 -m unittest discover -s scripts/tests -v` | regression-тесты гейтов, включая link-check и guard-скрипты |
+| `python3 scripts/check_secrets.py --root .` | secret scan по tracked-тексту (P-39) |
+| `python3 scripts/check_supply_chain.py --root .` | SHA-pin actions, Gradle wrapper, checksums загрузок, native binary pins (P-39) |
+| `python3 scripts/check_license_inventory.py --root .` | license/NOTICE inventory против прямых зависимостей и assets (P-39) |
