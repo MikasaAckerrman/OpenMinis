@@ -11,6 +11,8 @@ import org.junit.Test
  */
 class SecretRedactionTest {
 
+    private fun token(prefix: String, count: Int): String = prefix + "A".repeat(count)
+
     @Test
     fun `bearer masked, original scheme case kept`() {
         val line = "Authorization: Bearer eyJhbGci0iJIUzI1NiJ9.payload-x.abc123"
@@ -84,5 +86,39 @@ class SecretRedactionTest {
     fun `short and empty inputs are fast-pathed`() {
         assertEquals("", SecretRedaction.mask(""))
         assertEquals("abc", SecretRedaction.mask("abc"))
+    }
+
+    @Test
+    fun `cloud api and oauth prefixes are masked`() {
+        assertEquals("key=***", SecretRedaction.mask("key=" + token("AIza", 35)))
+        assertEquals("aws=***", SecretRedaction.mask("aws=" + token("AKIA", 16)))
+        assertEquals("oauth=***", SecretRedaction.mask("oauth=" + token("GOCSPX-", 24)))
+    }
+
+    @Test
+    fun `slack gitlab huggingface and fine-grained github tokens are masked`() {
+        assertEquals("slack=***", SecretRedaction.mask("slack=" + token("xoxb-", 12)))
+        assertEquals("gitlab=***", SecretRedaction.mask("gitlab=" + token("glpat-", 24)))
+        assertEquals("hf=***", SecretRedaction.mask("hf=" + token("hf_", 24)))
+        assertEquals(
+            "github=***",
+            SecretRedaction.mask("github=" + token("github_pat_", 24)),
+        )
+    }
+
+    @Test
+    fun `stripe and underscored openai style keys are masked`() {
+        assertEquals("stripe=***", SecretRedaction.mask("stripe=" + token("sk_live_", 24)))
+        assertEquals("proj=***", SecretRedaction.mask("proj=" + token("sk-proj-", 24)))
+    }
+
+    @Test
+    fun `private key markers are masked but normal markers survive`() {
+        val pemMarker = "-----BEGIN " + "RSA PRIVATE KEY-----"
+        assertEquals("***", SecretRedaction.mask(pemMarker))
+        assertEquals(
+            "normal message about glpat-notes and hf_short stays",
+            SecretRedaction.mask("normal message about glpat-notes and hf_short stays"),
+        )
     }
 }
