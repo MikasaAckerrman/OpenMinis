@@ -27,6 +27,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+. "$PROJECT_ROOT/scripts/lib/checksum.sh"
 PROOT_DIR="$SCRIPT_DIR/proot"
 TALLOC_DIR="$SCRIPT_DIR/talloc"
 BUILD_DIR="$SCRIPT_DIR/build/proot-android"
@@ -41,6 +42,7 @@ JNILIBS_BIN="$JNILIBS_DIR/libproot.so"
 # Samba's waf-based build system entirely (we just compile talloc.c).
 TALLOC_VERSION="2.4.2"
 TALLOC_TARBALL_URL="https://download.samba.org/pub/talloc/talloc-${TALLOC_VERSION}.tar.gz"
+TALLOC_SHA256="85ecf9e465e20f98f9950a52e9a411e14320bc555fa257d87697b7e7a9b1d8a6"
 
 # Android target. minSdk=26 in src/android/app/build.gradle.kts.
 ANDROID_API=26
@@ -133,8 +135,10 @@ fetch_talloc() {
     local tarball="$BUILD_DIR/talloc-${TALLOC_VERSION}.tar.gz"
     mkdir -p "$BUILD_DIR"
     if [ ! -f "$tarball" ]; then
-        curl -fsSL "$TALLOC_TARBALL_URL" -o "$tarball"
+        curl -fsSL "$TALLOC_TARBALL_URL" -o "$tarball.tmp"
+        mv "$tarball.tmp" "$tarball"
     fi
+    verify_sha256 "$tarball" "$TALLOC_SHA256" "talloc-${TALLOC_VERSION}.tar.gz" || log_error "talloc checksum verification failed"
 
     local tmp
     tmp=$(mktemp -d)

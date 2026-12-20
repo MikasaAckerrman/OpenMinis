@@ -27,7 +27,9 @@ set -e
 # ============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/../scripts/lib/checksum.sh"
 FFMPEG_DIR="$SCRIPT_DIR/ffmpeg-6.1.2"
+FFMPEG_TARBALL_SHA256="3b624649725ecdc565c903ca6643d41f33bd49239922e45c9b1442c63dca4e38"
 BUILD_DIR="$FFMPEG_DIR/build-ios"
 FRAMEWORK_DIR="$SCRIPT_DIR/frameworks/FFmpeg.framework"
 FRAMEWORKS_BASE="$SCRIPT_DIR/frameworks"
@@ -122,6 +124,10 @@ fetch_ffmpeg_source() {
     if ! curl -fL# "$url" -o "$tmp/$tarball"; then
         rm -rf "$tmp"
         log_error "Failed to download $url — check your network, or place the source at $FFMPEG_DIR manually."
+    fi
+    if ! verify_sha256 "$tmp/$tarball" "$FFMPEG_TARBALL_SHA256" "$tarball"; then
+        rm -rf "$tmp"
+        log_error "FFmpeg checksum verification failed for $tarball"
     fi
 
     log_info "Extracting..."

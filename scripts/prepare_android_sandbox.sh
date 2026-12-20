@@ -12,15 +12,18 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+. "$SCRIPT_DIR/lib/checksum.sh"
 ASSETS_DIR="$PROJECT_ROOT/src/android/app/src/main/assets"
 
 ALPINE_VERSION="3.21"
 ALPINE_RELEASE="3.21.3"
 ALPINE_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION}/releases/aarch64/alpine-minirootfs-${ALPINE_RELEASE}-aarch64.tar.gz"
+ALPINE_SHA256="ead8a4b37867bd19e7417dd078748e2312c0aea364403d96758d63ea8ff261ea"
 
-# Termux proot package — aarch64 static binary
-PROOT_VERSION="5.1.107-70"
+# Termux proot package — aarch64 static binary (checksum-pinned; old 5.1.107-70 was removed upstream)
+PROOT_VERSION="5.1.107.105"
 PROOT_DEB_URL="https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_${PROOT_VERSION}_aarch64.deb"
+PROOT_DEB_SHA256="da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439"
 
 mkdir -p "$ASSETS_DIR"
 
@@ -32,9 +35,11 @@ if [ -f "$ROOTFS_FILE" ]; then
     echo "✓ Alpine rootfs already exists: $ROOTFS_FILE"
 else
     echo "Downloading Alpine Linux ${ALPINE_RELEASE} aarch64 minirootfs..."
-    curl -fSL -o "$ROOTFS_FILE" "$ALPINE_URL"
+    curl -fSL -o "$ROOTFS_FILE.tmp" "$ALPINE_URL"
+    mv "$ROOTFS_FILE.tmp" "$ROOTFS_FILE"
     echo "✓ Downloaded: $ROOTFS_FILE ($(du -h "$ROOTFS_FILE" | cut -f1))"
 fi
+verify_sha256 "$ROOTFS_FILE" "$ALPINE_SHA256" "alpine-minirootfs-${ALPINE_RELEASE}-aarch64.tar.gz" || exit 1
 
 # --- PRoot binary ---
 if [ -f "$PROOT_FILE" ]; then
@@ -47,6 +52,7 @@ else
 
     DEB_FILE="$TMPDIR/proot.deb"
     curl -fSL -o "$DEB_FILE" "$PROOT_DEB_URL"
+    verify_sha256 "$DEB_FILE" "$PROOT_DEB_SHA256" "proot_${PROOT_VERSION}_aarch64.deb" || exit 1
 
     # Extract .deb (it's an ar archive containing data.tar.xz)
     cd "$TMPDIR"

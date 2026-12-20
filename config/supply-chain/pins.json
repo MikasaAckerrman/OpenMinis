@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "gradle_wrapper": {
+    "version": "8.11.1",
+    "sha256": "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6",
+    "file": "src/android/gradle/wrapper/gradle-wrapper.properties"
+  },
+  "downloads": [
+    {
+      "id": "alpine-minirootfs-3.21.0-aarch64",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz",
+      "sha256": "f31202c4070c4ef7de9e157e1bd01cb4da3a2150035d74ea5372c5e86f1efac1",
+      "script": "deps/prepare_alpine_rootfs.sh"
+    },
+    {
+      "id": "alpine-minirootfs-3.21.3-aarch64",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.3-aarch64.tar.gz",
+      "sha256": "ead8a4b37867bd19e7417dd078748e2312c0aea364403d96758d63ea8ff261ea",
+      "script": "scripts/prepare_android_sandbox.sh"
+    },
+    {
+      "id": "alpine-virt-3.21.0-aarch64",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-virt-3.21.0-aarch64.iso",
+      "sha256": "f58ff704b52ce7db226db79ae84949ea28c44be4d6d9074b84cdd94218fad51e",
+      "script": "scripts/prepare_rootfs.sh"
+    },
+    {
+      "id": "proot-5.1.107.105-aarch64",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.105_aarch64.deb",
+      "sha256": "da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439",
+      "script": "scripts/prepare_android_sandbox.sh"
+    },
+    {
+      "id": "talloc-2.4.2",
+      "url": "https://download.samba.org/pub/talloc/talloc-2.4.2.tar.gz",
+      "sha256": "85ecf9e465e20f98f9950a52e9a411e14320bc555fa257d87697b7e7a9b1d8a6",
+      "script": "deps/build_proot.sh"
+    },
+    {
+      "id": "ffmpeg-6.1.2",
+      "url": "https://ffmpeg.org/releases/ffmpeg-6.1.2.tar.xz",
+      "sha256": "3b624649725ecdc565c903ca6643d41f33bd49239922e45c9b1442c63dca4e38",
+      "script": "deps/build_ffmpeg.sh"
+    },
+    {
+      "id": "lame-3.100",
+      "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz",
+      "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+      "script": "deps/build_lame.sh"
+    }
+  ],
+  "native_binaries": [
+    {
+      "path": "src/android/app/src/main/jniLibs/arm64-v8a/librg.so",
+      "name": "ripgrep",
+      "version": "15.0.0",
+      "license": "MIT OR Unlicense",
+      "sha256": "61862df976f6dac563ab3f9be29a23356911672c0c68c750d943e347152f6556",
+      "runtime_constant": "RG_EXPECTED_SHA256"
+    }
+  ]
+}

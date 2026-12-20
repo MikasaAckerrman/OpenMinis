@@ -9,6 +9,7 @@ set -e
 # Configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+. "$SCRIPT_DIR/lib/checksum.sh"
 ALPINE_DIR="$PROJECT_ROOT/deps/alpine"
 BUILD_DIR="$PROJECT_ROOT/build"
 
@@ -16,6 +17,8 @@ ALPINE_VERSION="3.21"
 ALPINE_MINOR="0"
 ALPINE_ARCH="aarch64"
 ALPINE_MIRROR="https://dl-cdn.alpinelinux.org/alpine"
+ALPINE_ROOTFS_SHA256="f31202c4070c4ef7de9e157e1bd01cb4da3a2150035d74ea5372c5e86f1efac1"
+ALPINE_ISO_SHA256="f58ff704b52ce7db226db79ae84949ea28c44be4d6d9074b84cdd94218fad51e"
 
 DISK_SIZE="2G"
 OUTPUT_IMAGE="alpine-aarch64.qcow2"
@@ -77,7 +80,12 @@ download_alpine() {
         log_info "Rootfs already downloaded: $ROOTFS_FILE"
     else
         log_info "Downloading from $ROOTFS_URL"
-        curl -L -o "$ROOTFS_FILE" "$ROOTFS_URL"
+        curl -L -o "$ROOTFS_FILE.tmp" "$ROOTFS_URL"
+        mv "$ROOTFS_FILE.tmp" "$ROOTFS_FILE"
+    fi
+    if ! verify_sha256 "$ROOTFS_FILE" "$ALPINE_ROOTFS_SHA256" "$ROOTFS_FILE"; then
+        log_error "Alpine rootfs checksum verification failed"
+        exit 1
     fi
 
     log_info "✅ Alpine rootfs ready"
@@ -96,7 +104,12 @@ download_alpine_iso() {
         log_info "ISO already downloaded: $ISO_FILE"
     else
         log_info "Downloading from $ISO_URL"
-        curl -L -o "$ISO_FILE" "$ISO_URL"
+        curl -L -o "$ISO_FILE.tmp" "$ISO_URL"
+        mv "$ISO_FILE.tmp" "$ISO_FILE"
+    fi
+    if ! verify_sha256 "$ISO_FILE" "$ALPINE_ISO_SHA256" "$ISO_FILE"; then
+        log_error "Alpine ISO checksum verification failed"
+        exit 1
     fi
 
     # Extract kernel and initramfs from ISO

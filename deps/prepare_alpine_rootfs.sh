@@ -22,6 +22,7 @@ set -e
 # ============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/../scripts/lib/checksum.sh"
 ISH_DIR="$SCRIPT_DIR/ish"
 OUTPUT_DIR="$SCRIPT_DIR/resources"
 CACHE_DIR="$SCRIPT_DIR/.cache"
@@ -101,17 +102,21 @@ download_alpine() {
     local ROOTFS_FILE="alpine-minirootfs-${ALPINE_VERSION}.${ALPINE_MINOR}-${ALPINE_ARCH}.tar.gz"
     local ROOTFS_PATH="$CACHE_DIR/$ROOTFS_FILE"
     local ROOTFS_URL="${ALPINE_MIRROR}/v${ALPINE_VERSION}/releases/${ALPINE_ARCH}/${ROOTFS_FILE}"
+    local ROOTFS_SHA256
+    case "${ALPINE_VERSION}.${ALPINE_MINOR}" in
+        3.21.0) ROOTFS_SHA256="f31202c4070c4ef7de9e157e1bd01cb4da3a2150035d74ea5372c5e86f1efac1" ;;
+        *) log_error "No pinned SHA-256 for Alpine ${ALPINE_VERSION}.${ALPINE_MINOR}; add it to deps/prepare_alpine_rootfs.sh" ;;
+    esac
 
     if [ -f "$ROOTFS_PATH" ]; then
         log_info "Using cached rootfs: $ROOTFS_FILE"
     else
         log_info "Downloading from $ROOTFS_URL"
-        curl -L -o "$ROOTFS_PATH" "$ROOTFS_URL" --progress-bar
-
-        if [ ! -f "$ROOTFS_PATH" ]; then
-            log_error "Failed to download rootfs"
-        fi
+        curl -L -o "$ROOTFS_PATH.tmp" "$ROOTFS_URL" --progress-bar
+        mv "$ROOTFS_PATH.tmp" "$ROOTFS_PATH"
     fi
+
+    verify_sha256 "$ROOTFS_PATH" "$ROOTFS_SHA256" "$ROOTFS_FILE" || log_error "Alpine rootfs checksum verification failed"
 
     log_success "Alpine rootfs ready: $(du -h "$ROOTFS_PATH" | cut -f1)"
 }
@@ -368,12 +373,11 @@ case "${1:-}" in
         echo "Usage: $0 [version|clean]"
         echo ""
         echo "Arguments:"
-        echo "  version    Alpine version (default: 3.21)"
+        echo "  version    Alpine version (default: 3.21; only checksum-pinned releases are accepted)"
         echo "  clean      Remove all generated files"
         echo ""
         echo "Examples:"
-        echo "  $0           # Use default version 3.21"
-        echo "  $0 3.18      # Use Alpine 3.18"
+        echo "  $0           # Use pinned Alpine 3.21.0"
         echo "  $0 clean     # Clean all files"
         exit 0
         ;;
