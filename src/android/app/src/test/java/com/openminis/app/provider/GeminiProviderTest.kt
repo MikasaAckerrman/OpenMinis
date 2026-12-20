@@ -4,6 +4,7 @@ import com.openminis.app.data.model.LLMError
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.LLMStreamChunk
+import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.gemini.GeminiProvider
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -255,6 +256,30 @@ class GeminiProviderTest {
         val body = JSONObject(request.body.readUtf8())
         val config = body.getJSONObject("generationConfig")
         assertTrue(!config.has("temperature"))
+    }
+
+    @Test
+    fun `sendMessage sends Gemini 3 thinkingConfig through the option map`() = runBlocking {
+        val thinkingProvider = GeminiProvider(
+            apiKey = "test-key",
+            model = LLMModel.gemini3Pro,
+            basePath = server.url("/").toString().trimEnd('/'),
+        )
+        server.enqueue(MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}"""))
+
+        thinkingProvider.sendMessage(
+            listOf(LLMMessage(LLMMessage.Role.USER, "test")),
+            null,
+            2048,
+            thinkingLevel = ThinkingLevel.HIGH,
+        )
+
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        val config = body.getJSONObject("generationConfig")
+        assertEquals(2048, config.getInt("maxOutputTokens"))
+        val thinking = config.getJSONObject("thinkingConfig")
+        assertEquals("high", thinking.getString("thinkingLevel"))
+        assertTrue(thinking.getBoolean("includeThoughts"))
     }
 
     // -- [T-gemini-empty-part-oneof-400] empty text part never shipped --

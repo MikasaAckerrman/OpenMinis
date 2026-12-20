@@ -619,6 +619,24 @@ class AnthropicProviderTest {
     }
 
     @Test
+    fun `legacy thinking request sends budget tokens and temperature one through the option map`() = runBlocking {
+        // Fixture model is claude-haiku-4-5 (legacy budget protocol, <4.6).
+        server.enqueue(MockResponse().setBody("""{"content":[],"usage":{"input_tokens":0,"output_tokens":0}}"""))
+
+        provider.sendMessage(
+            listOf(LLMMessage(LLMMessage.Role.USER, "hi")), null, 100_000,
+            thinkingLevel = ThinkingLevel.HIGH,
+        )
+
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals(100_000, body.getInt("max_tokens"))
+        val thinking = body.getJSONObject("thinking")
+        assertEquals("enabled", thinking.getString("type"))
+        assertEquals(65_536, thinking.getInt("budget_tokens"))
+        assertEquals(1, body.getInt("temperature"))
+    }
+
+    @Test
     fun `OAuth request omits redact-thinking beta so thinking text is not blanked`() = runBlocking {
         // Mirrors iOS 958ee16c (T-anthropic-redact-thinking). The Claude-Code
         // mimicry beta set must NOT carry `redact-thinking-2026-02-12`; with it,

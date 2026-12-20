@@ -5,6 +5,7 @@ import com.openminis.app.data.model.ModelOverrides
 import com.openminis.app.data.model.ThinkingLevel
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,7 +17,8 @@ import org.junit.Test
  * (HTTP 400 before the first token). Guards the three failure modes:
  *  - a legacy persisted name ("XHIGH"/"ULTRA") must decode onto its honest
  *    tier instead of throwing and wiping the config blob;
- *  - a completely unknown name must clamp to HIGH, never throw;
+ *  - a completely unknown name must decode to OFF, never throw and never
+ *    switch reasoning on;
  *  - encoding writes only the clean five names.
  */
 class ThinkingLevelTest {
@@ -37,12 +39,15 @@ class ThinkingLevelTest {
     }
 
     @Test
-    fun decoded_unknownValueClampsToHigh_neverThrows() {
-        // A completely unrecognized future value must clamp to the default
-        // every OpenAI-compatible backend accepts, not throw.
-        assertEquals(ThinkingLevel.HIGH, ThinkingLevel.decoded("SUPREME"))
-        assertEquals(ThinkingLevel.HIGH, ThinkingLevel.decoded(""))
-        assertEquals(ThinkingLevel.HIGH, ThinkingLevel.decoded("garbage-token"))
+    fun decoded_unknownValueFallsBackToOff_neverThrows() {
+        // [P-21] A completely unrecognized future value must not silently turn
+        // reasoning on: OFF is the deterministic safe fallback.
+        assertEquals(ThinkingLevel.OFF, ThinkingLevel.decoded("SUPREME"))
+        assertEquals(ThinkingLevel.OFF, ThinkingLevel.decoded(""))
+        assertEquals(ThinkingLevel.OFF, ThinkingLevel.decoded("garbage-token"))
+        assertNull(ThinkingLevel.decodeOrNull("SUPREME"))
+        assertNull(ThinkingLevel.decodeOrNull("garbage-token"))
+        assertEquals(ThinkingLevel.HIGH, ThinkingLevel.decodeOrNull("XHIGH"))
     }
 
     @Test
@@ -85,13 +90,12 @@ class ThinkingLevelTest {
     }
 
     @Test
-    fun modelOverrides_unknownName_clampsToHigh_notNull() {
-        // The lenient serializer PRESERVES the user's "some thinking" intent:
-        // an unknown name clamps to HIGH instead of coercing to null (which
-        // would silently drop the override).
+    fun modelOverrides_unknownName_decodesToOff_notHigh() {
+        // [P-21] The lenient serializer keeps the blob but maps an unknown
+        // persisted name to OFF instead of a silent HIGH.
         val wire = """{"maxThinkingLevel":"SUPREME","displayName":"X"}"""
         val ov = json.decodeFromString(ModelOverrides.serializer(), wire)
-        assertEquals(ThinkingLevel.HIGH, ov.maxThinkingLevel)
+        assertEquals(ThinkingLevel.OFF, ov.maxThinkingLevel)
         assertEquals("X", ov.displayName)
     }
 

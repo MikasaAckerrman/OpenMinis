@@ -4,6 +4,7 @@ import com.openminis.app.data.model.LLMError
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.LLMStreamChunk
+import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.openai.OpenAIProvider
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -201,6 +202,27 @@ class OpenAIProviderTest {
         val body = JSONObject(request.body.readUtf8())
         assertEquals(2048, body.getInt("max_completion_tokens"))
         assertTrue(!body.has("max_tokens"))
+    }
+
+    @Test
+    fun `sendMessage sends reasoning_effort through the option map`() = runBlocking {
+        val thinkingProvider = OpenAIProvider(
+            apiKey = "test-key",
+            model = LLMModel.gpt55,
+            basePath = server.url("/").toString().trimEnd('/'),
+        )
+        server.enqueue(sseOk())
+
+        thinkingProvider.sendMessage(
+            listOf(LLMMessage(LLMMessage.Role.USER, "test")),
+            null,
+            2048,
+            thinkingLevel = ThinkingLevel.HIGH,
+        )
+
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("high", body.getString("reasoning_effort"))
+        assertEquals(2048, body.getInt("max_completion_tokens"))
     }
 
     @Test
