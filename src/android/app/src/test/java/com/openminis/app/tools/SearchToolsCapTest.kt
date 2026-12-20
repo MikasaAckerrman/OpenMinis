@@ -1,5 +1,7 @@
 package com.openminis.app.tools
 
+import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -98,5 +100,21 @@ class SearchToolsCapTest {
         assertTrue(result.success)
         assertEquals(3, result.output.split('\n').size)
         assertTrue(result.output.endsWith("…(glob output truncated at 2 paths total)"))
+    }
+
+    @Test
+    fun `local grep argv bounds max columns`() {
+        val argv = SearchTools.buildGrepArgv(
+            JSONObject(),
+            "needle",
+            File("/tmp/search-host"),
+            maxResults = 200,
+        )
+        val flag = argv.indexOf("--max-columns")
+        assertTrue("--max-columns flag must be present", flag >= 0)
+        assertEquals(SearchTools.RG_MAX_COLUMNS.toString(), argv[flag + 1])
+        assertEquals("200", argv[argv.indexOf("-m") + 1])
+        assertEquals("--", argv[argv.size - 3])
+        assertEquals("needle", argv[argv.size - 2])
     }
 }

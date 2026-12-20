@@ -3,6 +3,8 @@ package com.openminis.app.sandbox
 import android.content.Context
 import com.openminis.app.data.ToolResultCap
 import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -17,6 +19,40 @@ import java.util.concurrent.TimeUnit
 // always counted UTF-16 chars, not bytes — the old name lied). A match dump
 // above 100K chars is re-uploaded every round; the full text stays on disk.
 private const val RG_MAX_OUTPUT_CHARS = ToolResultCap.RG_MAX_CHARS
+
+// [P-39] Bundled ripgrep 15.0.0 binary pin (config/supply-chain/pins.json).
+// Checked once in selfCheck before the first fork; a replaced binary is
+// rejected instead of executed.
+internal const val RG_EXPECTED_SHA256 =
+    "61862df976f6dac563ab3f9be29a23356911672c0c68c750d943e347152f6556"
+internal const val RG_DEFAULT_TIMEOUT_SEC = 30
+private const val HASH_BUFFER_BYTES = 64 * 1024
+
+private fun updateDigest(digest: MessageDigest, input: InputStream) {
+    val buffer = ByteArray(HASH_BUFFER_BYTES)
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        if (read > 0) digest.update(buffer, 0, read)
+    }
+}
+
+/** [P-39] SHA-256 of a file as lowercase hex, or null if it cannot be read. */
+internal fun sha256Hex(file: File): String? {
+    val digest = try {
+        MessageDigest.getInstance("SHA-256")
+    } catch (_: java.security.NoSuchAlgorithmException) {
+        return null
+    }
+    return try {
+        file.inputStream().use { input -> updateDigest(digest, input) }
+        digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+}
 
 /**
  * Human label for a cap: "100K" for a round thousand, the exact count
@@ -58,14 +94,20 @@ object NativeSearch {
         return bin to ""
     }
 
-    /** One-per-process version probe; sets [verified] on success. */
+    /** One-per-process digest + version probe; sets [verified] on success. */
     private fun selfCheck(bin: File): Pair<Boolean, String> {
         if (verified) return true to ""
-        val probe = runRg(bin, listOf("--version"), 5)
-        val ok = probe.second == 0 && probe.first.startsWith(VERSION_PREFIX)
+        val digestOk = sha256Hex(bin) == RG_EXPECTED_SHA256
+        val probe = if (digestOk) runRg(bin, listOf("--version"), 5) else null
+        val ok = digestOk && probe != null && probe.second == 0 &&
+            probe.first.startsWith(VERSION_PREFIX)
         if (ok) verified = true
-        return ok to if (ok) "" else
-            "native rg failed self-check: ${probe.first.take(120)}"
+        return when {
+            !digestOk -> false to "native rg checksum mismatch (bundled binary changed)"
+            ok -> true to ""
+            else -> false to
+                "native rg failed self-check: ${probe?.first.orEmpty().take(120)}"
+        }
     }
 
     /**
@@ -77,7 +119,7 @@ object NativeSearch {
     fun exec(
         context: Context,
         argv: List<String>,
-        timeoutSec: Int = 30,
+        timeoutSec: Int = RG_DEFAULT_TIMEOUT_SEC,
         onFullOutput: ((String) -> Unit)? = null,
     ): Pair<String, Int> {
         val (bin, err) = binary(context)

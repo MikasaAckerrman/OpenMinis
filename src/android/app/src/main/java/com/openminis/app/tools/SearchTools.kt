@@ -26,6 +26,9 @@ object SearchTools {
 
     private const val DEFAULT_MAX_RESULTS = 200
 
+    /** [P-39] Bound one matching line so a minified file cannot blow up output. */
+    internal const val RG_MAX_COLUMNS = 2_000
+
     /**
      * [P3-context-caps] Hard ceiling for one grep: 500 matched lines.
      * The model could request 2000; 500 lines already exceeds what fits in a
@@ -286,7 +289,7 @@ object SearchTools {
      * hits under -m 500 print 1000 lines); it stays as a cheap per-file
      * bound while the tool's TOTAL cap is capGrepLines on the output.
      */
-    private fun buildGrepArgv(
+    internal fun buildGrepArgv(
         args: JSONObject,
         pattern: String,
         host: File,
@@ -297,6 +300,7 @@ object SearchTools {
         if (args.optBoolean("files_with_matches", false)) argv.add("-l")
         args.optInt("context", 0).let { if (it > 0) argv += listOf("-C", it.toString()) }
         argv += listOf("-m", maxResults.toString())
+        argv += listOf("--max-columns", RG_MAX_COLUMNS.toString())
         if (args.optBoolean("pcre", false)) argv.add("-P")
         args.optString("glob", "").takeIf { it.isNotBlank() }?.let {
             argv += listOf("--glob", it)
