@@ -66,32 +66,34 @@ enum class ThinkingLevel {
 
     companion object {
         /**
-         * [T-android-thinking-level-arch] Safe deserialization fallback for a
-         * level string that this app build doesn't recognize — e.g. an older
-         * build reading a token a NEWER build persisted (Room DB / JSON mirror).
-         * Mirrors the `runCatching { … }.getOrNull()` guard already used for
-         * ImageEndpointMode (ProviderConfigMapping.kt). NEVER throws: the
-         * removed-scale aliases map onto their honest tiers ("XHIGH"→HIGH,
-         * "ULTRA"→MAX) and anything else unknown clamps to HIGH — the default
-         * every OpenAI-compatible backend already accepts — rather than
-         * letting the caller handle an exception or drop the whole config.
-         * Use this for every "read from persisted data" path.
+         * [T-android-thinking-level-arch] Safe deserialization for a level
+         * string this app build doesn't recognize — e.g. an older build reading
+         * a token a NEWER build persisted (Room DB / JSON mirror). NEVER throws:
+         * the removed-scale aliases map onto their honest tiers
+         * ("XHIGH"→HIGH, "ULTRA"→MAX). [P-21] Anything else unknown decodes to
+         * OFF (deterministic safe fallback, never a silent HIGH): an unknown
+         * name must not switch on a costly or model-unsupported reasoning mode.
+         * Use this for every "read from persisted data" path; callers that need
+         * to distinguish unknown from explicit OFF use [decodeOrNull].
          */
-        fun decoded(raw: String): ThinkingLevel = when (raw.uppercase()) {
+        fun decodeOrNull(raw: String): ThinkingLevel? = when (raw.uppercase()) {
             "XHIGH" -> HIGH
             "ULTRA" -> MAX
-            else -> runCatching { valueOf(raw.uppercase()) }.getOrElse { HIGH }
+            else -> runCatching { valueOf(raw.uppercase()) }.getOrNull()
         }
+
+        fun decoded(raw: String): ThinkingLevel = decodeOrNull(raw) ?: OFF
     }
 }
 
 /**
- * [T-thinking-level-5] Lenient kotlinx serializer: provider config blobs
- * (ModelOverrides.maxThinkingLevel) may carry a name from the removed
- * 7-level scale a previous build persisted. A plain enum decode would
- * throw and — absent a fallback — lose the WHOLE overrides blob (display
- * name, context window, modalities). This form maps the aliases onto the
- * honest tiers and writes the clean five names from here on.
+ * [T-thinking-level-5] [P-21] Lenient kotlinx serializer: provider config
+ * blobs (ModelOverrides.maxThinkingLevel) may carry a name from the removed
+ * 7-level scale a previous build persisted. A plain enum decode would throw
+ * and — absent a fallback — lose the WHOLE overrides blob (display name,
+ * context window, modalities). This maps the known aliases onto their honest
+ * tiers, unknown names deterministically to OFF, and writes the clean five
+ * names from here on.
  */
 object LenientThinkingLevelSerializer : kotlinx.serialization.KSerializer<ThinkingLevel> {
     override val descriptor: kotlinx.serialization.descriptors.SerialDescriptor =
@@ -295,14 +297,14 @@ data class ModelEntry(
 
     /** Effective model as seen by the rest of the app: baseModel with overrides applied. */
     val model: LLMModel
-        get() = if (overrides.isEmpty) baseModel else baseModel.copy(
-            displayName = overrides.displayName ?: baseModel.displayName,
-            maxOutputTokens = overrides.maxOutputTokens ?: baseModel.maxOutputTokens,
-            contextWindow = overrides.contextWindow ?: baseModel.contextWindow,
-            supportsReasoning = overrides.supportsReasoning ?: baseModel.supportsReasoning,
-            inputModalities = overrides.inputModalities ?: baseModel.inputModalities,
-            outputModalities = overrides.outputModalities ?: baseModel.outputModalities,
-        )
+        get() = ModelConfigLayers.applyOverrides(baseModel, overrides)
+
+    /** [P-21] Validation findings for the baseModel + overrides combination. */
+    val validationIssues: List<ModelConfigIssue>
+        get() = ModelConfigLayers.resolveEntry(baseModel, overrides).issues
+
+    /** [P-21] True when the entry has no invalid persisted override/catalog fields. */
+    val isExecutable: Boolean get() = validationIssues.isEmpty()
 
     /** True when this entry carries user intent beyond API-reported defaults. */
     val isUserModified: Boolean

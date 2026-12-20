@@ -15,7 +15,10 @@ import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.LLMUsage
 import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.LLMProvider
+import com.openminis.app.provider.ModelOptionMaps
 import com.openminis.app.provider.ModelSnapshot
+import com.openminis.app.provider.OptionMapContext
+import com.openminis.app.provider.ProviderDialect
 import com.openminis.app.provider.cancelQuietly
 import com.openminis.app.provider.closeQuietly
 import com.openminis.app.provider.safeOptString
@@ -434,14 +437,8 @@ class GeminiProvider(
         }
 
         val config = JSONObject()
-        config.put("maxOutputTokens", maxTokens)
         if (temperature != null) {
             config.put("temperature", temperature)
-        }
-
-        // Thinking configuration (model-specific)
-        buildThinkingConfig(thinkingLevel)?.let { thinkingConfig ->
-            config.put("thinkingConfig", thinkingConfig)
         }
 
         // Response modalities — required for Gemini to actually emit inlineData
@@ -458,73 +455,20 @@ class GeminiProvider(
         }
 
         body.put("generationConfig", config)
+        // [P-21] maxOutputTokens and model-family thinkingConfig live in
+        // the declarative Gemini option map.
+        ModelOptionMaps.apply(
+            body,
+            OptionMapContext(
+                dialect = ProviderDialect.GEMINI_GENERATIVE_AI,
+                modelId = model.id,
+                supportsReasoning = model.supportsReasoning,
+                level = thinkingLevel,
+                maxTokens = maxTokens,
+            ),
+        )
 
         return body
-    }
-
-    /**
-     * Build model-specific thinking config.
-     * - Gemini 3.x: uses thinkingLevel string + includeThoughts
-     * - Gemini 2.5 Pro: uses thinkingBudget (128-16384)
-     * - Gemini 2.5 Flash: uses thinkingBudget (0-8192)
-     * - Gemini 2.5 Flash Lite: no thinking support
-     */
-    private fun buildThinkingConfig(level: ThinkingLevel): JSONObject? {
-        val modelId = model.id
-        val isGemini3 = modelId.contains("gemini-3")
-        val is25Pro = modelId.contains("gemini-2.5-pro")
-        val is25Flash = modelId.contains("gemini-2.5-flash") && !modelId.contains("lite")
-        val is25FlashLite = modelId.contains("gemini-2.5-flash-lite")
-
-        if (is25FlashLite) return null  // No thinking support
-
-        return when {
-            isGemini3 -> {
-                JSONObject().apply {
-                    if (level == ThinkingLevel.OFF) {
-                        // 3.x Pro can't fully disable; use "minimal" for Flash, "low" for Pro
-                        put("thinkingLevel", if (modelId.contains("flash")) "minimal" else "low")
-                    } else {
-                        put("thinkingLevel", when (level) {
-                            ThinkingLevel.LOW -> "low"
-                            ThinkingLevel.MEDIUM -> "medium"
-                            ThinkingLevel.HIGH -> "high"
-                            else -> "low"
-                        })
-                        put("includeThoughts", true)
-                    }
-                }
-            }
-            is25Pro -> {
-                JSONObject().apply {
-                    put("thinkingBudget", when (level) {
-                        ThinkingLevel.OFF -> 128      // minimum
-                        ThinkingLevel.LOW -> 2048
-                        ThinkingLevel.MEDIUM -> 8192
-                        ThinkingLevel.HIGH -> 16384
-                        // [T-thinking-level-5] Gemini 2.5 Pro caps at 32768;
-                        // MAX takes the ceiling.
-                        ThinkingLevel.MAX -> 32768
-                    })
-                    if (level.isEnabled) put("includeThoughts", true)
-                }
-            }
-            is25Flash -> {
-                JSONObject().apply {
-                    put("thinkingBudget", when (level) {
-                        ThinkingLevel.OFF -> 0
-                        ThinkingLevel.LOW -> 1024
-                        ThinkingLevel.MEDIUM -> 4096
-                        ThinkingLevel.HIGH -> 8192
-                        // [T-thinking-level-5] Gemini 2.5 Flash caps at 16384;
-                        // MAX takes the ceiling.
-                        ThinkingLevel.MAX -> 16384
-                    })
-                    if (level.isEnabled) put("includeThoughts", true)
-                }
-            }
-            else -> null
-        }
     }
 
     /** Extract text from all non-thought parts. */

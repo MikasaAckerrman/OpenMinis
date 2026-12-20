@@ -246,8 +246,9 @@ fun ProviderConfigSnapshot.toProviderConfig(jsonForBlobs: Json): ProviderConfig 
             // level string a NEWER build persisted (e.g. "MAX"/"ULTRA") can't
             // throw and blow up the whole DB load — which would fall back to the
             // JSON mirror, which fails identically on the same enum value,
-            // wiping all providers/groups from the UI. Unknown → HIGH
-            // (the removed-scale names XHIGH/ULTRA decode as aliases).
+            // wiping all providers/groups from the UI. [P-21] Unknown names
+            // decode to OFF (deterministic safe fallback), while the removed
+            // names XHIGH/ULTRA still decode as their honest aliases.
             defaultThinkingLevel = row.defaultThinkingLevel?.let { ThinkingLevel.decoded(it) },
             contextLimitTokens = row.contextLimitTokens,
             lastContextLimitTokens = row.lastContextLimitTokens,

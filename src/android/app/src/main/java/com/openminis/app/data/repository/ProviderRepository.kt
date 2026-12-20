@@ -14,6 +14,7 @@ import com.openminis.app.data.model.AgentGraph
 import com.openminis.app.data.model.ImageEndpointMode
 import com.openminis.app.data.model.detachedMutable
 import com.openminis.app.data.model.LLMModel
+import com.openminis.app.data.model.ModelConfigLayers
 import com.openminis.app.data.model.ModelEntry
 import com.openminis.app.data.model.ModelOverrides
 import com.openminis.app.data.model.ModelGroup
@@ -900,13 +901,18 @@ private fun saveConfig(config: ProviderConfig) {
         }
 
     /**
-     * Resolve [lastUsedEntryId] to a still-valid, visible, enabled-provider
-     * entry — or null when the recorded id was deleted / hidden / its provider
-     * disabled. Callers treat null as "fall through to the next tier".
+     * Resolve [lastUsedEntryId] through the deterministic selection policy:
+     * still-valid, visible, enabled-provider, valid-override, text-output entry
+     * — or null when the recorded id was deleted / hidden / disabled / invalid.
+     * Callers treat null as "fall through to the next tier".
      */
     fun lastUsedVisibleEntry(): ModelEntry? {
-        val id = lastUsedEntryId ?: return null
-        return allVisibleEntries().firstOrNull { it.id == id }
+        val config = _config.value
+        return ModelConfigLayers.selectLastUsedEntry(
+            config.modelEntries,
+            config.instances,
+            lastUsedEntryId,
+        )
     }
 
     /**
@@ -920,20 +926,12 @@ private fun saveConfig(config: ProviderConfig) {
      *
      * Walks providers newest→oldest so that if the newest provider somehow has
      * no text model (all image/audio), we still land on the newest text model
-     * from the next provider rather than returning null.
+     * from the next provider rather than returning null. [P-21] Tie-break and
+     * invalid-entry filtering live in ModelConfigLayers.selectNewestTextEntry.
      */
     fun newestProviderNewestTextEntry(): ModelEntry? {
         val config = mutableConfig()
-        val enabledProviders = config.instances
-            .filter { it.isEnabled }
-            .sortedByDescending { it.createdAt }
-        for (instance in enabledProviders) {
-            val textEntry = config.modelEntries
-                .filter { it.providerInstanceId == instance.id && !it.isHidden && it.model.isTextOutput }
-                .lastOrNull()
-            if (textEntry != null) return textEntry
-        }
-        return null
+        return ModelConfigLayers.selectNewestTextEntry(config.modelEntries, config.instances)
     }
 
     /**
@@ -1023,18 +1021,17 @@ private fun saveConfig(config: ProviderConfig) {
             ?: emptyMap()
         val newEntries = models.map { model ->
             val prior = existingByModelId[model.id]
-            // Dedicated ASR/TTS id/name patterns fill the exact voice shape when
-            // the API returned no modality info; the template's shape wins last.
-            var resolved = model.withInferredVoiceModality()
-            templateVoiceModelById[model.id]?.let { tplModel ->
-                resolved = resolved.copy(
-                    inputModalities = tplModel.inputModalities,
-                    outputModalities = tplModel.outputModalities,
-                )
-            }
+            // [P-21] Model layers: builtin/existing non-null fields stay
+            // authoritative over fetched/inferred fields; the voice template's
+            // modality is applied last so it still wins over an existing row
+            // (mirrors iOS d55cd821).
             ModelEntry(
                 providerInstanceId = instanceId,
-                baseModel = prior?.let { LLMModel.mergeBaseModel(it.baseModel, resolved) } ?: resolved,
+                baseModel = ModelConfigLayers.resolveFetchedEntry(
+                    existingBase = prior?.baseModel,
+                    fetched = model.withInferredVoiceModality(),
+                    voiceTemplate = templateVoiceModelById[model.id],
+                ),
                 overrides = prior?.overrides ?: ModelOverrides(),
                 isCustom = false,
                 isHidden = prior?.isHidden ?: false,
@@ -2037,6 +2034,7 @@ private fun saveConfig(config: ProviderConfig) {
                     entry.baseModel.maxOutputTokens?.let { put("maxOutputTokens", it) }
                     entry.baseModel.supportsReasoning?.let { put("supportsReasoning", it) }
                     entry.baseModel.interleavedReasoningField?.let { put("interleavedReasoningField", it) }
+                    writeModelCapabilityFlags(entry.baseModel)
                     // [T-provider-export-model-overrides] Serialize the FULL
                     // ModelOverrides layer, not just displayName/maxOutputTokens.
                     // contextWindow / supportsReasoning / modality (input+output)
@@ -2330,6 +2328,8 @@ private fun saveConfig(config: ProviderConfig) {
                     interleavedReasoningField = interleavedReasoningField,
                     inputModalities = baseIn,
                     outputModalities = baseOut,
+                    supportsToolCall = m.optBooleanOrNull("supportsToolCall"),
+                    supportsJsonSchemaOutput = m.optBooleanOrNull("supportsJsonSchemaOutput"),
                 )
                 val overridesObj = m.optJSONObject("overrides")
                 val overrides = if (overridesObj != null) {

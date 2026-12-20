@@ -1,6 +1,7 @@
 package com.openminis.app.provider
 
 import com.openminis.app.data.model.LLMModel
+import com.openminis.app.data.model.ModelConfigLayers
 import com.openminis.app.data.model.ModelEntry
 import com.openminis.app.data.model.ThinkingLevel
 
@@ -86,8 +87,13 @@ val LLMModel.catalogMaxThinkingLevel: ThinkingLevel
 /**
  * [T-android-thinking-level-arch] The four-level resolution the rest of the app
  * consults: the user's manual override on the entry (highest priority) wins over
- * the catalog/default. `entry.model` already folds ModelOverrides into the base
- * model, so read the ceiling off the resolved model there.
+ * the catalog/default. [P-21] the override is a ceiling cap, never a promotion
+ * above the model's declared capability; invalid persisted overrides fall back
+ * deterministically to the capability ceiling (OFF for non-reasoning models).
+ * `entry.model` already folds ModelOverrides into the base model.
  */
 val ModelEntry.effectiveMaxThinkingLevel: ThinkingLevel
-    get() = overrides.maxThinkingLevel ?: model.catalogMaxThinkingLevel
+    get() = ModelConfigLayers.capThinkingCeiling(
+        capabilityCeiling = model.catalogMaxThinkingLevel,
+        override = overrides.maxThinkingLevel,
+    )

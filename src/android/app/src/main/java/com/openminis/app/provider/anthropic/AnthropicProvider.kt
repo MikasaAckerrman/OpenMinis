@@ -13,6 +13,9 @@ import com.openminis.app.data.model.LLMUsage
 import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.ImageBudget
 import com.openminis.app.provider.LLMProvider
+import com.openminis.app.provider.ModelOptionMaps
+import com.openminis.app.provider.OptionMapContext
+import com.openminis.app.provider.ProviderDialect
 import com.openminis.app.provider.applyUserAgentOverride
 import com.openminis.app.provider.cancelQuietly
 import com.openminis.app.provider.closeQuietly
@@ -498,61 +501,23 @@ class AnthropicProvider(
     ): JSONObject {
         val body = JSONObject()
         body.put("model", model.id)
-        body.put("max_tokens", maxTokens)
         body.put("stream", stream)
         if (temperature != null && !thinkingLevel.isEnabled && !modelRejectsTemperature(model.id)) {
             body.put("temperature", temperature)
         }
-
-        // Thinking / extended thinking. Two protocol shapes:
-        //   - Claude 4.6+ (adaptive): thinking.type="adaptive" + output_config.effort.
-        //     The legacy budget_tokens form is silently ignored on the wire, which is
-        //     the exact "thinking enabled but no thoughts" symptom seen on 4.7.
-        //   - Claude <=4.5 (legacy): thinking.type="enabled" + budget_tokens. For these
-        //     Anthropic also requires temperature=1 on the request.
-        // Claude 4.6+ rejects temperature outright (handled by the temperature guard
-        // above; we don't re-inject it here).
-        if (thinkingLevel.isEnabled) {
-            if (modelUsesAdaptiveThinking(model.id)) {
-                // [T-anthropic-thinking-display] Explicitly request summarized
-                // thinking. This is the SECOND half of the "thinking on but no
-                // thoughts shown" fix (first half: dropping the redact-thinking
-                // beta, f24e3f07). adaptive thinking has a separate `display`
-                // field: "summarized" returns readable thinking text; "omitted"
-                // leaves the thinking block empty (only a signature) — identical
-                // to being redacted. Newer models default `display` to "omitted"
-                // (Opus 4.7+ / Fable-tier), so without setting it Claude Sonnet 5
-                // etc. still show no thinking text even after the beta was
-                // removed. Pin it to "summarized" regardless of the model default.
-                body.put("thinking", JSONObject().apply {
-                    put("type", "adaptive")
-                    put("display", "summarized")
-                })
-                body.put("output_config", JSONObject().apply {
-                    put("effort", thinkingEffort(thinkingLevel))
-                })
-            } else {
-                val budgetTokens = thinkingBudget(maxTokens, thinkingLevel)
-                if (budgetTokens > 0) {
-                    body.put("thinking", JSONObject().apply {
-                        put("type", "enabled")
-                        put("budget_tokens", budgetTokens)
-                    })
-                    if (!modelRejectsTemperature(model.id)) {
-                        body.put("temperature", 1)
-                    }
-                }
-            }
-        } else if (modelUsesAdaptiveThinking(model.id)) {
-            // Adaptive-generation models (4.6+/5) think by DEFAULT when the
-            // request carries no thinking field at all — "off" must be sent
-            // explicitly, or small-maxTokens calls burn the whole budget on
-            // thinking_tokens and return zero text (iOS ea86dd8a observed:
-            // max_tokens=256 → stop_reason=max_tokens, thinking_tokens=256/256,
-            // empty body). Legacy (<=4.5) models default to no thinking, so
-            // absence is fine there.
-            body.put("thinking", JSONObject().put("type", "disabled"))
-        }
+        // [P-21] max_tokens and both Anthropic thinking protocol shapes live
+        // in the declarative Anthropic option map.
+        ModelOptionMaps.apply(
+            body,
+            OptionMapContext(
+                dialect = ProviderDialect.ANTHROPIC_MESSAGES,
+                modelId = model.id,
+                supportsReasoning = model.supportsReasoning,
+                level = thinkingLevel,
+                maxTokens = maxTokens,
+                adaptiveThinking = modelUsesAdaptiveThinking(model.id),
+            ),
+        )
 
         // System prompt blocks — mirrors iOS AnthropicProvider.resolveSystemPrompt.
         val systemArray = resolveSystemPrompt(systemPrompt)
@@ -1061,40 +1026,16 @@ class AnthropicProvider(
         }
 
         /** Calculate thinking budget tokens based on level (legacy <=4.5 protocol). */
-        fun thinkingBudget(maxTokens: Int, level: ThinkingLevel): Int {
-            val cap = when (level) {
-                ThinkingLevel.OFF -> 0
-                ThinkingLevel.LOW -> 8192
-                ThinkingLevel.MEDIUM -> 32768
-                ThinkingLevel.HIGH -> minOf(maxTokens, 65536)
-                // [T-thinking-level-5] MAX takes the full token budget
-                // (already capped to maxTokens below).
-                ThinkingLevel.MAX -> maxTokens
-            }
-            // Anthropic requires budget_tokens STRICTLY LESS THAN max_tokens; an
-            // equal value is a 400 ("thinking.budget_tokens must be less than
-            // max_tokens"). HIGH's min(maxTokens, 65536) and the top tiers both
-            // clamp to exactly maxTokens, so pull back to maxTokens-1 when they
-            // hit the ceiling. Affects the legacy budget_tokens path (pre-4.6
-            // Claude + Anthropic-compatible relays without adaptive thinking).
-            val clamped = minOf(cap, maxTokens)
-            return if (clamped >= maxTokens && maxTokens > 1) maxTokens - 1 else clamped
-        }
+        fun thinkingBudget(maxTokens: Int, level: ThinkingLevel): Int =
+            ModelOptionMaps.anthropicThinkingBudget(maxTokens, level)
 
         /**
          * Map ThinkingLevel onto Anthropic adaptive thinking effort strings (Claude 4.6+).
          * `xhigh` maps to "max" — both 4.6 and 4.7 advertise "max" universally; 4.7 also
          * lists "xhigh" but we standardize on "max" for cross-version compatibility.
          */
-        fun thinkingEffort(level: ThinkingLevel): String = when (level) {
-            ThinkingLevel.OFF -> "low"  // unreached: caller checks isEnabled
-            ThinkingLevel.LOW -> "low"
-            ThinkingLevel.MEDIUM -> "medium"
-            ThinkingLevel.HIGH -> "high"
-            // [T-thinking-level-5] Anthropic tops out at "max"; MAX is
-            // the honest top of the five-tier scale.
-            ThinkingLevel.MAX -> "max"
-        }
+        fun thinkingEffort(level: ThinkingLevel): String =
+            ModelOptionMaps.anthropicThinkingEffort(level)
     }
 
     /**
