@@ -1,0 +1,106 @@
+name: Supply chain and security
+
+# [P-39][ZC-DQ-027/029/031] Repeatable, no-APK security gates:
+#   - high-confidence secret scan (scripts/check_secrets.py);
+#   - supply-chain pins: SHA-pinned Actions, Gradle wrapper checksum,
+#     checksum-verified dependency downloads, pinned native binaries;
+#   - license/NOTICE inventory gate (config/licenses/inventory.json vs
+#     THIRD_PARTY_LICENSES.md);
+#   - cargo audit for both Rust crates;
+#   - PR dependency review.
+# Runs on every push/PR and weekly on schedule (advisories change without a
+# commit). No APK is built and no device/emulator is used (G3 not required).
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 1'
+
+jobs:
+  supply-chain:
+    name: Secret / license / supply-chain gates (P-39)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Secret scan (P-39)
+        run: python3 scripts/check_secrets.py --root .
+
+      - name: Supply-chain pins (P-39)
+        run: python3 scripts/check_supply_chain.py --root .
+
+      - name: License inventory and NOTICE gate (P-39)
+        run: python3 scripts/check_license_inventory.py --root .
+
+      - name: Download-script syntax and shared checksum helper (P-39)
+        run: |
+          bash -n scripts/lib/checksum.sh deps/build_proot.sh deps/build_ffmpeg.sh \
+            deps/build_lame.sh deps/prepare_alpine_rootfs.sh \
+            scripts/prepare_android_sandbox.sh scripts/prepare_rootfs.sh
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          printf 'abc' > "$tmp"
+          bash -c '. scripts/lib/checksum.sh; verify_sha256 "$1" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" test' _ "$tmp"
+          if bash -c '. scripts/lib/checksum.sh; verify_sha256 "$1" "0000000000000000000000000000000000000000000000000000000000000000" test' _ "$tmp" 2>/dev/null; then
+            echo "verify_sha256 accepted a wrong digest" >&2
+            exit 1
+          fi
+
+      - name: Gate regression tests (P-39)
+        run: |
+          python3 -m unittest \
+            scripts/tests/test_check_secrets.py \
+            scripts/tests/test_check_supply_chain.py \
+            scripts/tests/test_check_license_inventory.py \
+            scripts/tests/test_check_redaction_results.py -v
+
+  rust-audit:
+    name: Rust dependency audit (${{ matrix.crate }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - crate: miniscore
+            dir: src/native/miniscore
+          - crate: minisd
+            dir: src/native/minisd
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: cargo audit (${{ matrix.crate }})
+        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: ${{ matrix.dir }}
+
+  dependency-review:
+    name: Dependency review (PR)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Dependency review
+        uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
+        with:
+          fail-on-severity: high

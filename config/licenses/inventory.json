@@ -1,0 +1,312 @@
+{
+  "schema": 1,
+  "notices_file": "THIRD_PARTY_LICENSES.md",
+  "components": [
+    {
+      "id": "androidx",
+      "kind": "gradle",
+      "name": "AndroidX / Jetpack",
+      "license": "Apache-2.0",
+      "match": ["androidx."],
+      "notice": "AndroidX / Jetpack"
+    },
+    {
+      "id": "requery-sqlite-android",
+      "kind": "gradle",
+      "name": "requery sqlite-android",
+      "license": "Apache-2.0",
+      "match": ["com.github.requery:sqlite-android"],
+      "notice": "requery sqlite-android"
+    },
+    {
+      "id": "okhttp",
+      "kind": "gradle",
+      "name": "OkHttp",
+      "license": "Apache-2.0",
+      "match": ["com.squareup.okhttp3:"],
+      "notice": "OkHttp + okhttp-sse"
+    },
+    {
+      "id": "kotlinx-serialization-json",
+      "kind": "gradle",
+      "name": "kotlinx-serialization-json",
+      "license": "Apache-2.0",
+      "match": ["org.jetbrains.kotlinx:kotlinx-serialization-json"],
+      "notice": "kotlinx-serialization-json"
+    },
+    {
+      "id": "kotlinx-coroutines",
+      "kind": "gradle",
+      "name": "kotlinx-coroutines",
+      "license": "Apache-2.0",
+      "match": ["org.jetbrains.kotlinx:kotlinx-coroutines-"],
+      "notice": "kotlinx-coroutines-android"
+    },
+    {
+      "id": "coil",
+      "kind": "gradle",
+      "name": "Coil",
+      "license": "Apache-2.0",
+      "match": ["io.coil-kt:"],
+      "notice": "Coil (coil-compose)"
+    },
+    {
+      "id": "mikepenz-markdown",
+      "kind": "gradle",
+      "name": "multiplatform-markdown-renderer",
+      "license": "Apache-2.0",
+      "match": ["com.mikepenz:"],
+      "notice": "multiplatform-markdown-renderer"
+    },
+    {
+      "id": "reorderable",
+      "kind": "gradle",
+      "name": "Reorderable",
+      "license": "Apache-2.0",
+      "match": ["sh.calvin.reorderable:"],
+      "notice": "Reorderable"
+    },
+    {
+      "id": "acra",
+      "kind": "gradle",
+      "name": "ACRA",
+      "license": "Apache-2.0",
+      "match": ["ch.acra:"],
+      "notice": "ACRA"
+    },
+    {
+      "id": "shizuku",
+      "kind": "gradle",
+      "name": "Shizuku",
+      "license": "MIT",
+      "match": ["dev.rikka.shizuku:"],
+      "notice": "Shizuku"
+    },
+    {
+      "id": "junit",
+      "kind": "gradle",
+      "name": "JUnit 4",
+      "license": "EPL-1.0",
+      "match": ["junit:junit"],
+      "notice": "JUnit"
+    },
+    {
+      "id": "org-json",
+      "kind": "gradle",
+      "name": "org.json",
+      "license": "Public Domain / JSON License",
+      "match": ["org.json:json"],
+      "notice": "org.json"
+    },
+    {
+      "id": "robolectric",
+      "kind": "gradle",
+      "name": "Robolectric",
+      "license": "MIT",
+      "match": ["org.robolectric:robolectric"],
+      "notice": "Robolectric"
+    },
+    {
+      "id": "sqlite-jdbc",
+      "kind": "gradle",
+      "name": "sqlite-jdbc",
+      "license": "Apache-2.0",
+      "match": ["org.xerial:sqlite-jdbc"],
+      "notice": "sqlite-jdbc"
+    },
+    {
+      "id": "cargo-jni",
+      "kind": "cargo",
+      "name": "jni",
+      "license": "MIT OR Apache-2.0",
+      "match": ["jni"],
+      "notice": "jni (crate)"
+    },
+    {
+      "id": "cargo-tokio",
+      "kind": "cargo",
+      "name": "tokio",
+      "license": "MIT",
+      "match": ["tokio"],
+      "notice": "tokio (crate)"
+    },
+    {
+      "id": "cargo-serde",
+      "kind": "cargo",
+      "name": "serde",
+      "license": "MIT OR Apache-2.0",
+      "match": ["serde"],
+      "notice": "serde (crate)"
+    },
+    {
+      "id": "cargo-serde-json",
+      "kind": "cargo",
+      "name": "serde_json",
+      "license": "MIT OR Apache-2.0",
+      "match": ["serde_json"],
+      "notice": "serde_json (crate)"
+    },
+    {
+      "id": "cargo-grammers",
+      "kind": "cargo",
+      "name": "grammers",
+      "license": "MIT OR Apache-2.0",
+      "match": ["grammers-client", "grammers-session", "grammers-tl-types"],
+      "notice": "grammers (crates)"
+    },
+    {
+      "id": "cargo-rusqlite",
+      "kind": "cargo",
+      "name": "rusqlite",
+      "license": "MIT",
+      "match": ["rusqlite"],
+      "notice": "rusqlite (crate)"
+    },
+    {
+      "id": "swift-anthropic",
+      "kind": "swift",
+      "name": "SwiftAnthropic",
+      "license": "MIT",
+      "match": ["SwiftAnthropic"],
+      "notice": "SwiftAnthropic"
+    },
+    {
+      "id": "swift-cmark",
+      "kind": "swift",
+      "name": "swift-cmark",
+      "license": "BSD-2-Clause",
+      "match": ["swift-cmark"],
+      "notice": "swift-cmark"
+    },
+    {
+      "id": "swift-math",
+      "kind": "swift",
+      "name": "SwiftMath",
+      "license": "MIT",
+      "match": ["SwiftMath"],
+      "notice": "SwiftMath"
+    },
+    {
+      "id": "swift-realtime-vad",
+      "kind": "swift",
+      "name": "RealTimeCutVADLibrary",
+      "license": "MIT",
+      "match": ["RealTimeCutVADLibrary"],
+      "notice": "RealTimeCutVADLibrary"
+    },
+    {
+      "id": "deps-ish",
+      "kind": "deps",
+      "name": "iSH",
+      "license": "GPL-3.0",
+      "paths": ["deps/ish"],
+      "notice": "iSH"
+    },
+    {
+      "id": "deps-proot",
+      "kind": "deps",
+      "name": "proot",
+      "license": "GPL-2.0",
+      "paths": ["deps/proot"],
+      "notice": "proot"
+    },
+    {
+      "id": "deps-ffmpeg",
+      "kind": "deps",
+      "name": "FFmpeg",
+      "license": "LGPL-2.1-or-later",
+      "notice": "FFmpeg"
+    },
+    {
+      "id": "deps-lame",
+      "kind": "deps",
+      "name": "LAME",
+      "license": "LGPL-2.0-or-later",
+      "paths": ["deps/lame-3.100"],
+      "notice": "LAME"
+    },
+    {
+      "id": "deps-talloc",
+      "kind": "deps",
+      "name": "talloc",
+      "license": "LGPL-3.0-or-later",
+      "paths": ["deps/talloc"],
+      "notice": "talloc"
+    },
+    {
+      "id": "deps-cppjieba",
+      "kind": "deps",
+      "name": "cppjieba",
+      "license": "MIT",
+      "paths": ["src/ios/Vendor/cppjieba"],
+      "notice": "cppjieba"
+    },
+    {
+      "id": "asset-bashism",
+      "kind": "asset",
+      "name": "bashism rules and vectors",
+      "license": "GPL-3.0-only (OpenMinis project)",
+      "paths": ["src/android/app/src/main/assets/bashism"],
+      "first_party": true
+    },
+    {
+      "id": "asset-default-mount",
+      "kind": "asset",
+      "name": "default rootfs scripts (minis-avito / minis-mcp-cli / minis-uicopy)",
+      "license": "GPL-3.0-only (OpenMinis project)",
+      "paths": ["src/android/app/src/main/assets/default_mount"],
+      "first_party": true
+    },
+    {
+      "id": "asset-jieba",
+      "kind": "asset",
+      "name": "jieba dictionaries",
+      "license": "MIT",
+      "paths": ["src/android/app/src/main/assets/jieba"],
+      "notice": "jieba"
+    },
+    {
+      "id": "asset-katex",
+      "kind": "asset",
+      "name": "KaTeX",
+      "license": "MIT",
+      "paths": ["src/android/app/src/main/assets/katex"],
+      "notice": "KaTeX"
+    },
+    {
+      "id": "asset-models-dev",
+      "kind": "asset",
+      "name": "models.dev API snapshot",
+      "license": "MIT",
+      "paths": ["src/android/app/src/main/assets/models-dev-api.json"],
+      "notice": "models.dev"
+    },
+    {
+      "id": "asset-skills",
+      "kind": "asset",
+      "name": "bundled skills",
+      "license": "GPL-3.0-only (OpenMinis project)",
+      "paths": ["src/android/app/src/main/assets/skills"],
+      "first_party": true
+    },
+    {
+      "id": "native-ripgrep",
+      "kind": "native",
+      "name": "ripgrep 15.0.0 (librg.so)",
+      "license": "MIT OR Unlicense",
+      "paths": ["src/android/app/src/main/jniLibs/arm64-v8a/librg.so"],
+      "notice": "ripgrep"
+    },
+    {
+      "id": "resource-jetbrains-mono",
+      "kind": "resource",
+      "name": "JetBrains Mono",
+      "license": "OFL-1.1",
+      "paths": [
+        "src/android/app/src/main/res/font/jetbrains_mono_bold.ttf",
+        "src/android/app/src/main/res/font/jetbrains_mono_regular.ttf"
+      ],
+      "notice": "JetBrains Mono"
+    }
+  ]
+}
