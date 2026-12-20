@@ -133,6 +133,8 @@ class DebugServer(
     private var starting = false
 
     fun start() {
+        // [P-38 / ZC-UP-030] Debug RPC never listens in a release build.
+        if (!com.openminis.app.diagnostics.DevGates.debugToolsEnabled()) return
         synchronized(startLock) {
             if (serverSocket != null || starting) return
             starting = true

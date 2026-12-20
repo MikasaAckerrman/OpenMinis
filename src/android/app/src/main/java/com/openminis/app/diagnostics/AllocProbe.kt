@@ -41,6 +41,9 @@ object AllocProbe {
 
     /** Instantaneous counters, no sleeping. */
     fun snapshot(): JSONObject {
+        if (!DevGates.allocProbeEnabled()) {
+            return JSONObject().put("error", "debug-only")
+        }
         val rt = Runtime.getRuntime()
         val used = rt.totalMemory() - rt.freeMemory()
         return JSONObject()
@@ -78,6 +81,9 @@ object AllocProbe {
      * calls is a leak; a flat liveSetMinMB with a large allocRateMBps is churn.
      */
     fun measure(intervalMs: Long): JSONObject {
+        if (!DevGates.allocProbeEnabled()) {
+            return JSONObject().put("error", "debug-only")
+        }
         val window = intervalMs.coerceIn(300L, 120_000L)
         val deadline = SystemClock.elapsedRealtime() + window
 

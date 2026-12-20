@@ -72,6 +72,11 @@ class DebugRPCHandler(private val context: Context) {
     }
 
     suspend fun handle(json: String): String {
+        // [P-38 / ZC-UP-030] Defence in depth: even if a caller constructs
+        // this handler in a release build, no debug RPC method is reachable.
+        if (!com.openminis.app.diagnostics.DevGates.rpcAllowed()) {
+            return errorResponse(-32601, "Method not found", null)
+        }
         val parsed = try {
             JSONObject(json)
         } catch (_: Exception) {
