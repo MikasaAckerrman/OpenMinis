@@ -22,6 +22,7 @@
 | [docs/RELEASE_BOUNDARY.md](RELEASE_BOUNDARY.md) | credentials fail-closed, release signing, cleartext, ABI splits |
 | [docs/STARTUP_TELEMETRY.md](STARTUP_TELEMETRY.md) | staged init, cold-start stages, release telemetry, dev-only gates (P-38) |
 | [docs/MODEL_DESCRIPTOR.md](MODEL_DESCRIPTOR.md) | immutable model descriptor/capabilities, frozen turn snapshot, pre-executor validation and `/v1/models` baseModel merge (P-20) |
+| [docs/PROVIDER_CONFIG_OPTIONS.md](PROVIDER_CONFIG_OPTIONS.md) | declarative dialect option maps, builtin→fetched→overrides layers, deterministic model selection and PP-005/PP-007 decisions (P-21) |
 | [deps/ISH_INTEGRATION.md](../deps/ISH_INTEGRATION.md) | заметки интеграции iSH-зависимости |
 
 ## 2. Спецификации поведения

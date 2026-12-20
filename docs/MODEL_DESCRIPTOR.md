@@ -80,8 +80,10 @@ transient=false, code=INVALID_REQUEST)`. No network request is made.
 Image attachments are not rejected: existing providers intentionally project
 unsupported images to a text placeholder (T264); `ModelRequestProjection`
 records `NATIVE` vs `TEXT_PLACEHOLDER` vs `NONE` and is covered by golden tests.
-`responseJsonSchema` is part of the contract and projection; its wire encoding
-is deferred to P-21 option maps because P-20 must not change existing dialects.
+`responseJsonSchema` is part of the contract and projection; P-21's declarative
+option maps cover reasoning/max-tokens/dialect shaping. Structured-output wire
+emission remains an explicit handoff (no provider method/caller passes a schema
+yet) rather than being guessed inside a provider branch.
 
 ## 4. `/v1/models` does not overwrite `baseModel`
 
@@ -115,8 +117,10 @@ New JVM tests (`[ИЗМ]` counts from the full JVM run):
   are now rejected locally instead of silently clamped; UI/P-21 selection must
   pass an effective level. Existing `clampThinkingLevel` remains as a defensive
   clamp for callers that pass a valid level.
-- JSON-schema output wire emission and option maps are P-21; signatures replay
-  is P-23; usage/cache anchor is P-22.
+- P-21 added declarative option maps, configuration layers and deterministic
+  selection (`docs/PROVIDER_CONFIG_OPTIONS.md`); signatures replay is P-23;
+  usage/cache anchor is P-22. Structured-output wire emission is still a
+  handoff because no caller passes `responseJsonSchema`.
 - Real API calls, device/G2 behavior and APK/G3 measurements are `[НП]`; the
   repository merge wiring is covered by the pure helper test, not by an Android
   Room integration test.
