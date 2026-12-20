@@ -53,7 +53,7 @@ import com.openminis.app.provider.failOnSilentEmptyCompletion
 class OpenAIProvider private constructor(
     private val apiKey: String?,
     private val oauthTokenProvider: (suspend () -> String)?,
-    override var model: LLMModel = LLMModel.gpt4oMini,
+    override val model: LLMModel = LLMModel.gpt4oMini,
     private val basePath: String = "https://api.openai.com/v1",
     private val extraHeaders: Map<String, String> = emptyMap(),
     /** Codex account ID for OAuth mode (extracted from JWT). */
@@ -92,7 +92,7 @@ class OpenAIProvider private constructor(
     private val azureBase: String? = null,
 ) : LLMProvider {
     override val name = "OpenAI"
-
+    override val modelSnapshot = com.openminis.app.provider.ModelSnapshot.capture(model)
     // [LlmDispatchGate] throttle key: pace by endpoint host so sessions sharing
     // a provider self-limit against its RPM window; different hosts stay
     // independent. basePath is already normalized (/v1 appended) at this point.

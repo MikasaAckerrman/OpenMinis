@@ -33,6 +33,14 @@ sealed class LLMError(message: String, cause: Throwable? = null) : Exception(mes
         override val code: LLMFailureCode = LLMFailureCode.CANCELLED
     }
     /**
+     * [P-20] The bound model descriptor rejects the request locally (tools,
+     * JSON-schema output, reasoning or audio not supported). Never retried or
+     * treated as a transport failure.
+     */
+    class InvalidRequest(val detail: String) : LLMError("Invalid request: $detail") {
+        override val code: LLMFailureCode = LLMFailureCode.INVALID_REQUEST
+    }
+    /**
      * [T-llmerror-unknown-diagnosable] Anything that is none of the
      * errors above.
      *
@@ -104,6 +112,7 @@ sealed class LLMError(message: String, cause: Throwable? = null) : Exception(mes
             is TransientError -> "Transient error"
             is NetworkError -> "Network error"
             is DecodingError -> "Decoding error"
+            is InvalidRequest -> "Invalid request"
             is Cancelled -> "Cancelled"
             is Unknown -> "Unknown error"
         }

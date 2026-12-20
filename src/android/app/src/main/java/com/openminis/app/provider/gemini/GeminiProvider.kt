@@ -15,6 +15,7 @@ import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.LLMUsage
 import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.LLMProvider
+import com.openminis.app.provider.ModelSnapshot
 import com.openminis.app.provider.cancelQuietly
 import com.openminis.app.provider.closeQuietly
 import com.openminis.app.provider.safeOptString
@@ -60,10 +61,13 @@ private const val REQUEST_BUDGET_PROTECT_TURNS = 24
 
 class GeminiProvider(
     private val apiKey: String,
-    override var model: LLMModel = LLMModel.gemini25Flash,
+    override val model: LLMModel = LLMModel.gemini25Flash,
     private val basePath: String = "https://generativelanguage.googleapis.com/v1beta",
 ) : LLMProvider {
     override val name = "Google"
+
+    // [P-20] Frozen model snapshot bound at construction.
+    override val modelSnapshot: ModelSnapshot = ModelSnapshot.capture(model)
 
     // [LlmDispatchGate] throttle key: pace by endpoint host (see OpenAIProvider).
     override val throttleKey: String =

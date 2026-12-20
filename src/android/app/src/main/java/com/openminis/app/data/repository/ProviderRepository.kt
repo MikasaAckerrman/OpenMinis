@@ -1034,7 +1034,7 @@ private fun saveConfig(config: ProviderConfig) {
             }
             ModelEntry(
                 providerInstanceId = instanceId,
-                baseModel = resolved,
+                baseModel = prior?.let { LLMModel.mergeBaseModel(it.baseModel, resolved) } ?: resolved,
                 overrides = prior?.overrides ?: ModelOverrides(),
                 isCustom = false,
                 isHidden = prior?.isHidden ?: false,

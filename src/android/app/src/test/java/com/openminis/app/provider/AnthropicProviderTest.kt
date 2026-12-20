@@ -391,10 +391,21 @@ class AnthropicProviderTest {
         assertEquals("Anthropic", provider.name)
     }
 
+    private fun providerWith(model: LLMModel): AnthropicProvider = AnthropicProvider(
+        apiKey = "test-key",
+        model = model,
+        basePath = server.url("/").toString().trimEnd('/'),
+    )
+
     @Test
-    fun `provider model can be changed`() {
-        provider.model = LLMModel.claudeHaiku45
+    fun `provider model snapshot is immutable`() {
+        // [P-20] model is a val and the descriptor snapshot is bound once;
+        // switching models creates a new provider binding.
         assertEquals(LLMModel.claudeHaiku45, provider.model)
+        assertEquals(LLMModel.claudeHaiku45.id, provider.modelSnapshot.descriptor.id)
+        val other = providerWith(LLMModel.claudeSonnet5)
+        assertEquals(LLMModel.claudeHaiku45, provider.model)
+        assertEquals(LLMModel.claudeSonnet5, other.model)
     }
 
     // -- Thinking budget (legacy budget_tokens path) --
@@ -485,7 +496,7 @@ class AnthropicProviderTest {
 
     @Test
     fun `interleaved compat model echoes thinking block first on assistant turn`() = runBlocking {
-        provider.model = deepseekCompatModel
+        val provider = providerWith(deepseekCompatModel)
         server.enqueue(MockResponse().setBody("""{"content":[],"usage":{"input_tokens":0,"output_tokens":0}}"""))
 
         provider.sendMessage(toolHistory(), null, 1024, thinkingLevel = ThinkingLevel.MEDIUM)
@@ -505,7 +516,7 @@ class AnthropicProviderTest {
 
     @Test
     fun `interleaved compat model injects empty thinking placeholder when reasoning missing`() = runBlocking {
-        provider.model = deepseekCompatModel
+        val provider = providerWith(deepseekCompatModel)
         server.enqueue(MockResponse().setBody("""{"content":[],"usage":{"input_tokens":0,"output_tokens":0}}"""))
 
         // Assistant turn with NO captured reasoning (e.g. history from before
@@ -535,7 +546,7 @@ class AnthropicProviderTest {
 
     @Test
     fun `interleaved compat model echoes thinking on plain-text assistant turn`() = runBlocking {
-        provider.model = deepseekCompatModel
+        val provider = providerWith(deepseekCompatModel)
         server.enqueue(MockResponse().setBody("""{"content":[],"usage":{"input_tokens":0,"output_tokens":0}}"""))
 
         // Assistant turn with a plain string reply (no structured contentParts).
@@ -563,12 +574,14 @@ class AnthropicProviderTest {
         // real Anthropic verifies signatures and rejects unsigned thinking, so
         // we must never echo. Served from the same custom endpoint to prove the
         // gate keys off interleavedReasoningField, not the endpoint alone.
-        provider.model = LLMModel(
-            id = "claude-sonnet-5",
-            displayName = "Claude Sonnet 5",
-            provider = "Anthropic",
-            supportsReasoning = true,
-            interleavedReasoningField = null,
+        val provider = providerWith(
+            LLMModel(
+                id = "claude-sonnet-5",
+                displayName = "Claude Sonnet 5",
+                provider = "Anthropic",
+                supportsReasoning = true,
+                interleavedReasoningField = null,
+            ),
         )
         server.enqueue(MockResponse().setBody("""{"content":[],"usage":{"input_tokens":0,"output_tokens":0}}"""))
 
@@ -591,7 +604,7 @@ class AnthropicProviderTest {
         // models (Claude 4.6+) default `display` to "omitted" on newer tiers,
         // which blanks the thinking block (signature only). We must pin
         // display=summarized so the readable thinking summary comes back.
-        provider.model = LLMModel.claudeSonnet5 // major 5 → adaptive thinking
+        val provider = providerWith(LLMModel.claudeSonnet5) // major 5 → adaptive thinking
         server.enqueue(MockResponse().setBody("""{"content":[],"usage":{"input_tokens":0,"output_tokens":0}}"""))
 
         provider.sendMessage(

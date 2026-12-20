@@ -15,7 +15,38 @@ import kotlinx.coroutines.flow.flow
 
 interface LLMProvider {
     val name: String
-    var model: LLMModel
+    /** [P-20] Bound at provider construction; never mutated in-flight. */
+    val model: LLMModel
+
+    /**
+     * [P-20] Immutable descriptor snapshot for this provider binding. Concrete
+     * providers capture it once at construction; config/model refreshes build a
+     * new provider and never change this snapshot under an in-flight request.
+     */
+    val modelSnapshot: ModelSnapshot get() = ModelSnapshot.capture(model)
+
+    /**
+     * [P-20] Pre-executor validation against the bound [modelSnapshot]. Throws
+     * [LLMError.InvalidRequest] (non-retryable, non-fallbackable) when the
+     * request asks for a capability the model does not have.
+     */
+    fun validateRequest(
+        messages: List<LLMMessage>,
+        maxTokens: Int,
+        tools: List<AgentToolDefinition>,
+        thinkingLevel: ThinkingLevel,
+        responseJsonSchema: String? = null,
+    ): ModelRequestProjection = ModelRequestValidator.validate(
+        modelSnapshot.descriptor,
+        ModelRequestShape(
+            tools = tools,
+            thinkingLevel = thinkingLevel,
+            maxTokens = maxTokens,
+            responseJsonSchema = responseJsonSchema,
+            hasAudioInput = messages.any { it.audioParts.isNotEmpty() },
+            hasImageInput = messages.any { it.imageParts.isNotEmpty() },
+        ),
+    )
 
     /**
      * Effective max output tokens ceiling for the given model.
@@ -62,10 +93,15 @@ interface LLMProvider {
         imageParts: List<LLMMessage.ImagePart> = emptyList(),
         tools: List<AgentToolDefinition> = emptyList(),
         thinkingLevel: ThinkingLevel = ThinkingLevel.OFF,
-    ): LLMResponse = sendMessageClamped(
-        messages, systemPrompt, maxTokens, temperature, imageParts, tools,
-        clampThinkingLevel(thinkingLevel),
-    )
+    ): LLMResponse {
+        // [P-20] Capability validation happens before the provider executor;
+        // an incompatible request never reaches the network.
+        validateRequest(messages, maxTokens, tools, thinkingLevel)
+        return sendMessageClamped(
+            messages, systemPrompt, maxTokens, temperature, imageParts, tools,
+            clampThinkingLevel(thinkingLevel),
+        )
+    }
     // [429-concurrent-sessions] NOTE on where the gate lives: streaming is
     // gated once in [streamMessage] (the single choke point all streams pass
     // through). Non-streaming is NOT gated here at the interface, on purpose —
@@ -95,10 +131,18 @@ interface LLMProvider {
         imageParts: List<LLMMessage.ImagePart> = emptyList(),
         tools: List<AgentToolDefinition> = emptyList(),
         thinkingLevel: ThinkingLevel = ThinkingLevel.OFF,
-    ): Flow<LLMStreamChunk> = streamMessageClamped(
-        messages, systemPrompt, maxTokens, temperature, imageParts, tools,
-        clampThinkingLevel(thinkingLevel),
-    ).gatedByDispatch(throttleKey).withChunkIdleTimeout()
+    ): Flow<LLMStreamChunk> = flow {
+        // [P-20] Validation runs on collection, inside the cold flow, so
+        // gateway/legacy collectors observe LLMError.InvalidRequest as a
+        // stream failure rather than an exception while building the flow.
+        validateRequest(messages, maxTokens, tools, thinkingLevel)
+        emitAll(
+            streamMessageClamped(
+                messages, systemPrompt, maxTokens, temperature, imageParts, tools,
+                clampThinkingLevel(thinkingLevel),
+            ).gatedByDispatch(throttleKey).withChunkIdleTimeout(),
+        )
+    }
 
     /**
      * Throttle bucket key for [LlmDispatchGate]. Provider RPM limits attach to

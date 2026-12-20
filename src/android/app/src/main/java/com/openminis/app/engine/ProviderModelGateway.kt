@@ -18,9 +18,14 @@ import com.openminis.app.data.model.LLMStreamChunk.MediaAttachment
 import com.openminis.app.data.model.LLMStreamChunk.Started
 import com.openminis.app.data.model.LLMStreamChunk.Text
 import com.openminis.app.provider.LLMProvider
+import com.openminis.app.provider.ModelRequestShape
+import com.openminis.app.provider.ModelRequestValidator
+import com.openminis.app.provider.ModelSnapshot
 import com.openminis.app.data.model.ThinkingLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transform
 import org.json.JSONObject
 
@@ -76,10 +81,16 @@ class ProviderModelGateway(
     },
 ) : ModelGateway {
 
+    /**
+     * [P-20] Frozen at gateway construction (one turn): later model/config
+     * refresh produces a new provider/gateway and cannot reshape this turn.
+     */
+    val modelSnapshot: ModelSnapshot = provider.modelSnapshot
+
     override val modelId: String get() = provider.name
 
-    /** [Pressure] The provider's model carries the window (models.dev/override). */
-    override val contextWindowTokens: Int get() = provider.model.contextWindowTokens
+    /** [Pressure] The frozen snapshot carries the window (models.dev/override). */
+    override val contextWindowTokens: Int get() = modelSnapshot.descriptor.contextWindowTokens
 
     /**
      * [P2-context-budget] The model's DECLARED output ceiling, or 0 when it
@@ -87,7 +98,7 @@ class ProviderModelGateway(
      * [LLMProvider.effectiveMaxOutputTokens] is not used here on purpose: its
      * 16K fallback would masquerade as a declared value.
      */
-    override val contextMaxOutputTokens: Int get() = provider.model.maxOutputTokens ?: 0
+    override val contextMaxOutputTokens: Int get() = modelSnapshot.descriptor.maxOutputTokens
 
     /**
      * [P2-context-budget] System prompt + serialized tool schemas, the part of
@@ -158,14 +169,32 @@ class ProviderModelGateway(
         // per-token path; no allocation/logging happens after the first token.
         val requestStartNs = System.nanoTime()
         var ttftRecorded = false
-        return provider.streamMessage(
-            messages = messages.map(::toLLMMessage),
-            systemPrompt = systemPrompt,
-            maxTokens = maxTokens,
+        val snapshot = modelSnapshot
+        val requestShape = ModelRequestShape(
             tools = tools,
             thinkingLevel = thinkingLevel,
-            imageParts = imageParts,
+            maxTokens = maxTokens,
         )
+        // History mapping stays eager at the boundary (a TOOL message without
+        // toolCallId still fails fast, as before); only capability validation
+        // is deferred into the cold flow.
+        val mappedMessages = messages.map(::toLLMMessage)
+        return flow {
+            // [P-20] Pre-executor validation against the turn's frozen snapshot
+            // runs inside the cold flow; InvalidRequest becomes a non-retryable
+            // Failure below instead of reaching provider.streamMessage.
+            ModelRequestValidator.validate(snapshot.descriptor, requestShape)
+            emitAll(
+                provider.streamMessage(
+                    messages = mappedMessages,
+                    systemPrompt = systemPrompt,
+                    maxTokens = maxTokens,
+                    tools = tools,
+                    thinkingLevel = thinkingLevel,
+                    imageParts = imageParts,
+                ),
+            )
+        }
             .transform { chunk ->
                 val events = toStreamEvents(chunk)
                 if (!ttftRecorded) {
@@ -187,7 +216,8 @@ class ProviderModelGateway(
                 emit(
                     StreamEvent.Failure(
                         message = cause.message ?: cause.javaClass.simpleName,
-                        recoverable = true,
+                        // [P-20] A local capability rejection is not recoverable.
+                        recoverable = code != LLMFailureCode.INVALID_REQUEST,
                         // [B42-network-retry] The loop can only retry what it can
                         // classify — the original throwable dies in this catch,
                         // so the transport verdict rides the event itself.

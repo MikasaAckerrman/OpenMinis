@@ -128,7 +128,7 @@ object ModelsDevApi {
 
     // MARK: - Apply models.dev data
 
-    private fun applyDevData(model: LLMModel, devModel: ModelDevEntry): LLMModel {
+    internal fun applyDevData(model: LLMModel, devModel: ModelDevEntry): LLMModel {
         return model.copy(
             contextWindow = devModel.contextWindow ?: model.contextWindow,
             maxOutputTokens = devModel.maxOutputTokens ?: model.maxOutputTokens,
@@ -136,6 +136,10 @@ object ModelsDevApi {
             interleavedReasoningField = devModel.interleavedField ?: model.interleavedReasoningField,
             inputModalities = devModel.inputModalities ?: model.inputModalities,
             outputModalities = devModel.outputModalities ?: model.outputModalities,
+            // [P-20] Explicit models.dev capability flags feed the immutable
+            // ModelDescriptor instead of being guessed per request.
+            supportsToolCall = devModel.toolCall ?: model.supportsToolCall,
+            supportsJsonSchemaOutput = devModel.structuredOutput ?: model.supportsJsonSchemaOutput,
         )
     }
 
@@ -155,6 +159,8 @@ object ModelsDevApi {
                 interleavedReasoningField = model.interleavedField,
                 inputModalities = model.inputModalities,
                 outputModalities = model.outputModalities,
+                supportsToolCall = model.toolCall,
+                supportsJsonSchemaOutput = model.structuredOutput,
             )
         }
     }
@@ -305,7 +311,7 @@ object ModelsDevApi {
         return ProviderEntry(id, name, api, models)
     }
 
-    private fun parseModelDevEntry(id: String, obj: JSONObject): ModelDevEntry {
+    internal fun parseModelDevEntry(id: String, obj: JSONObject): ModelDevEntry {
         val name = obj.optString("name", "").ifEmpty { null }
         val family = obj.optString("family", "").ifEmpty { null }
 
@@ -316,6 +322,11 @@ object ModelsDevApi {
 
         // Parse reasoning
         val reasoning = if (obj.has("reasoning")) obj.optBoolean("reasoning") else null
+
+        // [P-20] Capability flags models.dev publishes for every model.
+        val toolCall = if (obj.has("tool_call")) obj.optBoolean("tool_call") else null
+        val structuredOutput =
+            if (obj.has("structured_output")) obj.optBoolean("structured_output") else null
 
         // Parse interleaved (can be bool or object {"field": "reasoning_content"})
         var interleavedField: String? = null
@@ -351,6 +362,8 @@ object ModelsDevApi {
             interleavedField = interleavedField,
             inputModalities = inputModalities,
             outputModalities = outputModalities,
+            toolCall = toolCall,
+            structuredOutput = structuredOutput,
         )
     }
 
@@ -419,5 +432,8 @@ object ModelsDevApi {
         // modalities.input / modalities.output from models.dev (e.g. ["text","image"]).
         val inputModalities: List<String>?,
         val outputModalities: List<String>?,
+        // [P-20] models.dev `tool_call` / `structured_output` capability flags.
+        val toolCall: Boolean? = null,
+        val structuredOutput: Boolean? = null,
     )
 }

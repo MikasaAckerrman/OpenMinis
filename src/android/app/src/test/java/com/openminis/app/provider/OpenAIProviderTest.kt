@@ -408,8 +408,16 @@ class OpenAIProviderTest {
     }
 
     @Test
-    fun `provider model can be changed`() {
-        provider.model = LLMModel.gpt4o
-        assertEquals(LLMModel.gpt4o, provider.model)
+    fun `provider model snapshot is immutable`() {
+        // [P-20] model is a val and the snapshot is fixed at construction.
+        assertEquals(LLMModel.gpt4oMini, provider.model)
+        assertEquals(LLMModel.gpt4oMini.id, provider.modelSnapshot.descriptor.id)
+        val other = OpenAIProvider(
+            apiKey = "test-key",
+            model = LLMModel.gpt4o,
+            basePath = server.url("/").toString().trimEnd('/'),
+        )
+        assertEquals(LLMModel.gpt4oMini, provider.model)
+        assertEquals(LLMModel.gpt4o, other.model)
     }
 }

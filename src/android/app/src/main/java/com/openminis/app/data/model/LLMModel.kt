@@ -15,8 +15,18 @@ data class LLMModel(
     // Mirrors iOS ModelModality flags. When null, treat as text-in/text-out only.
     val inputModalities: List<String>? = null,
     val outputModalities: List<String>? = null,
+    // [P-20] Raw capability metadata carried by catalog entries (models.dev
+    // `tool_call` / `structured_output`). Nullable only for persisted legacy
+    // rows and hand-built entries; ModelDescriptor resolves every field to a
+    // non-null capability value once per binding.
+    val supportsToolCall: Boolean? = null,
+    val supportsJsonSchemaOutput: Boolean? = null,
 ) {
     companion object {
+        /** [P-20] `/v1/models` merge: existing non-null baseModel fields win. */
+        fun mergeBaseModel(existing: LLMModel, fetched: LLMModel): LLMModel =
+            ModelCatalogMerge.mergeBaseModel(existing, fetched)
+
         // Anthropic — mirrors iOS LLMTypes.swift allAnthropic.
         // [T-android-claude-opus48-thinking-toggle] (Sow Sow 38845/38850) Every
         // Claude 4.x model supports extended thinking, so hard-stamp

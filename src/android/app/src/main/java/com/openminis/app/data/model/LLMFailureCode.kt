@@ -26,6 +26,8 @@ enum class LLMFailureCode(
     CONTENT_FILTER("content_filter", retryable = false, fallbackable = true),
     PROVIDER_ERROR("provider_error", retryable = false, fallbackable = true),
     DECODING_ERROR("decoding_error", retryable = false, fallbackable = false),
+    // [P-20] Local model/request capability validation failed before executor.
+    INVALID_REQUEST("invalid_request", retryable = false, fallbackable = false),
     CANCELLED("cancelled", retryable = false, fallbackable = false),
     UNKNOWN("unknown", retryable = false, fallbackable = false),
 }

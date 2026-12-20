@@ -41,7 +41,7 @@ import com.openminis.app.provider.failOnSilentEmptyCompletion
 
 class AnthropicProvider(
     private val apiKey: String,
-    override var model: LLMModel = LLMModel.claudeHaiku45,
+    override val model: LLMModel = LLMModel.claudeHaiku45,
     private val basePath: String = "https://api.anthropic.com",
     /** Whether this provider uses OAuth credentials (Bearer + beta header). */
     val isOAuth: Boolean = false,
@@ -53,7 +53,7 @@ class AnthropicProvider(
     private val customUserAgent: String? = null,
 ) : LLMProvider {
     override val name = "Anthropic"
-
+    override val modelSnapshot = com.openminis.app.provider.ModelSnapshot.capture(model)
     // [LlmDispatchGate] throttle key: pace by endpoint host (see OpenAIProvider).
     override val throttleKey: String =
         com.openminis.app.provider.LlmDispatchGate.keyForUrl(basePath)
