@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.transform
 import org.json.JSONObject
 
+private const val NANOS_PER_MILLI = 1_000_000L
+
 /**
  * [T-m8-gateway] The production adapter: the app's [LLMProvider] behind
  * the engine's [ModelGateway] contract (M8 slice 1 — the load-bearing
@@ -151,6 +153,11 @@ class ProviderModelGateway(
         // [Context]/[Wire]/[Pressure] before calling here. This adapter maps
         // exactly what it is given — applying the view again would duplicate
         // the work and make the logs describe a different list than the wire.
+        // [P-38 / ZC-UP-029] TTFT is measured from request launch to the
+        // first content event on monotonic time. One local boolean guards the
+        // per-token path; no allocation/logging happens after the first token.
+        val requestStartNs = System.nanoTime()
+        var ttftRecorded = false
         return provider.streamMessage(
             messages = messages.map(::toLLMMessage),
             systemPrompt = systemPrompt,
@@ -160,7 +167,20 @@ class ProviderModelGateway(
             imageParts = imageParts,
         )
             .transform { chunk ->
-                for (event in toStreamEvents(chunk)) emit(event)
+                val events = toStreamEvents(chunk)
+                if (!ttftRecorded) {
+                    for (event in events) {
+                        if (isFirstTokenEvent(event)) {
+                            ttftRecorded = true
+                            com.openminis.app.diagnostics.StartupTelemetry.recordTtft(
+                                provider.name,
+                                (System.nanoTime() - requestStartNs) / NANOS_PER_MILLI,
+                            )
+                            break
+                        }
+                    }
+                }
+                for (event in events) emit(event)
             }
             .catch { cause ->
                 val code = LLMError.failureCodeOf(cause)
@@ -246,6 +266,15 @@ class ProviderModelGateway(
      * the engine loop does not consume; their handling lives in the
      * persistence seam (M10), never as synthetic stream events.
      */
+    private fun isFirstTokenEvent(event: StreamEvent): Boolean = when (event) {
+        is StreamEvent.TextDelta,
+        is StreamEvent.ReasoningDelta,
+        is StreamEvent.ToolUseStarted,
+        is StreamEvent.ToolCall,
+        -> true
+        else -> false
+    }
+
     internal fun toStreamEvents(chunk: LLMStreamChunk): List<StreamEvent> = when (chunk) {
         is Finished -> listOf(
             StreamEvent.FinishReason(chunk.stopReason),

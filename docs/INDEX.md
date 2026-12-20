@@ -17,6 +17,7 @@
 | [docs/COVERAGE.md](COVERAGE.md) | измерение покрытия и floors |
 | [docs/ROOM_SCHEMA.md](ROOM_SCHEMA.md) | Room schema export, миграции и additive ratchet |
 | [docs/RELEASE_BOUNDARY.md](RELEASE_BOUNDARY.md) | credentials fail-closed, release signing, cleartext, ABI splits |
+| [docs/STARTUP_TELEMETRY.md](STARTUP_TELEMETRY.md) | staged init, cold-start stages, release telemetry, dev-only gates (P-38) |
 | [deps/ISH_INTEGRATION.md](../deps/ISH_INTEGRATION.md) | заметки интеграции iSH-зависимости |
 
 ## 2. Спецификации поведения

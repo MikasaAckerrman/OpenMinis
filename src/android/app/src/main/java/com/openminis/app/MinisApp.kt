@@ -36,7 +36,6 @@ import com.openminis.app.sandbox.ExecutionCoordinator
 import com.openminis.app.sandbox.MountedFolderCoordinator
 import com.openminis.app.sandbox.NativeOffloadServer
 import com.openminis.app.sandbox.PRootKernel
-import com.openminis.app.sandbox.RootfsManager
 import com.openminis.app.sandbox.offload.AccessibilityOffloadHandler
 import com.openminis.app.sandbox.offload.AlarmOffloadHandler
 import com.openminis.app.sandbox.offload.BrowserUseOffloadHandler
@@ -55,7 +54,6 @@ import com.openminis.app.sandbox.offload.PlayerOffloadHandler
 import com.openminis.app.sandbox.offload.SpeakOffloadHandler
 import com.openminis.app.sandbox.offload.SpeechOffloadHandler
 import com.openminis.app.sandbox.offload.WeatherOffloadHandler
-import com.openminis.app.sandbox.TelegramVaultManager
 import com.openminis.app.service.SessionActivityTracker
 import com.openminis.app.ui.MinisImageFetcher
 import kotlinx.coroutines.launch
@@ -606,6 +604,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         // the BACKGROUND too (frame loop dies when backgrounded; the 07.10
         // pthread_create deaths happened invisibly in the background).
         com.openminis.app.diagnostics.ThreadWatch.start()
+        com.openminis.app.diagnostics.ColdStartTrace.mark("monitors")
         // [T-m12-engine-swap] Debug-RPC seam store init: shared-prefs backed,
         // stored default ON (no runtime routing) — see EngineSwapPrefs.
         com.openminis.app.tools.EngineSwapPrefs.init(this)
@@ -647,6 +646,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         telegramWhitelistRepository = TelegramWhitelistRepository(this)
         memoryRepository = MemoryRepository(java.io.File(filesDir, "minis-global/memory"))
         webAppShortcutRepository = WebAppShortcutRepository(database.webAppShortcutDao())
+        com.openminis.app.diagnostics.ColdStartTrace.mark("coreRepos")
 
         // [T-soul-md] Seed SOUL.md with the default content on first launch
         // so the Soul settings page and chat bubble identity have a real
@@ -665,44 +665,26 @@ class MinisApp : Application(), ImageLoaderFactory {
         com.openminis.app.config.ConfigRegistry.init(
             this, providerRepository, envVarRepository, chatRepository,
         )
+        com.openminis.app.diagnostics.ColdStartTrace.mark("config")
 
         // Initialize models.dev registry (loads from bundled asset, refreshes in background)
         ModelsDevApi.init(this)
 
-        // Initialize sandbox singletons (does not trigger extraction)
-        RootfsManager.getInstance(this)
+        // Initialize command-coordinator bindings now (cheap context/field
+        // setup); rootfs probing, supermemory and the rest of the sandbox
+        // bring-up are deferred after the first frame (AppDeferredStartup).
         ExecutionCoordinator.init(this)
         com.openminis.app.data.ToolResultCap.initSharedArtifacts(filesDir)
         ExecutionCoordinator.envVarRepository = envVarRepository
-        // [T-supermemory-autostart] The server's lifecycle = the app's
-        // (user 25.09: boot WITH Minis, not with the phone). Probes the
-        // port, kicks run.sh through the persistent shell when dead, waits
-        // bounded for the boot. Down-server consumers degrade honestly
-        // (compact → pending, bridge → circuit breaker).
-        if (!com.openminis.app.memory.MemorySearchPrefs.useFts()) {
-            com.openminis.app.memory.SupermemoryAutostart.bootIfNeeded()
-        }
 
         // Privacy Mode store + redactor wiring (mirrors iOS EnvVarPrivacyStore/EnvVarRedactor).
         com.openminis.app.data.EnvVarPrivacyStore.init(this)
         com.openminis.app.data.EnvVarRedactor.envVarRepository = envVarRepository
 
-        // Start network monitoring — mirrors iOS NetworkMonitor.shared.start().
-        // The monitor writes /etc/resolv.conf immediately and on every
-        // ConnectivityManager callback so shells inside the sandbox see fresh
-        // DNS servers after Wi-Fi ↔ cellular swaps or VPN toggles.
-        networkMonitor.start(this)
-
         // Register global /var/minis/{memory,skills,shared} bind mounts up-front
         // so direct file I/O tools (file_read) resolve these paths even before
         // PRoot has booted or any shell has started.
         PRootKernel.registerGlobalBindMounts(this)
-
-        // [T-tg-vault] Stage-1 mechanical write protection: move the
-        // pyrogram session out of every agent-visible bind into a host-only
-        // vault and serve the read-only Telegram MCP from a private proot
-        // instance on loopback. Idempotent; skips silently if not set up yet.
-        TelegramVaultManager.ensureStarted(this)
 
         // [B20 Thermal & RAM Guard] Mechanical parallelism clamp on overheat
         // / low memory — long agent runs must never freeze the sandbox.
@@ -715,33 +697,11 @@ class MinisApp : Application(), ImageLoaderFactory {
         // (cloud providers, unmounted SD card) are silently skipped by
         // bindMountSpecs.
         mountedFoldersStore = MountedFoldersStore(this)
-        // T219-5: hand the singleton to PRootKernel so applyMountedFoldersSnapshot
-        // can read the live state, and wire an onChange callback so any UI CRUD
-        // (add/remove/rename/toggle) re-applies the snapshot.
-        // T277: PersistentShell reuses one PRoot process per chat session for the
-        // session's lifetime, so an applyMountedFoldersSnapshot call alone never
-        // reaches the live shell — proot's `-b` argv is frozen at spawn time.
-        // Kill any live shells so the next execute() rebuilds them with the
-        // updated bind set. Mount CRUD is a Settings-screen action; the user
-        // is not in chat mid-command, so this restart is safe and user-invisible.
         PRootKernel.mountedFoldersStore = mountedFoldersStore
-        mountedFoldersStore.onChange = {
-            PRootKernel.applyMountedFoldersSnapshot(this)
-            ExecutionCoordinator.stopCurrentCommand()
-        }
-        // T219-6: route launch-time seeding through applyMountedFoldersSnapshot
-        // so it (a) reads the live store consistently and (b) materializes the
-        // /var/minis/mounts/<name> placeholder dirs that PRoot's `-b` needs.
-        // Note: this runs before PRootKernel.boot, so rootfs may not yet exist —
-        // applyMountedFoldersSnapshot tolerates that case (mkdirs fails silently
-        // and PRootKernel.boot calls applyMountedFoldersSnapshot again at the
-        // end of boot to materialize the targets once rootfs is on disk).
-        PRootKernel.applyMountedFoldersSnapshot(this)
 
-        // Register native_offload handlers and start the server eagerly —
-        // the server only needs the rootfs tmp directory, which can be
-        // materialized lazily. Starting here means the abstract socket is
-        // reachable even before any shell session is launched.
+        // Register native_offload handlers up-front so PRoot's boot always
+        // sees the full handler set; the abstract-socket bind itself is a
+        // deferred stage (AppDeferredStartup).
         NativeOffloadServer.register("android-alarm", AlarmOffloadHandler(this))
         NativeOffloadServer.register("android-calendar", CalendarOffloadHandler(this))
         NativeOffloadServer.register("android-clipboard", ClipboardOffloadHandler(this))
@@ -799,11 +759,6 @@ class MinisApp : Application(), ImageLoaderFactory {
                 com.openminis.app.sandbox.offload.DebugOffloadHandler(this),
             )
         }
-
-        // [T-clone-variant] Pass applicationId so the abstract socket name is
-        // per-install: the namespace is device-global, and the clone variant
-        // would otherwise fail to bind and lose its whole sandbox.
-        NativeOffloadServer.start(RootfsManager.getInstance(this).rootfsDir, packageName)
 
         // Initialize session activity tracker for foreground service management
         SessionActivityTracker.init(this)
@@ -886,19 +841,6 @@ class MinisApp : Application(), ImageLoaderFactory {
         // beside you.
         completionHaptics = com.openminis.app.feedback.CompletionHaptics(this)
         completionSound = com.openminis.app.feedback.CompletionSound(this)
-        // [T-builtin-graphs] Install the preset agent graphs (Parallel
-        // Research, Implement+Review, Deep Dive) on first launch — a user
-        // who enables auto-routing shouldn't have to hand-write JSON to
-        // try the multi-agent pipeline. Idempotent: existing graphs
-        // (including user-modified presets) are never overwritten.
-        try {
-            com.openminis.app.data.model.BuiltinGraphs.installIfMissing(
-                listExisting = { providerRepository.listAgentGraphsSync().map { it.id } },
-                save = { providerRepository.saveAgentGraphSync(it) },
-            )
-        } catch (e: Exception) {
-            AppLogger.warning("MinisApp", "builtin graphs install failed: ${e.message}")
-        }
         SessionActivityTracker.setTurnEndListener { _, outcome ->
             completionHaptics.onTurnEnded(
                 outcome = outcome,
@@ -1158,20 +1100,16 @@ class MinisApp : Application(), ImageLoaderFactory {
             }
         }
 
-        // T268: one-shot migration of pre-T266 internal alarms into the
-        // system Clock app. Pre-T266 builds wrote alarms into Minis's own
-        // SharedPreferences + AlarmManager; T266 retired that path but old
-        // installs still have ghost entries that fire only inside Minis.
-        // Replay each future-dated entry through the same SET_ALARM /
-        // SET_TIMER intents the new path uses, then clear prefs so the
-        // migration runs at most once. Wrapped in runCatching so an
-        // unexpected prefs shape never blocks app launch.
-        runCatching { migrateGhostAlarms() }
-            .onFailure { Log.w("MinisApp", "ghost alarm migration failed: ${it.message}") }
-
-        // [T-cold-start-trace] Stamp #2 — all subsystems (DB, repositories,
-        // offload server, bind mounts, receivers, debug RPC) are up.
+        // [P-38] Deferred stage: rootfs/mounts/offload/telegram/network/alarm
+        // work runs after the first drawn frame (AppDeferredStartup), so the
+        // critical path ends here.
         com.openminis.app.diagnostics.ColdStartTrace.appCreateDone()
+        StartupStages.scheduleDeferred(this)
+    }
+
+    /** [P-38] Deferred entry point for the legacy ghost-alarm migration. */
+    internal fun runGhostAlarmMigration() {
+        migrateGhostAlarms()
     }
 
     /**
