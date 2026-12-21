@@ -92,11 +92,15 @@ conversation/model; решение об элизии старых блоков �
   (включая retry движка/внутренний retry), валидирует `scope` и
   `fingerprint` и падает fail-closed `LLMError.InvalidApiKey` при
   несовпадении/пустом токене;
-- `DynamicAuth.refreshAfterUnauthorized()` — ровно один forced refresh после
-  401: снимок `rejectedToken` берётся до mutex, поэтому параллельные 401
-  коалесцируются на уже обновлённом токене; вернувшийся тот же rejected
-  токен трактуется как неудача (null), бесконечного цикла нет;
-  `refreshAttempts()` отдаёт счётчик forced refresh.
+- `DynamicAuth.refreshAfterUnauthorized(rejectedToken)` — ровно один forced
+  refresh после 401: сравнение идёт с токеном, который реально отправил
+  неуспешный attempt (`LLMError.InvalidApiKey.rejectedToken`, внутреннее поле
+  без попадания в message/логи), а не со снимком текущего кэша. Поэтому
+  поздний 401 от параллельного attempt со старым токеном после успешной
+  ротации возвращает уже обновлённый токен без второго refresh; concurrent
+  401 коалесцируются, вернувшийся тот же rejected токен трактуется как
+  неудача (null), бесконечного цикла нет; `refreshAttempts()` отдаёт счётчик
+  forced refresh.
 
 `auth/OAuthManager.kt`:
 
@@ -122,16 +126,20 @@ conversation/model; решение об элизии старых блоков �
   401 fallback не применяется;
 - провайдеры (`AnthropicProvider`, `GeminiProvider`, `OpenAIProvider`,
   `OpenAIProvider.oauthOpenAICompat`) резолвят токен в каждом запросе
-  (`resolveRequestToken()` / `getToken()`) и переопределяют
-  `refreshAuthAfterUnauthorized()`.
+  (`resolveRequestToken()` / `getToken()`), переопределяют
+  `refreshAuthAfterUnauthorized(rejectedToken)` и привязывают токен
+  неуспешного запроса к `InvalidApiKey` в `mapHttpError`;
+  - Gemini: OAuth (`dynamicAuth != null`) отправляет `Authorization: Bearer`,
+    API-key режим — `x-goog-api-key`; OAuth-токен никогда не уходит в
+    API-key заголовок.
 
 `LLMProvider` default wrappers:
 
-- `sendMessage`/`streamMessage` ловят `InvalidApiKey` → один вызов
-  `refreshAuthAfterUnauthorized()` → один retry; повторный 401 пробрасывается
-  наружу без нового refresh; `streamHandlesRepairRetries` для OpenAI не даёт
-  двойному retry-слою (его `sendMessageClamped` уже идёт через
-  `streamMessage`);
+- `sendMessage`/`streamMessage` ловят `InvalidApiKey` только с непустым
+  `rejectedToken` → один вызов `refreshAuthAfterUnauthorized(rejectedToken)` →
+  один retry; повторный 401 пробрасывается наружу без нового refresh;
+  `streamHandlesRepairRetries` для OpenAI не даёт двойному retry-слою (его
+  `sendMessageClamped` уже идёт через `streamMessage`);
 - repair-логика reasoning и auth-refresh работают в одном обработчике,
   каждый — не более одного раза на вызов.
 
@@ -172,16 +180,22 @@ responseBody через `RequestLogRedaction` до помещения в ring bu
 Прочие утечки закрыты:
 
 - `OpenAIProvider`: убран raw error body и значения `openai-*` заголовков из
-  логов; `images/generations` error → summary; `RAW SSE` → `safePreview`;
-  `mapHttpError` маскирует секреты в detail; config/passthrough-заголовки
+  логов; `[T321] → REQ` логирует очищенный `sanitizeUrl` URL; `images/generations`
+  error → summary; `RAW SSE` → `safePreview`; `mapHttpError` маскирует и
+  request-owned токен в detail; config/passthrough-заголовки
   (`extraHeaders`, `chatExtraHeaders`, `imageExtraHeaders`, raw passthrough)
   не могут переопределить request-owned `Authorization`, `Content-Type`,
   `Content-Length`, `Host`, `x-api-key`, `api-key`;
 - `AnthropicProvider`: error body → summary; `RAW SSE` → `safePreview`;
-  `mapHttpError` маскирует секреты в detail;
-- `GeminiProvider`: `mapHttpError` маскирует секреты в detail;
+  `mapHttpError` маскирует секреты (включая request-owned токен) в detail;
+- `GeminiProvider`: `mapHttpError` маскирует секреты (включая request-owned
+  токен) в detail;
 - `AnthropicModelsApi`: логирует ключи заголовков (не значения) и
   очищенный URL/body preview;
+- `OpenRouterOAuthManager`: PKCE verifier/challenge и exchange code больше не
+  логируются значениями/префиксами (только длины/статус), тело exchange и
+  ответа не попадает в логи, исключение содержит только HTTP-статус без
+  `responseBody`;
 - `OpenAIOAuthManager`, `XAIOAuthManager`, `OAuthManager.sanitizeBody`:
   token-exchange body проходит `sanitizeBody` (JSON credential-поля +
   `SecretRedaction`), сырые тела в лог/исключение не попадают.
@@ -196,6 +210,7 @@ responseBody через `RequestLogRedaction` до помещения в ring bu
 - `provider/AnthropicReasoningReplayTest.kt` — SSE fixture
   `thinking`+`thinking_delta`+`signature_delta`+`redacted_thinking`,
   non-stream парсинг, replay байт-в-байт, отсутствие unsigned-синтеза,
+  contentParts+legacy/foreign reasoning без ведущего placeholder,
   cross-model strip, 400 repair once + marker, stream repair;
 - `provider/OpenAIResponsesReasoningTest.kt` — capture из
   `output_item.done`/`response.completed`, stateless replay, неполные/
@@ -203,13 +218,18 @@ responseBody через `RequestLogRedaction` до помещения в ring bu
   `invalid_encrypted_content` repair + marker, Chat Completions не
   отправляет opaque;
 - `provider/DynamicAuthTest.kt` — scope/fingerprint fail-closed,
-  per-attempt resolve, coalescing concurrent 401, same-token failure;
+  per-attempt resolve, coalescing concurrent 401, same-token failure,
+  поздний 401 со старым rejected-токеном без второго refresh;
 - `provider/ProviderDynamicAuthTest.kt` — 401→refresh→retry once для
-  Anthropic/Gemini/OpenAI (mock), no-loop на втором 401, scope mismatch до
-  сети;
+  Anthropic (stream/non-stream)/Gemini OAuth Bearer/OpenAI (mock), Gemini
+  API-key `x-goog-api-key`, rejected-токен доходит до source, late-401 reuse,
+  no-loop на втором 401, scope mismatch до сети, маскирование
+  request-owned токена в error detail;
 - `auth/OAuthAttemptRefreshTest.kt` — ручной bearer, forced refresh,
   rejected-token fail-closed, concurrent coalescing (Robolectric + in-memory
   fake OAuthManager);
+- `auth/OpenRouterOAuthRedactionTest.kt` — PKCE/exchange не логируют
+  code/verifier/body/API-key, исключение не содержит responseBody;
 - `logging/RequestLogRedactionTest.kt`, `logging/SecretRedactionTest.kt`,
   `auth/OAuthLogRedactionTest.kt` — allowlist, summaries, URL/preview,
   новые форматы секретов и явные request-owned секреты.
