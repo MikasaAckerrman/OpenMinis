@@ -10,6 +10,7 @@ import com.openminis.app.data.ContextNativeMode
 import com.openminis.app.data.ContextWindowBudget
 import com.openminis.app.data.LiveDietMode
 import com.openminis.app.data.model.LLMFailureCode
+import com.openminis.app.data.model.UsageOutcome
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.provider.OutputLimitPolicy
 
@@ -306,6 +307,7 @@ class EngineAgentLoop(
                         ),
                     ).describe(),
             )
+            val attemptUsage = AttemptUsageRecorder()
             attemptLoop@ while (true) {
                 streamFailure = null
                 finishReason = null
@@ -313,6 +315,7 @@ class EngineAgentLoop(
                 hasVisibleOutput = false
                 textGuard = TextRepetitionGuard()
                 runtime.phase(TurnPhase.AWAITING_MODEL)
+                attemptUsage.start()
                 // [T-engine-maxtokens-parity] production budget from the driver
                 // (default 8192 for headless callers) — see TurnInput.maxTokens.
                 // coroutineScope joins the speculative coroutines on exit: a
@@ -329,6 +332,7 @@ class EngineAgentLoop(
                                     when (event) {
                                         is StreamEvent.TextDelta -> {
                                             if (streamFailure == null) {
+                                                attemptUsage.markFirstToken()
                                                 // [T-output-arrows] Collapse the arrow-run degeneration
                                                 // before it reaches the user and the saved message.
                                                 val clean = OutputSanitizer.sanitizeArrows(event.text)
@@ -347,6 +351,7 @@ class EngineAgentLoop(
                             // drops a production feature silently.
                             is StreamEvent.ReasoningDelta -> {
                                 if (streamFailure == null) {
+                                    attemptUsage.markFirstToken()
                                     // [T-reasoning-degeneracy] The text is
                                     // checked before it is accumulated and
                                     // before it reaches the screen. A loop is
@@ -409,11 +414,13 @@ class EngineAgentLoop(
                             }
                             is StreamEvent.ToolUseStarted ->
                                 if (streamFailure == null) {
+                                    attemptUsage.markFirstToken()
                                     send(AgentEvent.ToolUseStarted(event.callId, event.toolName))
                                 }
                             is StreamEvent.ToolInputDelta ->
                                 if (streamFailure == null) send(AgentEvent.ToolInputDelta(event.callId, event.fragment))
                             is StreamEvent.ToolCall -> if (streamFailure == null) {
+                                attemptUsage.markFirstToken()
                                 // [P-27] Assign blockIndex and decide early vs
                                 // deferred dispatch from P-25 capabilities.
                                 val accepted = dispatcher.accept(event.call)
@@ -434,6 +441,7 @@ class EngineAgentLoop(
                                 }
                             }
                             is StreamEvent.Usage -> {
+                                attemptUsage.recordUsage(event)
                                 // [B29-engine-usage] "Accounting is the caller's
                                 // seam" — but the raw StreamEvents END here, so
                                 // the seam went nowhere and engine turns persisted
@@ -479,6 +487,8 @@ class EngineAgentLoop(
                                     AgentEvent.Usage(
                                         event.inputTokens, event.outputTokens,
                                         event.cacheReadTokens, event.cacheWriteTokens,
+                                        reasoningTokens = event.reasoningTokens,
+                                        latestContextTokens = event.latestContextTokens,
                                     ),
                                 )
                             }
@@ -516,7 +526,13 @@ class EngineAgentLoop(
                     )
                 }
                 val sf = streamFailure
-                if (sf == null) break@attemptLoop
+                if (sf == null) {
+                    val now = options.clock()
+                    options.onAttemptUsage(
+                        attemptUsage.finish(UsageOutcome.SUCCESS, attempt + 1, createdAt = now),
+                    )
+                    break@attemptLoop
+                }
                 val decision = TurnFailurePolicy.decide(
                     failure = sf,
                     context = TurnFailureContext(
@@ -539,6 +555,13 @@ class EngineAgentLoop(
                         send(AgentEvent.Usage(0, 0, failed = true))
                     }
                     val code = TurnFailurePolicy.effectiveCode(sf)
+                    options.onAttemptUsage(
+                        attemptUsage.finish(
+                            UsageOutcome.RETRY, attempt + 1, createdAt = options.clock(),
+                            failure = AttemptFailure(code.reason, code.name, sf.message),
+                            failedUsage = decision.usageFailed,
+                        ),
+                    )
                     if (code == LLMFailureCode.EMPTY_RESPONSE) {
                         emptyRetryUsed = decision.retryAttempt
                     } else {
@@ -574,13 +597,21 @@ class EngineAgentLoop(
                     if (decision.waitMs > 0L) kotlinx.coroutines.delay(decision.waitMs)
                     continue@attemptLoop
                 }
+                val failureCode = TurnFailurePolicy.effectiveCode(sf)
                 if (decision.usageFailed) {
                     send(AgentEvent.Usage(0, 0, failed = true))
                 }
+                options.onAttemptUsage(
+                    attemptUsage.finish(
+                        UsageOutcome.ERROR, attempt + 1, createdAt = options.clock(),
+                        failure = AttemptFailure(errorCode = failureCode.name, errorMessage = sf.message),
+                        failedUsage = decision.usageFailed,
+                    ),
+                )
                 failure = AgentEvent.Error(
                     message = sf.message,
                     recoverable = decision.recoverable,
-                    code = TurnFailurePolicy.effectiveCode(sf),
+                    code = failureCode,
                     fallbackSuggested = decision.fallbackSuggested,
                 )
                 break@attemptLoop

@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-12-20",
+  "created_at": "2026-12-21",
   "databases": {
     "com.openminis.app.data.db.AppDatabase": {
       "entities": {
@@ -509,6 +509,186 @@
             ]
           }
         },
+        "usage_attempts": {
+          "columns": {
+            "attempt": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "cache_read_tokens": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "cache_write_tokens": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "created_at": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "duration_ms": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "error_code": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "error_message": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "id": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": true
+            },
+            "input_tokens": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "kind": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "latest_context_tokens": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "message_id": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "model_id": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "outcome": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "output_tokens": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "provider_instance_id": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "raw_flags": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "reasoning_tokens": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "retry_reason": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "session_id": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "source": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": true,
+              "primaryKey": false
+            },
+            "ttft_ms": {
+              "affinity": "INTEGER",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            },
+            "turn_id": {
+              "affinity": "TEXT",
+              "defaultValue": null,
+              "notNull": false,
+              "primaryKey": false
+            }
+          },
+          "foreignKeys": [
+            {
+              "columns": [
+                "session_id"
+              ],
+              "onDelete": "CASCADE",
+              "onUpdate": "NO ACTION",
+              "referencedColumns": [
+                "id"
+              ],
+              "table": "sessions"
+            }
+          ],
+          "indices": [
+            {
+              "columnNames": [
+                "message_id"
+              ],
+              "name": "index_usage_attempts_message_id",
+              "orders": [],
+              "unique": false
+            },
+            {
+              "columnNames": [
+                "session_id",
+                "created_at"
+              ],
+              "name": "index_usage_attempts_session_created",
+              "orders": [],
+              "unique": false
+            }
+          ],
+          "primaryKey": {
+            "autoGenerate": false,
+            "columnNames": [
+              "id"
+            ]
+          }
+        },
         "webapp_shortcuts": {
           "columns": {
             "created_at": {
@@ -576,7 +756,7 @@
           }
         }
       },
-      "version": 18
+      "version": 19
     },
     "com.openminis.app.data.db.ProviderDatabase": {
       "entities": {
@@ -1296,6 +1476,6 @@
       "version": 7
     }
   },
-  "reason": "P-04 additive-only Room schema ratchet baseline: current exported Room schemas (AppDatabase v18, ProviderDatabase v7). Future migrations may add tables/columns/indices/foreign keys; dropping them or changing affinities, nullability, defaults, uniqueness, index order, foreign-key actions or primary-key definitions requires a reviewed baseline update.",
+  "reason": "P-04 additive-only Room schema ratchet baseline: current exported Room schemas (AppDatabase v19, ProviderDatabase v7). Future migrations may add tables/columns/indices/foreign keys; dropping them or changing affinities, nullability, defaults, uniqueness, index order, foreign-key actions or primary-key definitions requires a reviewed baseline update.",
   "schema": 2
 }

@@ -31,7 +31,7 @@ DEFAULT_BASELINE = REPO_ROOT / "config" / "room" / "schema-baseline.json"
 
 REASON = (
     "P-04 additive-only Room schema ratchet baseline: current exported Room "
-    "schemas (AppDatabase v18, ProviderDatabase v7). Future migrations may add "
+    "schemas (AppDatabase v19, ProviderDatabase v7). Future migrations may add "
     "tables/columns/indices/foreign keys; dropping them or changing affinities, "
     "nullability, defaults, uniqueness, index order, foreign-key actions or "
     "primary-key definitions requires a reviewed baseline update."

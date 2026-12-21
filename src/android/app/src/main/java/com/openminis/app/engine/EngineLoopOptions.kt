@@ -31,4 +31,6 @@ data class EngineLoopOptions(
     val stopHook: StopHookEvaluator = StopHookEvaluator { ctx ->
         com.openminis.app.tools.ToolHooks.evaluateStop(ctx)
     },
+    /** [P-22] Per-attempt usage/error fact sink (append-only; null = ignore). */
+    val onAttemptUsage: (AttemptUsage) -> Unit = {},
 )

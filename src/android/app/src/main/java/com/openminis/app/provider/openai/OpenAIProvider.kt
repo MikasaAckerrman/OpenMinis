@@ -11,6 +11,7 @@ import com.openminis.app.data.model.LLMResponse
 import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.LLMUsage
 import com.openminis.app.data.model.ThinkingLevel
+import com.openminis.app.data.model.UsageNormalization
 import com.openminis.app.provider.ImageBudget
 import com.openminis.app.provider.LLMProvider
 import com.openminis.app.provider.ModelOptionMaps
@@ -2244,22 +2245,23 @@ class OpenAIProvider private constructor(
         // of the OpenAI-native `prompt_tokens_details.cached_tokens`. Mirrors
         // iOS OpenAIProvider.swift:629-630. Without this fallback, DeepSeek V4
         // looked like it never cached even when it did, masking T122's win.
-        val cacheRead = usage.optJSONObject("prompt_tokens_details")
-            ?.optInt("cached_tokens")?.takeIf { it > 0 }
-            ?: usage.optInt("prompt_cache_hit_tokens", 0).takeIf { it > 0 }
-        // OpenAI/DeepSeek `prompt_tokens` is the FULL input (cached + fresh), so
-        // subtract the cached portion to keep `inputTokens` meaning fresh-only —
-        // matching the Anthropic convention. Otherwise the cached tokens are
-        // counted twice in `input + cacheRead` (deflates the cache-hit rate;
-        // DeepSeek 99% hit showed as ~48%). Guard: only subtract when it stays
-        // non-negative; no cache field (cacheRead == null) → unchanged.
-        // latestContextTokens stays the full prompt (that IS the context size).
-        val freshInput = cacheRead?.let { (promptTokens - it).takeIf { d -> d >= 0 } } ?: promptTokens
-        return LLMUsage(
-            inputTokens = freshInput,
-            outputTokens = usage.optInt("completion_tokens", 0),
-            cacheReadInputTokens = cacheRead,
-            latestContextTokens = promptTokens,
+        // OpenAI/DeepSeek `prompt_tokens` is the FULL input (cached + fresh);
+        // [P-22] UsageNormalization keeps inputTokens fresh-only, cache separate
+        // and latestContextTokens the full prompt. Reasoning tokens ride too.
+        val cachedFromDetails = usage.optJSONObject("prompt_tokens_details")
+            ?.optInt("cached_tokens", 0) ?: 0
+        val cacheRead = if (cachedFromDetails > 0) {
+            cachedFromDetails
+        } else {
+            usage.optInt("prompt_cache_hit_tokens", 0)
+        }
+        val reasoning = usage.optJSONObject("completion_tokens_details")
+            ?.optInt("reasoning_tokens", 0) ?: 0
+        return UsageNormalization.openAi(
+            promptTokens = promptTokens,
+            completionTokens = usage.optInt("completion_tokens", 0),
+            cachedTokens = cacheRead,
+            reasoningTokens = reasoning,
         )
     }
 
@@ -2912,18 +2914,14 @@ class OpenAIProvider private constructor(
         // cached Responses-API request showed cacheRead=0 in usage stats —
         // making T126's prompt_cache_key wiring look like it had no effect.
         val cacheRead = usage.optJSONObject("input_tokens_details")
-            ?.optInt("cached_tokens")?.takeIf { it > 0 }
-        // `input_tokens` is the FULL input (cached subset included); subtract the
-        // cached portion so `inputTokens` is fresh-only, matching Anthropic — else
-        // the cache is counted twice in `input + cacheRead` (deflates hit rate).
-        // Guard: only subtract when non-negative; no cache field → unchanged.
-        // latestContextTokens stays the full input (that IS the context size).
-        val freshInput = cacheRead?.let { (inputTokens - it).takeIf { d -> d >= 0 } } ?: inputTokens
-        return LLMUsage(
-            inputTokens = freshInput,
-            outputTokens = usage.optInt("output_tokens", 0),
-            cacheReadInputTokens = cacheRead,
-            latestContextTokens = inputTokens,
+            ?.optInt("cached_tokens", 0) ?: 0
+        val reasoning = usage.optJSONObject("output_tokens_details")
+            ?.optInt("reasoning_tokens", 0) ?: 0
+        return UsageNormalization.openAi(
+            promptTokens = inputTokens,
+            completionTokens = usage.optInt("output_tokens", 0),
+            cachedTokens = cacheRead,
+            reasoningTokens = reasoning,
         )
     }
 

@@ -1,5 +1,6 @@
 package com.openminis.app.engine
 
+import com.openminis.app.data.ContextAnchorPolicy
 import com.openminis.app.data.ContextNative
 import com.openminis.app.data.ContextPolicy
 import com.openminis.app.data.TokenEstimator
@@ -148,11 +149,19 @@ data class TurnPressure(
             maxOutputTokens: Int = 0,
         ): TurnPressure {
             val threshold = thresholdFor(window, maxOutputTokens)
-            return if (lastUsage == null) {
-                TurnPressure(nowTokens, threshold, SOURCE_ESTIMATE, null, 0, window)
+            // [P-22] One usage+delta implementation shared with the UI meter.
+            val anchor = ContextAnchorPolicy.usagePlusDelta(nowTokens, lastUsage, estimateAtUsage)
+            return if (anchor.usageTokens == null) {
+                TurnPressure(anchor.tokens, threshold, SOURCE_ESTIMATE, null, 0, window)
             } else {
-                val delta = (nowTokens - estimateAtUsage).coerceAtLeast(0)
-                TurnPressure(lastUsage + delta, threshold, SOURCE_USAGE, lastUsage, delta, window)
+                TurnPressure(
+                    anchor.tokens,
+                    threshold,
+                    SOURCE_USAGE,
+                    anchor.usageTokens,
+                    anchor.deltaTokens,
+                    window,
+                )
             }
         }
     }

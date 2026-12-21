@@ -14,6 +14,7 @@ import com.openminis.app.data.model.LLMResponse
 import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.LLMUsage
 import com.openminis.app.data.model.ThinkingLevel
+import com.openminis.app.data.model.UsageNormalization
 import com.openminis.app.provider.LLMProvider
 import com.openminis.app.provider.ModelOptionMaps
 import com.openminis.app.provider.ModelSnapshot
@@ -564,9 +565,11 @@ class GeminiProvider(
 
     private fun extractUsage(json: JSONObject): LLMUsage? {
         val usage = json.optJSONObject("usageMetadata") ?: return null
-        return LLMUsage(
-            inputTokens = usage.optInt("promptTokenCount", 0),
-            outputTokens = usage.optInt("candidatesTokenCount", 0),
+        return UsageNormalization.gemini(
+            promptTokens = usage.optInt("promptTokenCount", 0),
+            candidatesTokens = usage.optInt("candidatesTokenCount", 0),
+            cachedContentTokens = usage.optInt("cachedContentTokenCount", 0),
+            thoughtsTokens = usage.optInt("thoughtsTokenCount", 0),
         )
     }
 

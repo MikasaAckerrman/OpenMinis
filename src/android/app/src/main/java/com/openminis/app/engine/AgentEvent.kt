@@ -80,6 +80,10 @@ sealed interface AgentEvent {
          * failed usage slot (`usage=failed`) instead of silently dropping it.
          */
         val failed: Boolean = false,
+        /** [P-22] Reasoning/thinking tokens when the provider reports them. */
+        val reasoningTokens: Int? = null,
+        /** [P-22] Full provider context count (fresh + cache read/write). */
+        val latestContextTokens: Int = 0,
     ) : AgentEvent
 
     /** PLAN mode: the agent finished exploring and presents its plan. */

@@ -330,6 +330,8 @@ class ProviderModelGateway(
             chunk.usage.outputTokens,
             chunk.usage.cacheReadInputTokens ?: 0,
             chunk.usage.cacheCreationInputTokens ?: 0,
+            reasoningTokens = chunk.usage.reasoningTokens,
+            latestContextTokens = chunk.usage.latestContextTokens,
         )
         is Finished -> null
         is ReasoningContent, is MediaAttachment, is Started -> null

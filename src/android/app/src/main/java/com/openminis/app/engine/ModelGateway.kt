@@ -84,6 +84,10 @@ sealed interface StreamEvent {
         val outputTokens: Int,
         val cacheReadTokens: Int = 0,
         val cacheWriteTokens: Int = 0,
+        /** [P-22] Reasoning/thinking tokens when the provider reports them. */
+        val reasoningTokens: Int? = null,
+        /** [P-22] Full provider context count (fresh + cache read/write). */
+        val latestContextTokens: Int = 0,
     ) : StreamEvent
 
     /**

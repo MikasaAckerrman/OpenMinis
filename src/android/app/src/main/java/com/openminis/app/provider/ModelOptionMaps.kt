@@ -165,6 +165,7 @@ internal object ModelOptionMaps {
         OptionMapEngine.apply(body, patches(ctx))
 
     fun anthropicThinkingBudget(maxTokens: Int, level: ThinkingLevel): Int {
+        if (!level.isEnabled || maxTokens <= 0) return 0
         val cap = when (level) {
             ThinkingLevel.OFF -> 0
             ThinkingLevel.LOW -> ANTHROPIC_BUDGET_LOW
@@ -172,13 +173,10 @@ internal object ModelOptionMaps {
             ThinkingLevel.HIGH -> minOf(maxTokens, ANTHROPIC_BUDGET_HIGH)
             ThinkingLevel.MAX -> maxTokens
         }
-        val clamped = minOf(cap, maxTokens)
-        // Anthropic requires budget_tokens STRICTLY LESS THAN max_tokens.
-        return if (clamped >= maxTokens && maxTokens > MIN_MAX_TOKENS_FOR_STRICT_BUDGET) {
-            maxTokens - 1
-        } else {
-            clamped
-        }
+        // [P-22] Leave room for a visible answer via the shared preflight
+        // budget: budget = min(cap, maxTokens - MIN_VISIBLE_ANSWER_TOKENS),
+        // which also keeps budget_tokens strictly below max_tokens.
+        return PreflightMaxOutput.fitThinkingBudget(maxTokens, cap)
     }
 
     fun anthropicThinkingEffort(level: ThinkingLevel): String = when (level) {
@@ -208,7 +206,6 @@ private const val GEMINI_25_FLASH_LOW = 1_024
 private const val GEMINI_25_FLASH_MEDIUM = 4_096
 private const val GEMINI_25_FLASH_HIGH = 8_192
 private const val GEMINI_25_FLASH_MAX = 16_384
-private const val MIN_MAX_TOKENS_FOR_STRICT_BUDGET = 1
 
 private data class OptionRule(
     val name: String,

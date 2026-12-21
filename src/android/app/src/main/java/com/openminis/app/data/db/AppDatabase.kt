@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-private const val APP_DB_VERSION = 18
+private const val APP_DB_VERSION = 19
 
 @Database(
     entities = [
@@ -16,6 +16,7 @@ private const val APP_DB_VERSION = 18
         CompactMarkerEntity::class,
         WebAppShortcutEntity::class,
         DeletedMessageEntity::class,
+        UsageAttemptEntity::class,
     ],
     version = APP_DB_VERSION,
     exportSchema = true,
@@ -23,6 +24,7 @@ private const val APP_DB_VERSION = 18
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
     abstract fun webAppShortcutDao(): WebAppShortcutDao
+    abstract fun usageAttemptDao(): UsageAttemptDao
 
     companion object {
         @Volatile
@@ -376,6 +378,54 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * [P-22 / ZC-PP-013] Append-only per-attempt usage/error ledger. Pure
+         * additive table + indices; existing assistant rows keep their single
+         * token_usage JSON untouched.
+         */
+        @Suppress("MagicNumber")
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `usage_attempts` (" +
+                        "`id` TEXT NOT NULL, " +
+                        "`session_id` TEXT NOT NULL, " +
+                        "`turn_id` TEXT, " +
+                        "`message_id` TEXT, " +
+                        "`provider_instance_id` TEXT, " +
+                        "`model_id` TEXT NOT NULL, " +
+                        "`kind` TEXT NOT NULL, " +
+                        "`attempt` INTEGER NOT NULL, " +
+                        "`outcome` TEXT NOT NULL, " +
+                        "`input_tokens` INTEGER NOT NULL, " +
+                        "`output_tokens` INTEGER NOT NULL, " +
+                        "`cache_read_tokens` INTEGER NOT NULL, " +
+                        "`cache_write_tokens` INTEGER NOT NULL, " +
+                        "`reasoning_tokens` INTEGER, " +
+                        "`latest_context_tokens` INTEGER NOT NULL, " +
+                        "`ttft_ms` INTEGER, " +
+                        "`duration_ms` INTEGER, " +
+                        "`retry_reason` TEXT, " +
+                        "`error_code` TEXT, " +
+                        "`error_message` TEXT, " +
+                        "`raw_flags` TEXT, " +
+                        "`source` TEXT NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`session_id`) REFERENCES `sessions`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_usage_attempts_session_created` " +
+                        "ON `usage_attempts` (`session_id`, `created_at`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_usage_attempts_message_id` " +
+                        "ON `usage_attempts` (`message_id`)",
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: run {
@@ -385,7 +435,7 @@ abstract class AppDatabase : RoomDatabase() {
                         "minis.db"
                     )
                         .openHelperFactory(StorageOpenHelperFactory())
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
                         .build()
                         .also { INSTANCE = it }
                 }
