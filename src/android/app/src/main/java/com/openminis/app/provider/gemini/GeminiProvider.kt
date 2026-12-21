@@ -15,6 +15,7 @@ import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.LLMUsage
 import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.data.model.UsageNormalization
+import com.openminis.app.provider.DynamicAuth
 import com.openminis.app.provider.LLMProvider
 import com.openminis.app.provider.ModelOptionMaps
 import com.openminis.app.provider.ModelSnapshot
@@ -67,8 +68,16 @@ class GeminiProvider(
     private val apiKey: String,
     override val model: LLMModel = LLMModel.gemini25Flash,
     private val basePath: String = "https://generativelanguage.googleapis.com/v1beta",
+    /** [P-23] Per-attempt dynamic OAuth credential source; null = static API key. */
+    private val dynamicAuth: DynamicAuth? = null,
 ) : LLMProvider {
     override val name = "Google"
+
+    override suspend fun refreshAuthAfterUnauthorized(): Boolean =
+        dynamicAuth?.refreshAfterUnauthorized() != null
+
+    private suspend fun resolveRequestToken(): String =
+        dynamicAuth?.currentToken()?.value ?: apiKey
 
     // [P-20] Frozen model snapshot bound at construction.
     override val modelSnapshot: ModelSnapshot = ModelSnapshot.capture(model)
@@ -111,13 +120,14 @@ class GeminiProvider(
         com.openminis.app.provider.LlmDispatchGate.withStreamPermit {
         val body = buildRequestBody(messages, systemPrompt, maxTokens, temperature, imageParts, tools, thinkingLevel)
         val url = "$basePath/models/${model.id}:generateContent"
+        val token = resolveRequestToken()
         val request = Request.Builder()
             .url(url)
             // [T-provider-secret-in-url] The key travels in a header, not in
             // the query string: a URL ends up in the provider's access logs,
             // in any proxy's logs, and in every error message that prints
             // the request.
-            .header("x-goog-api-key", apiKey)
+            .header("x-goog-api-key", token)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             // [T-android-default-ua] Brand the outbound UA so server logs
             // can trace the request back to the Minis build. Gemini has no
@@ -171,11 +181,12 @@ class GeminiProvider(
     ): Flow<LLMStreamChunk> = callbackFlow {
         val body = buildRequestBody(messages, systemPrompt, maxTokens, temperature, imageParts, tools, thinkingLevel)
         val url = "$basePath/models/${model.id}:streamGenerateContent?alt=sse"
+        val token = resolveRequestToken()
         val request = Request.Builder()
             .url(url)
             // [T-provider-secret-in-url] Same reasoning as the non-streaming
             // branch: the key is a header, never part of the URL.
-            .header("x-goog-api-key", apiKey)
+            .header("x-goog-api-key", token)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             // [T-android-default-ua] same intent as the non-streaming
             // branch above — brand outbound requests with Minis/<version>.
@@ -599,7 +610,8 @@ class GeminiProvider(
                 com.openminis.app.provider.RateLimitPolicy.parseRetryAfterMs(retryAfterHeader)
             )
         }
-        val message = "Gemini API error $statusCode: ${body.take(200)}"
+        val message = "Gemini API error $statusCode: " +
+            com.openminis.app.logging.SecretRedaction.mask(body.take(200))
         val transientCodes = setOf(500, 502, 503, 504, 529)
         if (statusCode in transientCodes) {
             if (com.openminis.app.provider.ContentFilterDetection

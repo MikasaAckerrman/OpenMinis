@@ -26,13 +26,13 @@ object LLMRequestLog {
     data class Entry(
         val provider: String,
         val timestamp: Long = System.currentTimeMillis(),
-        val requestURL: String,
+        val requestURL: String,   // sanitized: userinfo/credential query values masked
         val requestMethod: String = "POST",
-        val requestHeaders: Map<String, String>,
-        val requestBody: String,      // JSON string — capped at MAX_BODY_CHARS by add()
+        val requestHeaders: Map<String, String>, // [P-23] allowlisted + redacted by add()
+        val requestBody: String,      // [P-23] structural summary (never raw messages/media)
         val durationMs: Long = 0,
         val responseStatusCode: Int = 0,
-        val responseBody: String = "", // first 2000 chars
+        val responseBody: String = "", // [P-23] error-metadata summary, never raw body
         val usage: JSONObject? = null,
     )
 
@@ -45,15 +45,17 @@ object LLMRequestLog {
         // surface, which release users never reach — keeping a 20-deep ring
         // buffer of multi-MB request bodies hot for nobody is exactly the
         // OOM the HONOR PTP-AN00 user hit. Debug builds still record, with
-        // each entry truncated to MAX_BODY_CHARS so even a single retained
-        // entry can't push a memory-tight device over the line.
+        // each entry reduced to a structural summary so even a single
+        // retained entry can't hold secrets, headers, media or raw bodies.
         if (!BuildConfig.DEBUG) return
-        val safeEntry = if (entry.requestBody.length > MAX_BODY_CHARS) {
-            entry.copy(
-                requestBody = entry.requestBody.take(MAX_BODY_CHARS) +
-                    "\n…[truncated ${entry.requestBody.length - MAX_BODY_CHARS} chars]",
-            )
-        } else entry
+        val safeEntry = entry.copy(
+            requestURL = com.openminis.app.logging.RequestLogRedaction.sanitizeUrl(entry.requestURL),
+            requestHeaders = com.openminis.app.logging.RequestLogRedaction.sanitizeHeaders(entry.requestHeaders),
+            requestBody = com.openminis.app.logging.RequestLogRedaction
+                .summarizeRequestBody(entry.requestBody).take(MAX_BODY_CHARS),
+            responseBody = com.openminis.app.logging.RequestLogRedaction
+                .summarizeResponseBody(entry.responseBody).take(MAX_BODY_CHARS),
+        )
         entries.add(safeEntry)
         if (entries.size > MAX_ENTRIES) {
             entries.removeAt(0)

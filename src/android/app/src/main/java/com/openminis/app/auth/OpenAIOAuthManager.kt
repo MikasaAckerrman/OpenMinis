@@ -210,12 +210,15 @@ class OpenAIOAuthManager(context: Context, instanceId: String) : OAuthManager(co
         response.close()
         AppLogger.info(
             TAG,
-            "token exchange response: $responseCode bodyLen=${responseBody.length} body[0..500]=${responseBody.take(500)}",
+            "token exchange response: $responseCode bodyLen=${responseBody.length} " +
+                "body=${OAuthManager.sanitizeBody(responseBody, 500)}",
         )
 
         if (responseCode !in 200..299) {
             AppLogger.error(TAG, "token exchange non-2xx: $responseCode")
-            throw Exception("Token exchange failed ($responseCode): $responseBody")
+            throw IllegalStateException(
+                "Token exchange failed ($responseCode): " + OAuthManager.sanitizeBody(responseBody, 500),
+            )
         }
 
         val json = JSONObject(responseBody)

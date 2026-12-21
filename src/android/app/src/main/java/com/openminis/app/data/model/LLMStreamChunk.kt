@@ -16,6 +16,14 @@ sealed class LLMStreamChunk {
      *  echoed back on subsequent turns to preserve the model's chain of thought. */
     data class ReasoningContent(val content: String) : LLMStreamChunk()
 
+    /**
+     * [P-23] A complete structured reasoning block (Anthropic signed/redacted
+     * thinking, OpenAI Responses opaque reasoning item). The visible thinking
+     * text still streams through [ThinkingDelta]; this chunk carries the
+     * bytes needed for exact replay on the next turn.
+     */
+    data class ReasoningBlockComplete(val block: ReasoningBlock) : LLMStreamChunk()
+
     /** Tool use streaming events */
     data class ToolUseStart(val id: String, val name: String) : LLMStreamChunk()
     /**

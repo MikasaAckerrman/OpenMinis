@@ -3,6 +3,7 @@ package com.openminis.app.engine
 import com.openminis.app.data.ContextBreakdown
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.LLMFailureCode
+import com.openminis.app.data.model.ReasoningBlock
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -60,6 +61,11 @@ data class EngineMessage(
      * (the same invariant ReasoningElider trims on the request side).
      */
     val reasoningContent: String? = null,
+    /**
+     * [P-23] Structured reasoning blocks (signed/redacted/opaque) captured for
+     * exact replay when the next round targets a compatible provider/model.
+     */
+    val reasoningBlocks: List<ReasoningBlock> = emptyList(),
 )
 
 /** Provider stream events, provider-agnostic. */
@@ -67,6 +73,13 @@ sealed interface StreamEvent {
     data class TextDelta(val text: String) : StreamEvent
     /** Progressive reasoning/thinking display (reasoning models). */
     data class ReasoningDelta(val text: String) : StreamEvent
+
+    /**
+     * [P-23] A completed structured reasoning block (Anthropic signed/redacted
+     * thinking, OpenAI Responses opaque reasoning item) to be carried in the
+     * assistant history message.
+     */
+    data class ReasoningBlockComplete(val block: ReasoningBlock) : StreamEvent
     /** A tool call's argument JSON is streaming in fragment-by-fragment. */
     data class ToolInputDelta(val callId: String, val fragment: String) : StreamEvent
     /** A tool call has been announced (id+name known, args not yet complete). */

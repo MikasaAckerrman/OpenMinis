@@ -10,6 +10,7 @@ import com.openminis.app.data.ContextNativeMode
 import com.openminis.app.data.ContextWindowBudget
 import com.openminis.app.data.LiveDietMode
 import com.openminis.app.data.model.LLMFailureCode
+import com.openminis.app.data.model.ReasoningBlock
 import com.openminis.app.data.model.UsageOutcome
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.provider.OutputLimitPolicy
@@ -170,6 +171,9 @@ class EngineAgentLoop(
             // the assistant history message carries them as
             // reasoningContent (the DeepSeek thinking-history invariant).
             val turnReasoning = StringBuilder()
+            // [P-23] Signed/redacted/opaque reasoning blocks captured from the
+            // stream, carried on the assistant message for exact replay.
+            val turnReasoningBlocks = mutableListOf<ReasoningBlock>()
             // [T-reasoning-degeneracy] Set once per round when the model's
             // thinking turned into a token loop. After that the reasoning
             // is not accumulated and not shown: it must not reach the
@@ -412,6 +416,11 @@ class EngineAgentLoop(
                                     }
                                 }
                             }
+                            is StreamEvent.ReasoningBlockComplete -> {
+                                if (streamFailure == null) {
+                                    turnReasoningBlocks.add(event.block)
+                                }
+                            }
                             is StreamEvent.ToolUseStarted ->
                                 if (streamFailure == null) {
                                     attemptUsage.markFirstToken()
@@ -586,6 +595,7 @@ class EngineAgentLoop(
                     // side mirrors this through the reducer's round baseline.
                     turnText.setLength(0)
                     turnReasoning.setLength(0)
+                    turnReasoningBlocks.clear()
                     reasoningTail.setLength(0)
                     reasoningDegenerate = false
                     reasoningWatch = ReasoningLoopWatch()
@@ -636,6 +646,7 @@ class EngineAgentLoop(
                                 role = EngineRole.ASSISTANT,
                                 text = turnText.toString(),
                                 reasoningContent = turnReasoning.toString().ifEmpty { null },
+                                reasoningBlocks = turnReasoningBlocks.toList(),
                             ),
                         )
                         workingHistory.add(
@@ -671,6 +682,7 @@ class EngineAgentLoop(
                             role = EngineRole.ASSISTANT,
                             text = turnText.toString(),
                             reasoningContent = turnReasoning.toString().ifEmpty { null },
+                            reasoningBlocks = turnReasoningBlocks.toList(),
                         ),
                     )
                     workingHistory.add(
@@ -730,6 +742,7 @@ class EngineAgentLoop(
                     text = turnText.toString(),
                     toolCalls = pendingCalls,
                     reasoningContent = turnReasoning.toString().ifEmpty { null },
+                    reasoningBlocks = turnReasoningBlocks.toList(),
                 ),
             )
             for ((call, outcome) in results) {

@@ -9,11 +9,10 @@ import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.LLMResponse
 import com.openminis.app.data.model.LLMStreamChunk
-import com.openminis.app.data.model.LLMUsage
 import com.openminis.app.data.model.ThinkingLevel
-import com.openminis.app.data.model.UsageNormalization
 import com.openminis.app.provider.ImageBudget
 import com.openminis.app.provider.LLMProvider
+import com.openminis.app.provider.DynamicAuth
 import com.openminis.app.provider.ModelOptionMaps
 import com.openminis.app.provider.OptionMapContext
 import com.openminis.app.provider.ProviderDialect
@@ -21,6 +20,7 @@ import com.openminis.app.provider.applyUserAgentOverride
 import com.openminis.app.provider.cancelQuietly
 import com.openminis.app.provider.closeQuietly
 import com.openminis.app.provider.safeOptString
+import com.openminis.app.logging.RequestLogRedaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -55,8 +55,17 @@ class AnthropicProvider(
      * request. Only set for custom-base Anthropic-compat instances.
      */
     private val customUserAgent: String? = null,
+    /** [P-23] Per-attempt dynamic OAuth credential source; null = static API key. */
+    private val dynamicAuth: DynamicAuth? = null,
 ) : LLMProvider {
     override val name = "Anthropic"
+
+    override suspend fun refreshAuthAfterUnauthorized(): Boolean =
+        dynamicAuth?.refreshAfterUnauthorized() != null
+
+    private suspend fun resolveRequestToken(): String =
+        dynamicAuth?.currentToken()?.value ?: apiKey
+
     override val modelSnapshot = com.openminis.app.provider.ModelSnapshot.capture(model)
     // [LlmDispatchGate] throttle key: pace by endpoint host (see OpenAIProvider).
     override val throttleKey: String =
@@ -119,7 +128,8 @@ class AnthropicProvider(
         com.openminis.app.provider.LlmDispatchGate.awaitRateSlot(throttleKey)
         com.openminis.app.provider.LlmDispatchGate.withStreamPermit {
         val body = buildRequestBody(messages, systemPrompt, maxTokens, stream = false, temperature = temperature, imageParts = imageParts, tools = tools, thinkingLevel = thinkingLevel)
-        val request = buildRequest(body.toString(), body)
+        val token = resolveRequestToken()
+        val request = buildRequest(body.toString(), body, token)
         // Read inside use { } so the response is closed on every path. It
         // was not closed at all before: the error path threw out of here
         // with the response still open, and the success path never closed it
@@ -166,7 +176,8 @@ class AnthropicProvider(
         // here, once inside buildRequest); each emitted string was tens of
         // MB on long agent loops and stacked under GC pressure.
         val bodyStr = body.toString()
-        val request = buildRequest(bodyStr, body)
+        val token = resolveRequestToken()
+        val request = buildRequest(bodyStr, body, token)
         val startTime = System.currentTimeMillis()
         // [W1-headermap-lazy] Consumers (LLMRequestLog entries) live inside
         // BuildConfig.DEBUG blocks — build on demand instead of allocating
@@ -246,7 +257,11 @@ class AnthropicProvider(
                     )
                 )
             }
-            android.util.Log.e("AnthropicProvider", "Stream failed: ${response.code} isOAuth=$isOAuth body=${errorBody.take(300)}")
+            android.util.Log.e(
+                "AnthropicProvider",
+                "Stream failed: ${response.code} isOAuth=$isOAuth " +
+                    "bodySummary=${RequestLogRedaction.summarizeResponseBody(errorBody, listOf(token))}",
+            )
             throw mapHttpError(response.code, errorBody, response.header("Retry-After"))
         }
 
@@ -265,10 +280,12 @@ class AnthropicProvider(
         }
 
         val reader = BufferedReader(InputStreamReader(response.body!!.byteStream()))
-        // Track current tool_use block being streamed
+        // Track current tool_use block being streamed.
         var currentToolId: String? = null
         var currentToolName: String? = null
         val toolInputBuffer = StringBuilder()
+        // [P-23] Thinking/reasoning accumulator (exact signature/redacted bytes).
+        val reasoningStream = AnthropicStreamReasoning()
         // [Y2-silent-truncation] Same class of failure as OpenAIProvider Y1:
         // relays under load stream the first phrase and close the socket with
         // no message_delta / message_stop / [DONE] — the old EOF path let the
@@ -296,7 +313,10 @@ class AnthropicProvider(
                 // [T-perf-raw-sse-gate] see OpenAIProvider — raw payload
                 // dumps only under the debug flag, bounded to 400 chars.
                 if (com.openminis.app.logging.AppLogger.isDebugEnabled) {
-                    android.util.Log.d("ToolChain[Provider]", "RAW SSE: ${payload.take(400)}")
+                    android.util.Log.d(
+                        "ToolChain[Provider]",
+                        "RAW SSE: ${RequestLogRedaction.safePreview(payload)}",
+                    )
                 }
                 val eventType = event.safeOptString("type", "")
 
@@ -326,17 +346,20 @@ class AnthropicProvider(
                     "message_start" -> {
                         send(LLMStreamChunk.Started)
                         event.optJSONObject("message")?.optJSONObject("usage")?.let { usage ->
-                            send(LLMStreamChunk.Usage(parseUsage(usage)))
+                            send(LLMStreamChunk.Usage(AnthropicReasoningSupport.parseUsage(usage)))
                         }
                     }
                     "content_block_start" -> {
                         val contentBlock = event.optJSONObject("content_block")
-                        if (contentBlock?.safeOptString("type", "") == "tool_use") {
-                            currentToolId = contentBlock.safeOptString("id", "")
-                            currentToolName = contentBlock.safeOptString("name", "")
+                        val initialThinking = reasoningStream.onBlockStart(contentBlock)
+                        if (reasoningStream.blockType == "tool_use") {
+                            currentToolId = contentBlock?.safeOptString("id", "")
+                            currentToolName = contentBlock?.safeOptString("name", "")
                             toolInputBuffer.clear()
                             android.util.Log.d("ToolChain[Provider]", "→ ToolUseStart id=$currentToolId name=$currentToolName")
                             send(LLMStreamChunk.ToolUseStart(currentToolId!!, currentToolName!!))
+                        } else if (!initialThinking.isNullOrEmpty()) {
+                            send(LLMStreamChunk.ThinkingDelta(initialThinking))
                         }
                     }
                     "content_block_delta" -> {
@@ -348,7 +371,14 @@ class AnthropicProvider(
                             }
                             "thinking_delta" -> {
                                 val thinking = delta.safeOptString("thinking", "")
-                                if (thinking.isNotEmpty()) send(LLMStreamChunk.ThinkingDelta(thinking))
+                                if (thinking.isNotEmpty()) {
+                                    reasoningStream.onThinkingDelta(thinking)
+                                    send(LLMStreamChunk.ThinkingDelta(thinking))
+                                }
+                            }
+                            "signature_delta" -> {
+                                val signature = delta.safeOptString("signature", "")
+                                if (signature.isNotEmpty()) reasoningStream.onSignatureDelta(signature)
                             }
                             "input_json_delta" -> {
                                 val partial = delta.safeOptString("partial_json", "")
@@ -365,28 +395,35 @@ class AnthropicProvider(
                         }
                     }
                     "content_block_stop" -> {
-                        if (currentToolId != null && currentToolName != null) {
-                            val args = try {
-                                JSONObject(toolInputBuffer.toString())
-                            } catch (_: Exception) {
-                                JSONObject()
+                        if (reasoningStream.blockType == "tool_use") {
+                            if (currentToolId != null && currentToolName != null) {
+                                val args = try {
+                                    JSONObject(toolInputBuffer.toString())
+                                } catch (_: Exception) {
+                                    JSONObject()
+                                }
+                                // [W2-32] The buffer prefix is the wire payload; a
+                                // full JSONObject.toString() here copied the whole
+                                // arguments blob for a 300-char debug line.
+                                if (android.util.Log.isLoggable("ToolChain[Provider]", android.util.Log.DEBUG)) {
+                                    android.util.Log.d("ToolChain[Provider]", "→ ToolCallComplete id=$currentToolId name=$currentToolName args=${com.openminis.app.provider.toolArgsLogPreview(toolInputBuffer)}")
+                                }
+                                send(LLMStreamChunk.ToolCallComplete(currentToolId!!, currentToolName!!, args))
                             }
-                            // [W2-32] The buffer prefix is the wire payload; a
-                            // full JSONObject.toString() here copied the whole
-                            // arguments blob for a 300-char debug line.
-                            if (android.util.Log.isLoggable("ToolChain[Provider]", android.util.Log.DEBUG)) {
-                                android.util.Log.d("ToolChain[Provider]", "→ ToolCallComplete id=$currentToolId name=$currentToolName args=${com.openminis.app.provider.toolArgsLogPreview(toolInputBuffer)}")
-                            }
-                            send(LLMStreamChunk.ToolCallComplete(currentToolId!!, currentToolName!!, args))
                             currentToolId = null
                             currentToolName = null
                             toolInputBuffer.clear()
+                            reasoningStream.onBlockStop(model.id)
+                        } else {
+                            reasoningStream.onBlockStop(model.id)?.let { block ->
+                                send(LLMStreamChunk.ReasoningBlockComplete(block))
+                            }
                         }
                     }
                     "message_delta" -> {
                         sawTerminalMarker = true
                         event.optJSONObject("usage")?.let { usage ->
-                            send(LLMStreamChunk.Usage(parseUsage(usage)))
+                            send(LLMStreamChunk.Usage(AnthropicReasoningSupport.parseUsage(usage)))
                         }
                         val stopReason = event.optJSONObject("delta")
                             ?.safeOptString("stop_reason", "")?.ifEmpty { null }
@@ -703,21 +740,22 @@ class AnthropicProvider(
 
             if (msg.contentParts.isNotEmpty()) {
                 val contentArray = JSONArray()
-                // [T-android-anthropic-thinking-echo] (issue #70) Prepend the
-                // synthesized thinking block FIRST so it precedes text/tool_use
-                // (Anthropic requires the thinking block to lead the assistant
-                // turn). Replay captured reasoning verbatim; fall back to an
-                // empty string as a field-presence placeholder for turns whose
-                // reasoning was never captured (interrupted stream, history from
-                // before thinking was on, cross-provider session) — without it
-                // the compat proxy still 400s. Mirrors iOS
-                // injectThinkingBlocksForCompatProxy (unsigned block, no
-                // signature). User turns never carry thinking.
-                if (echoThinking && msg.role == LLMMessage.Role.ASSISTANT) {
-                    contentArray.put(JSONObject().apply {
-                        put("type", "thinking")
-                        put("thinking", msg.reasoningContent ?: "")
-                    })
+                // [P-23] Replay structured blocks first (signed/redacted for
+                // same-model Anthropic; unsigned only for interleaved compat
+                // proxies). Legacy reasoningContent fallback below is kept
+                // exclusively for those custom proxies — official Anthropic
+                // never gets a synthesized unsigned block.
+                if (msg.role == LLMMessage.Role.ASSISTANT) {
+                    AnthropicReasoningSupport.appendReasoningBlocks(
+                        contentArray, msg, model.id, echoThinking,
+                    )
+                    if (contentArray.length() == 0 &&
+                        (msg.reasoningBlocks.isNotEmpty() || !msg.reasoningContent.isNullOrEmpty())
+                    ) {
+                        // [P-23] All reasoning was stripped (cross-model or
+                        // repair); keep the assistant turn non-empty.
+                        AnthropicReasoningSupport.appendThinkingRemovedPlaceholder(contentArray)
+                    }
                 }
                 for (part in msg.contentParts) {
                     when (part) {
@@ -814,24 +852,32 @@ class AnthropicProvider(
                         put("text", msg.content)
                     })
                     obj.put("content", contentArray)
-                } else if (echoThinking && msg.role == LLMMessage.Role.ASSISTANT) {
-                    // [T-android-anthropic-thinking-echo] (issue #70) Assistant
-                    // turn with no structured parts (plain-text reply, or history
-                    // rehydrated without contentParts). Still must carry its
-                    // thinking block, so materialize the string content into an
-                    // array with the thinking block first.
+                } else if (msg.role == LLMMessage.Role.ASSISTANT &&
+                    (echoThinking || msg.reasoningBlocks.isNotEmpty())
+                ) {
+                    // [P-23] Plain-text assistant turn carrying structured
+                    // reasoning blocks, or the legacy interleaved-compat path.
                     val contentArray = JSONArray()
-                    contentArray.put(JSONObject().apply {
-                        put("type", "thinking")
-                        put("thinking", msg.reasoningContent ?: "")
-                    })
+                    val appended = AnthropicReasoningSupport.appendReasoningBlocks(
+                        contentArray, msg, model.id, echoThinking,
+                    )
                     if (msg.content.isNotEmpty()) {
                         contentArray.put(JSONObject().apply {
                             put("type", "text")
                             put("text", msg.content)
                         })
                     }
-                    obj.put("content", contentArray)
+                    if (appended > 0 || msg.content.isNotEmpty()) {
+                        obj.put("content", contentArray)
+                    } else if (msg.reasoningBlocks.isNotEmpty() || !msg.reasoningContent.isNullOrEmpty()) {
+                        // [P-23] Reasoning-only assistant turn whose blocks were
+                        // stripped (cross-model / repair): emit a placeholder
+                        // instead of an invalid empty message.
+                        AnthropicReasoningSupport.appendThinkingRemovedPlaceholder(contentArray)
+                        obj.put("content", contentArray)
+                    } else {
+                        obj.put("content", msg.content)
+                    }
                 } else {
                     obj.put("content", msg.content)
                 }
@@ -871,10 +917,13 @@ class AnthropicProvider(
                 // this hoists every synthesized thinking block ahead of the text
                 // so the merged turn still leads with thinking.
                 if (role == "assistant") {
-                    val thinking = contentBlocks.filter { it.optString("type") == "thinking" }
+                    val thinking = contentBlocks.filter {
+                        val t = it.optString("type")
+                        t == "thinking" || t == "redacted_thinking"
+                    }
                     val other = contentBlocks.filter {
                         val t = it.optString("type")
-                        t != "thinking" && t != "tool_use"
+                        t != "thinking" && t != "redacted_thinking" && t != "tool_use"
                     }
                     val toolUse = contentBlocks.filter { it.optString("type") == "tool_use" }
                     contentBlocks.clear()
@@ -1047,7 +1096,7 @@ class AnthropicProvider(
      * inspects fields like `thinking`. See OpenAIProvider.buildRequest
      * for the same pattern.
      */
-    private fun buildRequest(bodyStr: String, body: JSONObject): Request {
+    private fun buildRequest(bodyStr: String, body: JSONObject, token: String = apiKey): Request {
         // T192: `basePath` may already end in `/v1` because
         // `ProviderInstance.effectiveBaseURL` appends `/v1` when
         // `appendV1Suffix=true` and the user-entered base doesn't end in `/v1`.
@@ -1135,13 +1184,7 @@ class AnthropicProvider(
             builder.header("Anthropic-Dangerous-Direct-Browser-Access", "true")
         }
 
-        if (isOAuth) {
-            builder.header("Authorization", "Bearer $apiKey")
-        } else if (isCustomEndpoint) {
-            builder.header("Authorization", "Bearer $apiKey")
-        } else {
-            builder.header("x-api-key", apiKey)
-        }
+        AnthropicReasoningSupport.applyAuthHeader(builder, token, isOAuth, isCustomEndpoint)
 
         // [T-provider-custom-user-agent] Applied last so a non-blank override
         // wins over the OAuth claude-cli UA above. null/blank → fall back to
@@ -1170,18 +1213,16 @@ class AnthropicProvider(
                 }
             }
         }
+        val reasoningBlocks = AnthropicReasoningSupport.parseReasoningBlocks(content, model.id)
         val stopReason = json.safeOptString("stop_reason", "").ifEmpty { null }
-        val usage = json.optJSONObject("usage")?.let { parseUsage(it) }
-        return LLMResponse(text, stopReason, usage)
-    }
-
-    private fun parseUsage(json: JSONObject): LLMUsage =
-        UsageNormalization.anthropic(
-            inputTokens = json.optInt("input_tokens", 0),
-            outputTokens = json.optInt("output_tokens", 0),
-            cacheCreationTokens = json.optInt("cache_creation_input_tokens", 0),
-            cacheReadTokens = json.optInt("cache_read_input_tokens", 0),
+        val usage = json.optJSONObject("usage")?.let { AnthropicReasoningSupport.parseUsage(it) }
+        return LLMResponse(
+            text = text,
+            stopReason = stopReason,
+            usage = usage,
+            reasoningBlocks = reasoningBlocks,
         )
+    }
 
     private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError {
         if (statusCode == 401 || statusCode == 403) {
@@ -1215,10 +1256,12 @@ class AnthropicProvider(
             val json = JSONObject(body)
             val error = json.optJSONObject("error")
             val errorType = error?.safeOptString("type", "") ?: "error"
-            val errorMessage = error?.safeOptString("message", "") ?: body
+            val errorMessage = com.openminis.app.logging.SecretRedaction.mask(
+                error?.safeOptString("message", "") ?: body,
+            )
             "[$errorType] $errorMessage"
         } catch (_: Exception) {
-            "HTTP $statusCode: ${body.take(500)}"
+            "HTTP $statusCode: ${com.openminis.app.logging.SecretRedaction.mask(body.take(500))}"
         }
 
         val transientCodes = setOf(500, 502, 503, 504, 529)

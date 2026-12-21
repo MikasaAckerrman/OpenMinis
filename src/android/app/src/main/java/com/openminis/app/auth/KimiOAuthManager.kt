@@ -297,6 +297,10 @@ class KimiOAuthManager(
         }
     }
 
+    /** [P-23] Base-class hook so forced attempt refreshes keep device_id. */
+    override suspend fun refreshToken(): Boolean =
+        refreshTokenClassified() == RefreshOutcome.SUCCESS
+
     /** 5-minute-buffered valid token (Claude parity, overrides the 4h base). */
     override suspend fun validAccessToken(): String? = withContext(Dispatchers.IO) {
         loadManualBearerToken()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }

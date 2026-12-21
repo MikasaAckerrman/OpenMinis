@@ -93,7 +93,12 @@ object AnthropicModelsApi {
             }
 
             val request = requestBuilder.build()
-            android.util.Log.d("AnthropicModels", "Fetching models (level=$idx): ${request.url} isOAuth=$isOAuth headers=${request.headers}")
+            android.util.Log.d(
+                "AnthropicModels",
+                "Fetching models (level=$idx): " +
+                    "${com.openminis.app.logging.RequestLogRedaction.sanitizeUrl(request.url.toString())} " +
+                    "isOAuth=$isOAuth headerKeys=${request.headers.names()}",
+            )
 
             // The response is read inside use { } and the decision is made
             // there too, because the response used to be closed on no path
@@ -111,7 +116,11 @@ object AnthropicModelsApi {
                         ""
                     }
                     if (!response.isSuccessful) {
-                        android.util.Log.e("AnthropicModels", "Fetch failed (level=$idx): ${response.code} ${text.take(200)}")
+                        android.util.Log.e(
+                            "AnthropicModels",
+                            "Fetch failed (level=$idx): ${response.code} " +
+                                com.openminis.app.logging.RequestLogRedaction.safePreview(text, 200),
+                        )
                         // 401/403 almost always means the credential rotated; drop any stale
                         // cache entry so the next lookup hits the network again.
                         if (context != null && (response.code == 401 || response.code == 403)) {

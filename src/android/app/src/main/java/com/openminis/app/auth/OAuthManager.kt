@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,6 +29,18 @@ abstract class OAuthManager(
     companion object {
         private const val TAG = "OAuthManager"
         private const val KEY_MANUAL_BEARER = "manual_bearer_token"
+
+        /**
+         * [P-23] Shared per-instance mutex for forced (post-401) refreshes.
+         * Kept separate from the subclasses' proactive-refresh mutex so a
+         * forced refresh may call their `refreshToken()` without re-entering
+         * a non-reentrant lock. Concurrent forced refreshes for one instance
+         * coalesce here on the freshly stored token.
+         */
+        private val attemptMutexes = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+        internal fun attemptMutexFor(instanceId: String): Mutex =
+            attemptMutexes.computeIfAbsent(instanceId) { Mutex() }
 
         /** Shared OkHttp client for all OAuth HTTP requests (respects system proxy). */
         internal val httpClient = OkHttpClient.Builder()
@@ -48,7 +62,10 @@ abstract class OAuthManager(
             val masked = Regex(
                 "\"(access_token|refresh_token|id_token|api_key|key|client_secret|device_code)\"\\s*:\\s*\"[^\"]*\"",
             ).replace(body) { m -> "\"${m.groupValues[1]}\":\"***\"" }
-            return if (masked.length <= maxLen) masked else masked.take(maxLen) + "…(${masked.length} chars)"
+            // [P-23] Also cover non-JSON spellings (Bearer/sk-/JWT/...) that an
+            // IdP error body could echo back.
+            val redacted = com.openminis.app.logging.SecretRedaction.mask(masked)
+            return if (redacted.length <= maxLen) redacted else redacted.take(maxLen) + "…(${redacted.length} chars)"
         }
 
         /** Create the appropriate OAuthManager for a provider instance. */
@@ -319,6 +336,40 @@ abstract class OAuthManager(
         return token
     }
 
+    /**
+     * [P-23] Resolve a credential for one request attempt.
+     *
+     *  - `forceRefresh=true` is called once after a 401 with the token that
+     *    was rejected: it serializes on the shared per-instance mutex, returns
+     *    a token another attempt already rotated in without another network
+     *    round-trip, and never returns the rejected token again;
+     *  - `forceRefresh=false` preserves the normal expiry-buffer/refresh rules;
+     *  - a manual bearer override is static and never refreshed. If it equals
+     *    the rejected token the attempt fails closed (null) instead of looping.
+     */
+    open suspend fun validAccessTokenForAttempt(
+        forceRefresh: Boolean = false,
+        rejectedToken: String? = null,
+    ): String? {
+        val manual = loadManualBearerToken()?.takeIf { it.isNotEmpty() }
+        return when {
+            manual != null -> if (rejectedToken != null && manual == rejectedToken) null else manual
+            !forceRefresh -> validAccessToken()?.takeIf { rejectedToken == null || it != rejectedToken }
+            else -> withContext(Dispatchers.IO) {
+                attemptMutexFor(instanceId).withLock {
+                    val stored = loadStoredTokens()?.optString("access_token", "").orEmpty()
+                    if (stored.isNotEmpty() && stored != rejectedToken) {
+                        return@withLock stored
+                    }
+                    refreshToken()
+                    invalidateTokenMemo()
+                    val after = loadStoredTokens()?.optString("access_token", "").orEmpty()
+                    after.takeIf { it.isNotEmpty() && it != rejectedToken }
+                }
+            }
+        }
+    }
+
     fun isAuthenticated(): Boolean {
         if (loadManualBearerToken()?.isNotEmpty() == true) return true
         val stored = loadStoredTokens() ?: return false
@@ -355,7 +406,7 @@ abstract class OAuthManager(
         invalidateTokenMemo()
     }
 
-    protected fun loadStoredTokens(): JSONObject? {
+    protected open fun loadStoredTokens(): JSONObject? {
         val str = getEncryptedPrefs().getString("oauth_tokens_$instanceId", null) ?: return null
         return try { JSONObject(str) } catch (_: Exception) { null }
     }
@@ -380,7 +431,7 @@ abstract class OAuthManager(
         saveOAuthString(KEY_MANUAL_BEARER, token)
     }
 
-    fun loadManualBearerToken(): String? = loadOAuthString(KEY_MANUAL_BEARER)
+    open fun loadManualBearerToken(): String? = loadOAuthString(KEY_MANUAL_BEARER)
 
     fun deleteManualBearerToken() {
         getEncryptedPrefs().edit()

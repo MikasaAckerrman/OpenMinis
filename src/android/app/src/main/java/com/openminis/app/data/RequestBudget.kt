@@ -2,6 +2,7 @@ package com.openminis.app.data
 
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.LLMMessage
+import com.openminis.app.data.model.ReasoningBlock
 
 /**
  * [T-request-byte-budget] Final size gate at the provider boundary: keep the
@@ -377,6 +378,7 @@ object RequestBudget {
         for (msg in messages) {
             total += utf8(msg.content)
             total += msg.reasoningContent?.let { utf8(it) } ?: 0
+            total += reasoningBlocksBytes(msg)
             for (part in msg.contentParts) {
                 total += when (part) {
                     is AgentContentPart.Text -> utf8(part.text)
@@ -391,30 +393,63 @@ object RequestBudget {
         }
         return total
     }
+}
 
-    /**
-     * [W1-estimate-alloc] UTF-8 byte length WITHOUT materializing the byte
-     * array. estimateBytes walks the whole history per plan() (2x) and per
-     * image-ladder rung (up to 5x more) — a 250KB-1MB body allocated a full
-     * UTF-8 copy each pass just to count bytes. Well-formed pairs count 4;
-     * unpaired surrogates would encode as '?' (1 byte) by Charset spec while
-     * this counts 3 — a budget ESTIMATE off by 2 bytes per malformed char,
-     * in the safe direction for a ceiling check.
-     */
-    private fun utf8(s: String): Int {
-        var n = 0
-        var i = 0
-        val len = s.length
-        while (i < len) {
-            val c = s[i].code
-            n += when {
-                c < 0x80 -> 1
-                c < 0x800 -> 2
-                c in 0xD800..0xDBFF && i + 1 < len && s[i + 1].code in 0xDC00..0xDFFF -> { i++; 4 }
-                else -> 3
-            }
-            i++
+/**
+ * [P-23] Structured reasoning blocks ride the outbound body too (signed
+ * thinking, redacted_thinking, Responses encrypted items), so the budget
+ * must see them.
+ */
+private fun reasoningBlocksBytes(msg: LLMMessage): Int {
+    var total = 0
+    for (block in msg.reasoningBlocks) {
+        total += when (block) {
+            is ReasoningBlock.Thinking -> utf8(block.text) + utf8(block.signature ?: "")
+            is ReasoningBlock.Redacted -> utf8(block.data)
+            is ReasoningBlock.Opaque -> utf8(block.rawJson)
         }
-        return n
     }
+    return total
+}
+
+/**
+ * [W1-estimate-alloc] UTF-8 byte length WITHOUT materializing the byte
+ * array. estimateBytes walks the whole history per plan() (2x) and per
+ * image-ladder rung (up to 5x more) — a 250KB-1MB body allocated a full
+ * UTF-8 copy each pass just to count bytes. Well-formed pairs count 4;
+ * unpaired surrogates would encode as '?' (1 byte) by Charset spec while
+ * this counts 3 — a budget ESTIMATE off by 2 bytes per malformed char,
+ * in the safe direction for a ceiling check.
+ */
+private const val UTF8_ONE_BYTE_LIMIT = 0x80
+private const val UTF8_TWO_BYTE_LIMIT = 0x800
+private const val UTF8_HIGH_SURROGATE_START = 0xD800
+private const val UTF8_HIGH_SURROGATE_END = 0xDBFF
+private const val UTF8_LOW_SURROGATE_START = 0xDC00
+private const val UTF8_LOW_SURROGATE_END = 0xDFFF
+private const val UTF8_ONE_BYTE = 1
+private const val UTF8_TWO_BYTES = 2
+private const val UTF8_THREE_BYTES = 3
+private const val UTF8_FOUR_BYTES = 4
+
+private fun utf8(s: String): Int {
+    var n = 0
+    var i = 0
+    val len = s.length
+    while (i < len) {
+        val c = s[i].code
+        n += when {
+            c < UTF8_ONE_BYTE_LIMIT -> UTF8_ONE_BYTE
+            c < UTF8_TWO_BYTE_LIMIT -> UTF8_TWO_BYTES
+            c in UTF8_HIGH_SURROGATE_START..UTF8_HIGH_SURROGATE_END &&
+                i + 1 < len &&
+                s[i + 1].code in UTF8_LOW_SURROGATE_START..UTF8_LOW_SURROGATE_END -> {
+                i++
+                UTF8_FOUR_BYTES
+            }
+            else -> UTF8_THREE_BYTES
+        }
+        i++
+    }
+    return n
 }

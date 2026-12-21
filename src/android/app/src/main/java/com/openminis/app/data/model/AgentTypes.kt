@@ -23,6 +23,8 @@ data class AgentMessage(
     var isInterrupted: Boolean = false,
     var reasoningContent: String? = null,
     var dbMessageId: String? = null,
+    /** [P-23] Structured reasoning blocks for exact provider replay. */
+    var reasoningBlocks: List<ReasoningBlock> = emptyList(),
 ) {
     enum class Role(val value: String) {
         USER("user"),

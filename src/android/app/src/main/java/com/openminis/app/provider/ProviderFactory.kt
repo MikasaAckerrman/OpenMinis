@@ -12,6 +12,32 @@ import com.openminis.app.provider.openai.OpenAIProvider
 
 object ProviderFactory {
     /**
+     * [P-23] Build the per-attempt dynamic auth binding for an OAuth provider
+     * instance. The token is resolved on every request attempt (so an engine
+     * retry picks up a rotated token) and a 401 triggers exactly one forced
+     * refresh through [OAuthManager.validAccessTokenForAttempt]. `scope` and
+     * `fingerprint` pin the credential to this provider instance so a mix-up
+     * across instances fails closed as InvalidApiKey.
+     */
+    private fun dynamicAuthFor(
+        instance: ProviderInstance,
+        manager: com.openminis.app.auth.OAuthManager,
+        fallbackToken: String? = null,
+    ): DynamicAuth {
+        val scope = "${instance.providerType.name}:${instance.id}"
+        val fingerprint = instance.id
+        return DynamicAuth(scope, fingerprint) { forceRefresh, rejectedToken ->
+            val resolved = manager.validAccessTokenForAttempt(forceRefresh, rejectedToken)
+                ?.takeIf { it.isNotEmpty() }
+                // Legacy instances imported before structured OAuth tokens were
+                // stored may only have the static apiKey field; keep it usable
+                // for the normal path while never falling back after a 401.
+                ?: if (!forceRefresh) fallbackToken?.takeIf { it.isNotEmpty() } else null
+            resolved?.let { AuthToken(it, fingerprint, scope) }
+        }
+    }
+
+    /**
      * Create a provider, optionally with OAuth support.
      * [context] is needed for OpenAI OAuth to access encrypted storage for token refresh.
      */
@@ -34,14 +60,23 @@ object ProviderFactory {
         return when (instance.providerType) {
             ProviderType.anthropic -> {
                 val isOAuth = instance.credentialType == ProviderCredential.oauth
+                // [P-23] Per-attempt dynamic auth: token resolved before every
+                // request and force-refreshed once after a 401 (manual bearer
+                // still takes precedence inside OAuthManager).
+                val auth = if (isOAuth && context != null) {
+                    dynamicAuthFor(instance, com.openminis.app.auth.ClaudeOAuthManager(context, instance.id), apiKey)
+                } else null
                 // [T-provider-custom-user-agent] Only meaningful for custom-base
                 // (relay) instances; on the official direct path it's null.
-                if (basePath != null) AnthropicProvider(apiKey, model, basePath, isOAuth = isOAuth, customUserAgent = instance.customUserAgent)
-                else AnthropicProvider(apiKey, model, isOAuth = isOAuth)
+                if (basePath != null) AnthropicProvider(apiKey, model, basePath, isOAuth = isOAuth, customUserAgent = instance.customUserAgent, dynamicAuth = auth)
+                else AnthropicProvider(apiKey, model, isOAuth = isOAuth, dynamicAuth = auth)
             }
             ProviderType.gemini -> {
-                if (basePath != null) GeminiProvider(apiKey, model, basePath)
-                else GeminiProvider(apiKey, model)
+                val auth = if (instance.credentialType == ProviderCredential.oauth && context != null) {
+                    dynamicAuthFor(instance, com.openminis.app.auth.GeminiOAuthManager(context, instance.id), apiKey)
+                } else null
+                if (basePath != null) GeminiProvider(apiKey, model, basePath, dynamicAuth = auth)
+                else GeminiProvider(apiKey, model, dynamicAuth = auth)
             }
             ProviderType.openAI -> {
                 // Manual bearer token (set via Manual Bearer Token UI / imported
@@ -65,6 +100,7 @@ object ProviderFactory {
                         oauthTokenProvider = { oauthManager.validAccessToken() ?: throw com.openminis.app.data.model.LLMError.InvalidApiKey() },
                         model = model,
                         codexAccountId = oauthManager.accountId,
+                        dynamicAuth = dynamicAuthFor(instance, oauthManager, apiKey),
                     )
                 } else {
                     // API key, or manual OAuth bearer (with or without custom
@@ -126,6 +162,7 @@ object ProviderFactory {
                         },
                         model = model,
                         basePath = base,
+                        dynamicAuth = dynamicAuthFor(instance, oauthManager, apiKey),
                     )
                 } else {
                     val effectiveKey = if (!manualBearer.isNullOrEmpty()) manualBearer else apiKey
@@ -160,6 +197,7 @@ object ProviderFactory {
                         },
                         model = model,
                         basePath = base,
+                        dynamicAuth = dynamicAuthFor(instance, oauthManager, apiKey),
                     )
                 } else {
                     // Manual Moonshot API key (or manual bearer) path.

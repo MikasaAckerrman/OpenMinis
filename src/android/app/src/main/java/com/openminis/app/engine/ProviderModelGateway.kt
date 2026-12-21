@@ -252,6 +252,7 @@ class ProviderModelGateway(
                 // assistant rounds carry their reasoning when thinking is
                 // enabled. Same field the production loop persists.
                 reasoningContent = msg.reasoningContent,
+                reasoningBlocks = msg.reasoningBlocks,
             )
         }
         EngineRole.TOOL -> {
@@ -299,6 +300,7 @@ class ProviderModelGateway(
     private fun isFirstTokenEvent(event: StreamEvent): Boolean = when (event) {
         is StreamEvent.TextDelta,
         is StreamEvent.ReasoningDelta,
+        is StreamEvent.ReasoningBlockComplete,
         is StreamEvent.ToolUseStarted,
         is StreamEvent.ToolCall,
         -> true
@@ -334,6 +336,7 @@ class ProviderModelGateway(
             latestContextTokens = chunk.usage.latestContextTokens,
         )
         is Finished -> null
+        is LLMStreamChunk.ReasoningBlockComplete -> StreamEvent.ReasoningBlockComplete(chunk.block)
         is ReasoningContent, is MediaAttachment, is Started -> null
     }
 
@@ -356,6 +359,7 @@ class ProviderModelGateway(
                 },
                 text = msg.content,
                 reasoningContent = msg.reasoningContent,
+                reasoningBlocks = msg.reasoningBlocks,
             ),
         )
         val out = mutableListOf<EngineMessage>()
@@ -404,6 +408,7 @@ class ProviderModelGateway(
                 text = msg.content,
                 toolCalls = toolCalls,
                 reasoningContent = msg.reasoningContent,
+                reasoningBlocks = msg.reasoningBlocks,
             )
         }
         parts.mapNotNull { p ->

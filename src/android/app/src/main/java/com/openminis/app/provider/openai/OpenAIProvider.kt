@@ -10,6 +10,8 @@ import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.LLMResponse
 import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.LLMUsage
+import com.openminis.app.data.model.ReasoningBlock
+import com.openminis.app.data.model.ReasoningProviders
 import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.data.model.UsageNormalization
 import com.openminis.app.provider.ImageBudget
@@ -53,6 +55,9 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
+import com.openminis.app.provider.DynamicAuth
+import com.openminis.app.provider.ReasoningReplayPolicy
+import com.openminis.app.logging.RequestLogRedaction
 import com.openminis.app.provider.failOnSilentEmptyCompletion
 
 class OpenAIProvider private constructor(
@@ -95,8 +100,15 @@ class OpenAIProvider private constructor(
      * which is wrong for Azure's deployments-path routing.
      */
     private val azureBase: String? = null,
+    /** [P-23] Per-attempt dynamic OAuth credential source; null = static key. */
+    private val dynamicAuth: DynamicAuth? = null,
 ) : LLMProvider {
     override val name = "OpenAI"
+
+    override val streamHandlesRepairRetries: Boolean get() = true
+
+    override suspend fun refreshAuthAfterUnauthorized(): Boolean =
+        dynamicAuth?.refreshAfterUnauthorized() != null
     override val modelSnapshot = com.openminis.app.provider.ModelSnapshot.capture(model)
     // [LlmDispatchGate] throttle key: pace by endpoint host so sessions sharing
     // a provider self-limit against its RPM window; different hosts stay
@@ -114,6 +126,7 @@ class OpenAIProvider private constructor(
         customUserAgent: String? = null,
         isAzure: Boolean = false,
         azureBase: String? = null,
+        dynamicAuth: DynamicAuth? = null,
     ) : this(
         apiKey = apiKey,
         oauthTokenProvider = null,
@@ -124,6 +137,7 @@ class OpenAIProvider private constructor(
         customUserAgent = customUserAgent,
         isAzure = isAzure,
         azureBase = azureBase,
+        dynamicAuth = dynamicAuth,
     )
 
     /** OAuth constructor (Codex Responses API). */
@@ -131,7 +145,14 @@ class OpenAIProvider private constructor(
         oauthTokenProvider: suspend () -> String,
         model: LLMModel = LLMModel.codexMini,
         codexAccountId: String? = null,
-    ) : this(apiKey = null, oauthTokenProvider = oauthTokenProvider, model = model, codexAccountId = codexAccountId)
+        dynamicAuth: DynamicAuth? = null,
+    ) : this(
+        apiKey = null,
+        oauthTokenProvider = oauthTokenProvider,
+        model = model,
+        codexAccountId = codexAccountId,
+        dynamicAuth = dynamicAuth,
+    )
 
     companion object {
         /**
@@ -198,12 +219,14 @@ class OpenAIProvider private constructor(
             oauthTokenProvider: suspend () -> String,
             model: LLMModel,
             basePath: String,
+            dynamicAuth: DynamicAuth? = null,
         ): OpenAIProvider = OpenAIProvider(
             apiKey = null,
             oauthTokenProvider = oauthTokenProvider,
             model = model,
             basePath = basePath,
             forceChatCompletions = true,
+            dynamicAuth = dynamicAuth,
         )
     }
 
@@ -375,10 +398,31 @@ class OpenAIProvider private constructor(
      */
     private val isCodexImageModel: Boolean get() = isOAuth && model.id == "gpt-image-2"
 
-    private suspend fun getToken(): String {
-        oauthTokenProvider?.let { return it() }
-        return apiKey ?: throw LLMError.InvalidApiKey()
+    /**
+     * [P-23] Request-owned headers that configuration / passthrough maps may
+     * never override. Auth and content type are set by the request builder
+     * itself; a user-provided `Authorization` (e.g. exported config or a tool
+     * header map) is ignored instead of replacing the resolved credential.
+     */
+    private val requestOwnedHeaders = setOf(
+        "authorization", "content-type", "content-length", "host", "x-api-key", "api-key",
+    )
+
+    private fun Request.Builder.applyExtraHeaderMap(headers: Map<String, String>): Request.Builder {
+        for ((key, value) in headers) {
+            if (key.lowercase() in requestOwnedHeaders) continue
+            header(key, value)
+        }
+        return this
     }
+
+    private suspend fun getToken(): String =
+        // [P-23] Dynamic OAuth source resolves a fresh token per attempt; the
+        // legacy lambda remains a fallback for callers that don't wire one.
+        dynamicAuth?.currentToken()?.value
+            ?: oauthTokenProvider?.invoke()
+            ?: apiKey
+            ?: throw LLMError.InvalidApiKey()
 
     // T-android-openai-codex-timeout: [P-28] readTimeout matches iOS at 300s,
     // also enforced per-chunk; T171's 180s cut rested on the theory that GPT-5.x
@@ -508,6 +552,7 @@ class OpenAIProvider private constructor(
         // minis-model-use (ModelUseOffloadHandler) — get them on
         // LLMResponse.mediaAttachments and can write the image to --output.
         val media = mutableListOf<LLMMediaAttachment>()
+        val reasoningBlocks = mutableListOf<ReasoningBlock>()
         streamMessage(
             messages = messages,
             systemPrompt = systemPrompt,
@@ -522,10 +567,11 @@ class OpenAIProvider private constructor(
                 is LLMStreamChunk.Usage -> usage = chunk.usage
                 is LLMStreamChunk.Finished -> stopReason = chunk.stopReason
                 is LLMStreamChunk.MediaAttachment -> media.add(chunk.attachment)
+                is LLMStreamChunk.ReasoningBlockComplete -> reasoningBlocks.add(chunk.block)
                 else -> Unit
             }
         }
-        LLMResponse(textBuf.toString(), stopReason, usage, media)
+        LLMResponse(textBuf.toString(), stopReason, usage, media, reasoningBlocks)
     }
 
     override fun streamMessageClamped(
@@ -745,7 +791,7 @@ class OpenAIProvider private constructor(
             com.openminis.app.logging.AppLogger.info(
                 "OpenAIProvider",
                 "[T321] ← RSP status=${response.code} content-type=$ct x-request-id=$rid " +
-                    "headerKeys=${rh.names()} openAiHeaders=${openAiHdrs.associateWith { rh[it] ?: "" }}"
+                    "headerKeys=${rh.names()} openAiHeaderKeys=${openAiHdrs.sorted()}"
             )
         }
         if (!response.isSuccessful) {
@@ -754,7 +800,8 @@ class OpenAIProvider private constructor(
             // since non-2xx is rare and the body is critical for diagnosis.
             com.openminis.app.logging.AppLogger.error(
                 "OpenAIProvider",
-                "[T321] ← HTTP ${response.code} error body: $errorBody"
+                "[T321] ← HTTP ${response.code} error summary: " +
+                    RequestLogRedaction.summarizeResponseBody(errorBody),
             )
             response.close()
             // T302: skip the LLMRequestLog write entirely on release builds —
@@ -835,6 +882,8 @@ class OpenAIProvider private constructor(
         // empty string must round-trip — fabricating placeholder text causes
         // the model to in-context-learn it (see T249 / T257 history).
         val reasoningAccum = StringBuilder()
+        // [P-23] Canonical opaque reasoning items seen in this Responses stream.
+        val capturedReasoningItemIds = mutableSetOf<String>()
         var sawReasoningField = false
         var hasThinkTags = isDashScope || model.id.contains("qwen")
         val thinkState = ThinkTagState()
@@ -926,7 +975,10 @@ class OpenAIProvider private constructor(
                 // dump behind the debug flag; the T321 summaries below stay
                 // always-on (counts/lengths only).
                 if (com.openminis.app.logging.AppLogger.isDebugEnabled) {
-                    android.util.Log.d("ToolChain[Provider]", "RAW SSE: ${payload.take(400)}")
+                    android.util.Log.d(
+                        "ToolChain[Provider]",
+                        "RAW SSE: ${RequestLogRedaction.safePreview(payload)}",
+                    )
                 }
                 sseEventCount++
 
@@ -1056,6 +1108,24 @@ class OpenAIProvider private constructor(
                         type == "response.output_item.done" -> {
                             val item = event.optJSONObject("item") ?: continue
                             val itemType = item.optString("type", "")
+                            if (itemType == "reasoning") {
+                                // [P-23] Preserve the complete opaque reasoning
+                                // item (id + encrypted_content + summary) so a
+                                // stateless follow-up request can echo it back.
+                                val itemId = item.optString("id", "")
+                                val key = itemId.ifEmpty { item.toString() }
+                                if (capturedReasoningItemIds.add(key)) {
+                                    send(
+                                        LLMStreamChunk.ReasoningBlockComplete(
+                                            ReasoningBlock.Opaque(
+                                                rawJson = item.toString(),
+                                                provider = ReasoningProviders.OPENAI_RESPONSES,
+                                                modelId = model.id,
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
                             if (itemType == "function_call") {
                                 val itemId = item.optString("id", "")
                                 val acc = responsesToolCalls.remove(itemId) ?: continue
@@ -1158,6 +1228,27 @@ class OpenAIProvider private constructor(
                                     "[T321] Responses usage block: $usage"
                                 )
                                 send(LLMStreamChunk.Usage(parseResponsesAPIUsage(usage)))
+                            }
+                            // [P-23] Fallback capture when a proxy omitted the
+                            // per-item done event: walk response.output once.
+                            resp?.optJSONArray("output")?.let { out ->
+                                for (i in 0 until out.length()) {
+                                    val item = out.optJSONObject(i) ?: continue
+                                    if (item.optString("type", "") != "reasoning") continue
+                                    val itemId = item.optString("id", "")
+                                    val key = itemId.ifEmpty { item.toString() }
+                                    if (capturedReasoningItemIds.add(key)) {
+                                        send(
+                                            LLMStreamChunk.ReasoningBlockComplete(
+                                                ReasoningBlock.Opaque(
+                                                    rawJson = item.toString(),
+                                                    provider = ReasoningProviders.OPENAI_RESPONSES,
+                                                    modelId = model.id,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                }
                             }
                         }
                         type == "response.output_text.done" -> {
@@ -1453,15 +1544,21 @@ class OpenAIProvider private constructor(
         val token = getToken()
         builder.applyKeyAuth(token)
         builder.header("Content-Type", "application/json")
-        // ctor extraHeaders, then user headers LAST — replace semantics.
-        for ((k, v) in extraHeaders) builder.header(k, v)
-        for ((k, v) in headers) builder.header(k, v)
+        // ctor extraHeaders, then user headers LAST — replace semantics for
+        // non-owned headers; [P-23] auth/content-type stay request-owned.
+        builder.applyExtraHeaderMap(extraHeaders)
+        builder.applyExtraHeaderMap(headers)
 
+        val overrideKeys = headers.keys
+            .map { it.lowercase() }
+            .filter { it !in requestOwnedHeaders }
+            .sorted()
+            .joinToString(",")
         com.openminis.app.logging.AppLogger.info(
             "OpenAIProvider",
             "[ModelUseRoute] route=raw-passthrough method=$verb url=$url " +
                 "bodyKeys=[${bodyObject?.keys()?.asSequence()?.sorted()?.joinToString(",") ?: ""}] " +
-                "headerOverrides=[${headers.keys.sorted().joinToString(",")}]",
+                "headerOverrides=[$overrideKeys]",
         )
 
         val response = client.newCall(builder.build()).execute()
@@ -1547,14 +1644,11 @@ class OpenAIProvider private constructor(
                 .post(requestBody)
                 .applyKeyAuth(token)
                 .header("Content-Type", "application/json")
-            for ((key, value) in extraHeaders) {
-                builder.header(key, value)
-            }
+            builder.applyExtraHeaderMap(extraHeaders)
             // [T-android-model-use-image-passthrough GH#62] Per-call passthrough
-            // headers, merged after the ctor extraHeaders so they can add/override.
-            for ((key, value) in imageExtraHeaders) {
-                builder.header(key, value)
-            }
+            // headers, merged after the ctor extraHeaders. [P-23] request-owned
+            // auth/content-type headers cannot be overridden.
+            builder.applyExtraHeaderMap(imageExtraHeaders)
             builder.applyUserAgentOverride(customUserAgent)
             val request = builder.build()
 
@@ -1589,7 +1683,8 @@ class OpenAIProvider private constructor(
             if (statusCode !in 200..299) {
                 com.openminis.app.logging.AppLogger.warning(
                     "OpenAIProvider",
-                    "[ModelUseRoute] images/generations HTTP $statusCode body=${responseBody.take(300)}",
+                    "[ModelUseRoute] images/generations HTTP $statusCode summary=" +
+                        RequestLogRedaction.summarizeResponseBody(responseBody),
                 )
                 throw mapHttpError(statusCode, responseBody, retryAfter)
             }
@@ -2223,15 +2318,11 @@ class OpenAIProvider private constructor(
             .post(requestBody)
             .applyKeyAuth(token)
             .header("Content-Type", "application/json")
-        for ((key, value) in extraHeaders) {
-            builder.header(key, value)
-        }
+        builder.applyExtraHeaderMap(extraHeaders)
         // [T-android-model-use-passthrough-mode] Per-call chat header overrides,
-        // applied AFTER the ctor extraHeaders → same-name REPLACE over any
-        // default (incl. Authorization/Content-Type). Empty on normal calls.
-        for ((key, value) in chatExtraHeaders) {
-            builder.header(key, value)
-        }
+        // applied AFTER the ctor extraHeaders for non-owned names. [P-23]
+        // Authorization/Content-Type stay request-owned and cannot be replaced.
+        builder.applyExtraHeaderMap(chatExtraHeaders)
         // [T-provider-custom-user-agent] Covers both chat/completions and
         // /responses (this builder serves both). Applied after extraHeaders
         // so the per-provider override wins. null/blank → default UA.
@@ -2528,6 +2619,11 @@ class OpenAIProvider private constructor(
      * Build request body for the Responses API format (used by Codex OAuth).
      * Uses `input` instead of `messages`, `instructions` instead of system prompt.
      */
+    private fun isStrippedReasoningAssistant(msg: LLMMessage): Boolean {
+        if (msg.role != LLMMessage.Role.ASSISTANT || msg.content.isNotEmpty()) return false
+        return msg.reasoningBlocks.isNotEmpty() || !msg.reasoningContent.isNullOrEmpty()
+    }
+
     private fun buildResponsesAPIBody(
         messages: List<LLMMessage>,
         systemPrompt: String?,
@@ -2649,6 +2745,24 @@ class OpenAIProvider private constructor(
         // function_call_output — instead of free-text role/content pairs.
         val input = JSONArray()
         for (msg in messages) {
+            // [P-23] Echo stateless Responses reasoning items only when they
+            // belong to this provider/model and carry the opaque bytes. They
+            // lead the assistant's text/function_call items.
+            if (msg.role == LLMMessage.Role.ASSISTANT && msg.reasoningBlocks.isNotEmpty()) {
+                val hasFollowingItem = msg.content.isNotBlank() ||
+                    msg.contentParts.any { part ->
+                        (part is AgentContentPart.Text && part.text.isNotEmpty()) ||
+                            part is AgentContentPart.ToolUse
+                    }
+                if (hasFollowingItem) {
+                    for (block in ReasoningReplayPolicy.blocksForOpenAIResponses(
+                        msg.reasoningBlocks,
+                        targetModelId = model.id,
+                    )) {
+                        block.rawObject()?.let { input.put(it) }
+                    }
+                }
+            }
             if (msg.contentParts.isNotEmpty()) {
                 when (msg.role) {
                     LLMMessage.Role.ASSISTANT -> {
@@ -2785,9 +2899,16 @@ class OpenAIProvider private constructor(
                     put("content", contentArray)
                 })
             } else {
+                val content = if (isStrippedReasoningAssistant(msg)) {
+                    // [P-23] Reasoning-only assistant turn whose blocks were
+                    // stripped: keep the turn non-empty instead of sending "".
+                    "[Thinking removed]"
+                } else {
+                    msg.content
+                }
                 input.put(JSONObject().apply {
                     put("role", msg.role.value)
-                    put("content", msg.content)
+                    put("content", content)
                 })
             }
         }
@@ -2957,10 +3078,12 @@ class OpenAIProvider private constructor(
         val message = try {
             val json = JSONObject(body)
             val error = json.optJSONObject("error")
-            val errorMessage = error?.safeOptString("message", "") ?: body
+            val errorMessage = com.openminis.app.logging.SecretRedaction.mask(
+                error?.safeOptString("message", "") ?: body,
+            )
             "[$statusCode] $errorMessage"
         } catch (_: Exception) {
-            "HTTP $statusCode: ${body.take(500)}"
+            "HTTP $statusCode: ${com.openminis.app.logging.SecretRedaction.mask(body.take(500))}"
         }
 
         val transientCodes = setOf(500, 502, 503, 504, 529)

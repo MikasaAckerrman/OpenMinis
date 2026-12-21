@@ -29,6 +29,12 @@ data class LLMMessage(
      * reasoning_content once `thinking` is enabled.
      */
     val reasoningContent: String? = null,
+    /**
+     * [P-23] Structured reasoning blocks (signed/redacted/opaque) captured
+     * from the provider stream. Replayed verbatim only to a compatible target
+     * provider/model; see [com.openminis.app.provider.ReasoningReplayPolicy].
+     */
+    val reasoningBlocks: List<ReasoningBlock> = emptyList(),
 ) {
     enum class Role(val value: String) {
         USER("user"),
@@ -65,6 +71,8 @@ data class LLMResponse(
     val stopReason: String?,
     val usage: LLMUsage?,
     val mediaAttachments: List<LLMMediaAttachment> = emptyList(),
+    /** [P-23] Structured reasoning blocks captured by non-streaming calls. */
+    val reasoningBlocks: List<ReasoningBlock> = emptyList(),
 )
 
 /** Mirrors iOS LLMMediaAttachment (LLMTypes.swift). */

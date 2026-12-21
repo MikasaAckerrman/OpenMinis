@@ -85,6 +85,21 @@ interface LLMProvider {
      * fallback that swapped [model] mid-flight clamps to the NEW model's limit
      * automatically. Mirrors iOS AgentProvider.streamAgentMessage → …Clamped.
      */
+    /**
+     * [P-23] True when the provider's [sendMessageClamped] delegates to
+     * [streamMessage] (OpenAI): the stream wrapper owns the one-shot
+     * reasoning-repair / auth-refresh retry, so [sendMessage] must not add a
+     * second retry layer on top.
+     */
+    val streamHandlesRepairRetries: Boolean get() = false
+
+    /**
+     * [P-23] Provider-side per-attempt auth hook. Providers backed by a
+     * [DynamicAuth] override this to rotate the credential once after an
+     * InvalidApiKey (401/403) result. Default: no dynamic credential.
+     */
+    suspend fun refreshAuthAfterUnauthorized(): Boolean = false
+
     suspend fun sendMessage(
         messages: List<LLMMessage>,
         systemPrompt: String?,
@@ -97,10 +112,32 @@ interface LLMProvider {
         // [P-20] Capability validation happens before the provider executor;
         // an incompatible request never reaches the network.
         validateRequest(messages, maxTokens, tools, thinkingLevel)
-        return sendMessageClamped(
-            messages, systemPrompt, maxTokens, temperature, imageParts, tools,
-            clampThinkingLevel(thinkingLevel),
-        )
+        val clamped = clampThinkingLevel(thinkingLevel)
+        val filtered = ReasoningRepairRegistry.filter(this, messages)
+        return try {
+            sendMessageClamped(
+                filtered, systemPrompt, maxTokens, temperature, imageParts, tools, clamped,
+            )
+        } catch (e: LLMError.ProviderError) {
+            val repairable = !streamHandlesRepairRetries &&
+                ReasoningReplayPolicy.isRepairableReasoningError(e) &&
+                ReasoningReplayPolicy.hasReasoning(filtered)
+            if (!repairable) throw e
+            // [P-23] One 400-repair retry with all reasoning blocks/legacy
+            // reasoning fields stripped; subsequent turns on this provider
+            // binding stay repaired via ReasoningRepairRegistry.
+            ReasoningRepairRegistry.markReset(this, filtered)
+            sendMessageClamped(
+                ReasoningReplayPolicy.stripReasoning(filtered),
+                systemPrompt, maxTokens, temperature, imageParts, tools, clamped,
+            )
+        } catch (e: LLMError.InvalidApiKey) {
+            val refreshed = !streamHandlesRepairRetries && refreshAuthAfterUnauthorized()
+            if (!refreshed) throw e
+            sendMessageClamped(
+                filtered, systemPrompt, maxTokens, temperature, imageParts, tools, clamped,
+            )
+        }
     }
     // [429-concurrent-sessions] NOTE on where the gate lives: streaming is
     // gated once in [streamMessage] (the single choke point all streams pass
@@ -136,12 +173,27 @@ interface LLMProvider {
         // gateway/legacy collectors observe LLMError.InvalidRequest as a
         // stream failure rather than an exception while building the flow.
         validateRequest(messages, maxTokens, tools, thinkingLevel)
-        emitAll(
+        val clamped = clampThinkingLevel(thinkingLevel)
+        val filtered = ReasoningRepairRegistry.filter(this@LLMProvider, messages)
+        fun attempt(msgs: List<LLMMessage>): Flow<LLMStreamChunk> =
             streamMessageClamped(
-                messages, systemPrompt, maxTokens, temperature, imageParts, tools,
-                clampThinkingLevel(thinkingLevel),
-            ).gatedByDispatch(throttleKey).withChunkIdleTimeout(),
-        )
+                msgs, systemPrompt, maxTokens, temperature, imageParts, tools, clamped,
+            ).gatedByDispatch(throttleKey).withChunkIdleTimeout()
+        try {
+            emitAll(attempt(filtered))
+        } catch (e: LLMError.ProviderError) {
+            val repairable = ReasoningReplayPolicy.isRepairableReasoningError(e) &&
+                ReasoningReplayPolicy.hasReasoning(filtered)
+            if (!repairable) throw e
+            ReasoningRepairRegistry.markReset(this@LLMProvider, filtered)
+            emitAll(attempt(ReasoningReplayPolicy.stripReasoning(filtered)))
+        } catch (e: LLMError.InvalidApiKey) {
+            if (!refreshAuthAfterUnauthorized()) throw e
+            // [P-23] 401 once: a dynamic-auth provider refreshed its token
+            // above; the retry rebuilds the request through the provider's
+            // normal per-attempt token resolution path.
+            emitAll(attempt(filtered))
+        }
     }
 
     /**

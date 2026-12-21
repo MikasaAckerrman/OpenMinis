@@ -257,7 +257,7 @@ class XAIOAuthManager(context: Context, instanceId: String) : OAuthManager(conte
         resp.close()
         if (code0 !in 200..299) {
             Log.e(TAG, "xAI token exchange failed: $code0 ${OAuthManager.sanitizeBody(body)}")
-            throw Exception("xAI token exchange failed ($code0): $body")
+            throw IllegalStateException("xAI token exchange failed ($code0): " + OAuthManager.sanitizeBody(body))
         }
         val json = JSONObject(body)
         val accessToken = json.optString("access_token", "")
