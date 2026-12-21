@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-20",
+  "updated_at": "2026-12-21",
   "policy": {
     "test_retirement_policy": "Tests are never retired or deleted by age (ZCode retirement policy rejected). Deletion requires an explicit reviewed change with replacement coverage or a documented reason.",
     "orphan_policy": "Every test file must belong to a registered suite root; scripts/check_test_manifest.py fails on any tracked/live test file outside the manifest.",
@@ -15,8 +15,8 @@
       "kind": "kotlin-junit",
       "root": "src/android/app/src/test",
       "glob": "**/*.kt",
-      "files": 384,
-      "tests": 2933,
+      "files": 389,
+      "tests": 2969,
       "execution": "full",
       "ci_job": "JVM unit tests (no APK)",
       "status": "run (full JVM clone unit suite; actual JUnit XML counts are printed by CI and check_test_manifest.py)",
@@ -330,7 +330,7 @@
     "steps": [
       "Build the clone variant only under separate G2/APK approval (never in P-05); do not touch a user's real profile.",
       "Install over an older clone build that has pre-existing sessions, messages and providers; launch the app and wait for the home screen.",
-      "Verify existing sessions/providers are readable after Room migrations AppDatabase v18 / ProviderDatabase v7; open one session and background/foreground the app.",
+      "Verify existing sessions/providers are readable after Room migrations AppDatabase v19 / ProviderDatabase v7; open one session and background/foreground the app.",
       "Check logcat for fatal exceptions or Room schema-validation errors; no credential entry and no provider network call is required."
     ],
     "expected": "App launches, migrations complete, existing rows remain visible, no crash or schema validation error within 5 minutes.",

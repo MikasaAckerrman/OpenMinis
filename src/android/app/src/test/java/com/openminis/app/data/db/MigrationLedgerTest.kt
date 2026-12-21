@@ -70,6 +70,7 @@ class MigrationLedgerTest {
         AppDatabase.MIGRATION_15_16,
         AppDatabase.MIGRATION_16_17,
         AppDatabase.MIGRATION_17_18,
+        AppDatabase.MIGRATION_18_19,
     )
 
     private val providerMigrations: List<Migration> = listOf(
@@ -130,6 +131,6 @@ class MigrationLedgerTest {
     @Test
     fun `provider ledger has all six migrations`() {
         assertEquals(6, MigrationLedger.entries(MigrationLedger.PROVIDER_DATABASE).size)
-        assertEquals(17, MigrationLedger.entries(MigrationLedger.APP_DATABASE).size)
+        assertEquals(18, MigrationLedger.entries(MigrationLedger.APP_DATABASE).size)
     }
 }

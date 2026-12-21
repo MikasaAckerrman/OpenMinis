@@ -324,7 +324,7 @@ class ModelOptionMapsTest {
             ),
         )
         assertEquals(
-            """{"max_tokens":40000,"temperature":1,"thinking":{"budget_tokens":39999,"type":"enabled"}}""",
+            """{"max_tokens":40000,"temperature":1,"thinking":{"budget_tokens":38976,"type":"enabled"}}""",
             applied(
                 ProviderDialect.ANTHROPIC_MESSAGES,
                 "claude-sonnet-4-5",

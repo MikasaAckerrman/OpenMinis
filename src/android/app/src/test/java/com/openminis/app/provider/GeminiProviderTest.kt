@@ -70,6 +70,38 @@ class GeminiProviderTest {
     }
 
     @Test
+    fun `sendMessage parses cached content and thoughts tokens`() = runBlocking {
+        val responseBody = """
+        {
+            "candidates": [{
+                "content": {"parts": [{"text": "ok"}], "role": "model"},
+                "finishReason": "STOP"
+            }],
+            "usageMetadata": {
+                "promptTokenCount": 100,
+                "candidatesTokenCount": 20,
+                "cachedContentTokenCount": 40,
+                "thoughtsTokenCount": 7
+            }
+        }
+        """.trimIndent()
+        server.enqueue(MockResponse().setBody(responseBody))
+        val response = provider.sendMessage(
+            listOf(LLMMessage(LLMMessage.Role.USER, "Hi")),
+            null,
+            1024,
+        )
+        val usage = response.usage ?: error("usage missing")
+        assertEquals(60, usage.inputTokens)
+        assertEquals(20, usage.outputTokens)
+        assertEquals(40, usage.cacheReadInputTokens)
+        assertEquals(7, usage.reasoningTokens)
+        assertEquals(100, usage.latestContextTokens)
+        assertEquals(100, usage.contextTokens)
+        assertEquals(120, usage.totalTokens)
+    }
+
+    @Test
     fun `sendMessage maps STOP to end_turn`() = runBlocking {
         val responseBody = """
         {

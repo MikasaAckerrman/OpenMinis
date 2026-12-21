@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * [P-04] Room migration tests against the exported + historical schema JSON.
  *
  * Runs on the JVM through Robolectric (no device, no APK). Every adjacent
- * migration is validated together with the full 1->18 and 1->7 chains, and the
+ * migration is validated together with the full 1->19 and 1->7 chains, and the
  * full-chain tests pin row preservation across the upgrade.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -39,7 +39,7 @@ class DatabaseMigrationTest {
     )
 
     private companion object {
-        const val APP_VERSION = 18
+        const val APP_VERSION = 19
         const val PROVIDER_VERSION = 7
         val LEGACY_NO_INDEX_VERSIONS = listOf(4, 5)
     }
@@ -62,6 +62,7 @@ class DatabaseMigrationTest {
         AppDatabase.MIGRATION_15_16,
         AppDatabase.MIGRATION_16_17,
         AppDatabase.MIGRATION_17_18,
+        AppDatabase.MIGRATION_18_19,
     )
 
     private val providerMigrations = arrayOf(
@@ -91,8 +92,8 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun `app database migrates 1 to 18 and preserves rows`() {
-        val name = "app-full-1-18.db"
+    fun `app database migrates 1 to 19 and preserves rows`() {
+        val name = "app-full-1-19.db"
         appHelper.createDatabase(name, 1).apply {
             execSQL(
                 "INSERT INTO sessions (id, title, model_id, created_at, updated_at, category) " +
@@ -150,7 +151,7 @@ class DatabaseMigrationTest {
 
         val migrated = appHelper.runMigrationsAndValidate(
             name,
-            APP_VERSION,
+            18,
             true,
             AppDatabase.MIGRATION_17_18,
         )
@@ -166,6 +167,58 @@ class DatabaseMigrationTest {
                 assertEquals("assistant", cursor.getString(0))
                 assertTrue(cursor.getString(1).contains("hi"))
                 assertEquals("think", cursor.getString(2))
+            }
+        migrated.close()
+    }
+
+    @Test
+    fun `app migration 18 to 19 adds usage attempts table and preserves rows`() {
+        val name = "app-18-19.db"
+        appHelper.createDatabase(name, 18).apply {
+            execSQL(
+                "INSERT INTO sessions (id, title, model_id, created_at, updated_at, category, " +
+                    "memory_enabled, edit_count, is_agent_showcase, auto_mode_armed) " +
+                    "VALUES ('s-attempt', 'title', 'model', 10, 20, 'cat', 1, 0, 0, 0)",
+            )
+            execSQL(
+                "INSERT INTO messages (id, session_id, role, parts_json, created_at, " +
+                    "token_usage, sort_order, reasoning_content, stream_interrupt_count) VALUES " +
+                    "('m-attempt', 's-attempt', 'assistant', '[{\"type\":\"text\",\"value\":\"hi\"}]', " +
+                    "30, '{}', 0, 'think', 0)",
+            )
+            close()
+        }
+        val migrated = appHelper.runMigrationsAndValidate(
+            name,
+            APP_VERSION,
+            true,
+            AppDatabase.MIGRATION_18_19,
+        )
+        migrated.execSQL(
+            "INSERT INTO usage_attempts (id, session_id, turn_id, message_id, " +
+                "provider_instance_id, model_id, kind, attempt, outcome, input_tokens, " +
+                "output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, " +
+                "latest_context_tokens, ttft_ms, duration_ms, retry_reason, error_code, " +
+                "error_message, raw_flags, source, created_at) VALUES " +
+                "('u1', 's-attempt', 't1', 'm-attempt', 'inst', 'model', 'main', 1, 'success', " +
+                "60, 10, 40, 5, 7, 105, 120, 500, NULL, NULL, NULL, 'usage-reported', " +
+                "'provider', 100)",
+        )
+        migrated.query(
+            "SELECT input_tokens, cache_read_tokens, reasoning_tokens, latest_context_tokens " +
+                "FROM usage_attempts WHERE id = 'u1'",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(60, cursor.getInt(0))
+            assertEquals(40, cursor.getInt(1))
+            assertEquals(7, cursor.getInt(2))
+            assertEquals(105, cursor.getInt(3))
+        }
+        migrated.query("SELECT role, token_usage FROM messages WHERE id = 'm-attempt'")
+            .use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("assistant", cursor.getString(0))
+                assertEquals("{}", cursor.getString(1))
             }
         migrated.close()
     }

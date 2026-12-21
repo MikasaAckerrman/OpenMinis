@@ -92,6 +92,58 @@ class OpenAIProviderTest {
     }
 
     @Test
+    fun `sendMessage parses reasoning tokens and full normalized context`() = runBlocking {
+        server.enqueue(
+            sse(
+                """{"choices":[{"delta":{"content":"ok"}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,""" +
+                    """"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":40},""" +
+                    """"completion_tokens_details":{"reasoning_tokens":7}}}""",
+            ),
+        )
+        val response = provider.sendMessage(listOf(LLMMessage(LLMMessage.Role.USER, "Hi")), null, 1024)
+        val usage = response.usage ?: error("usage missing")
+        assertEquals(60, usage.inputTokens)
+        assertEquals(20, usage.outputTokens)
+        assertEquals(40, usage.cacheReadInputTokens)
+        assertEquals(7, usage.reasoningTokens)
+        assertEquals(100, usage.latestContextTokens)
+        assertEquals(100, usage.contextTokens)
+        assertEquals(120, usage.totalTokens)
+    }
+
+    @Test
+    fun `streamMessage parses Responses API cache and reasoning usage`() = runBlocking {
+        val responsesProvider = OpenAIProvider(
+            apiKey = "test-key",
+            model = LLMModel.gpt4oMini,
+            basePath = server.url("/").toString().trimEnd('/'),
+            useResponsesAPI = true,
+        )
+        val completed =
+            "{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{" +
+                "\"input_tokens\":100,\"output_tokens\":20," +
+                "\"input_tokens_details\":{\"cached_tokens\":40}," +
+                "\"output_tokens_details\":{\"reasoning_tokens\":7}}}}"
+        server.enqueue(
+            sse(
+                """{"type":"response.output_text.delta","delta":"ok"}""",
+                completed,
+            ),
+        )
+        val chunks = responsesProvider.streamMessage(
+            listOf(LLMMessage(LLMMessage.Role.USER, "Hi")),
+            null,
+            1024,
+        ).toList()
+        val usage = chunks.filterIsInstance<LLMStreamChunk.Usage>().single().usage
+        assertEquals(60, usage.inputTokens)
+        assertEquals(40, usage.cacheReadInputTokens)
+        assertEquals(7, usage.reasoningTokens)
+        assertEquals(100, usage.latestContextTokens)
+    }
+
+    @Test
     fun `sendMessage returns null cacheReadInputTokens when zero`() = runBlocking {
         server.enqueue(
             sse(

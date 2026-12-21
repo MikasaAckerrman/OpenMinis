@@ -104,6 +104,11 @@ class AnthropicProviderTest {
         val response = provider.sendMessage(listOf(LLMMessage(LLMMessage.Role.USER, "Hi")), null, 1024)
         assertEquals(50, response.usage?.cacheCreationInputTokens)
         assertEquals(30, response.usage?.cacheReadInputTokens)
+        // [P-22] full context includes cache read + write; fresh input is 100.
+        assertEquals(100, response.usage?.inputTokens)
+        assertEquals(180, response.usage?.latestContextTokens)
+        assertEquals(180, response.usage?.contextTokens)
+        assertEquals(200, response.usage?.totalTokens)
     }
 
     @Test
@@ -411,18 +416,17 @@ class AnthropicProviderTest {
     // -- Thinking budget (legacy budget_tokens path) --
 
     @Test
-    fun `thinking budget stays strictly below max tokens`() {
-        // Anthropic rejects budget_tokens == max_tokens with a 400. Every level
-        // that would clamp to exactly maxTokens must pull back to maxTokens - 1.
+    fun `thinking budget stays strictly below max tokens and keeps visible answer room`() {
+        // [P-22] Anthropic rejects budget_tokens == max_tokens with a 400, and
+        // the shared preflight margin leaves MIN_VISIBLE_ANSWER_TOKENS for the
+        // actual answer instead of a single token.
         val maxTokens = 40_000
-        // HIGH: min(maxTokens, 65536) == maxTokens here → must be maxTokens-1.
-        assertEquals(maxTokens - 1, AnthropicProvider.thinkingBudget(maxTokens, ThinkingLevel.HIGH))
-        // Top tiers take the full budget → also pulled back by one.
-        for (level in listOf(ThinkingLevel.MAX)) {
+        for (level in listOf(ThinkingLevel.HIGH, ThinkingLevel.MAX)) {
             val budget = AnthropicProvider.thinkingBudget(maxTokens, level)
             assertTrue("$level budget $budget must be < $maxTokens", budget < maxTokens)
-            assertEquals(maxTokens - 1, budget)
+            assertEquals(maxTokens - PreflightMaxOutput.MIN_VISIBLE_ANSWER_TOKENS, budget)
         }
+        assertEquals(0, AnthropicProvider.thinkingBudget(1_024, ThinkingLevel.MAX))
     }
 
     @Test
