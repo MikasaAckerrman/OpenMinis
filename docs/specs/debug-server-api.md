@@ -370,19 +370,29 @@ Get recent LLM API request data (same data as the "Copy Requests" menu in sessio
 
 **Response (default):**
 
-Each entry contains the full request/response round-trip data:
+Each entry contains a sanitized request/response summary (P-23):
 
 ```json
 {
   "count": 3,
   "requests": [
     {
-      "provider": "Anthropic",
+      "provider": "anthropic",
       "timestamp": "2026-03-07T14:30:05.123Z",
       "requestMethod": "POST",
       "requestURL": "https://api.anthropic.com/v1/messages",
       "requestHeaders": { "content-type": "application/json", "anthropic-version": "2023-06-01" },
-      "requestBody": "{...}",
+      "requestBody": {
+        "redacted": true,
+        "bodyChars": 48210,
+        "model": "claude-sonnet-4-5",
+        "stream": true,
+        "itemCount": 12,
+        "toolCount": 7,
+        "hasImages": true,
+        "hasAudio": false,
+        "hasSystem": true
+      },
       "durationMs": 1250,
       "usage": {
         "inputTokens": 512,
@@ -390,25 +400,34 @@ Each entry contains the full request/response round-trip data:
         "cacheCreationTokens": 0,
         "cacheReadTokens": 256
       },
-      "responseStatusCode": 200,
-      "responseHeaders": { "content-type": "text/event-stream", "request-id": "req_..." },
-      "responseBody": "event: message_start\ndata: {...}\n\nevent: content_block_delta\n..."
+      "responseStatusCode": 200
     }
   ]
 }
 ```
 
 Notes:
-- `requestHeaders` excludes `Authorization` and `x-api-key` for security
-- `responseBody` contains accumulated SSE chunks, capped at 64KB
-- `responseHeaders` and `responseBody` are only present for Anthropic requests (captured at URLProtocol level)
+- `requestHeaders` проходит allowlist несекретных заголовков (`accept`,
+  `anthropic-version`, `content-type`, `openai-beta`, `openai-version`,
+  `user-agent`, `x-request-id`), значения дополнительно маскируются;
+  `Authorization`, `x-api-key`, `Cookie` и прочие заголовки не попадают в лог;
+- `requestBody` — структурная сводка JSON (`redacted:true`, `bodyChars`,
+  `model`, `stream`, `itemCount`, `toolCount`, `hasImages`, `hasAudio`,
+  `hasSystem`), а не сырое тело: текст сообщений, tool payload, base64 media и
+  заголовки не сохраняются;
+- `responseBody` — сводка метаданных ошибки (`redacted:true`, `bodyChars`,
+  опционально `errorType`/`errorCode`), сырое тело ответа не сохраняется;
+- `requestURL` очищается от userinfo и credential-query (`key`, `token`,
+  `sig`, …); `responseHeaders`/накопленные SSE-чанки в Android-`LLMRequestLog`
+  не пишутся (iOS-путь с URLProtocol-захватом описан отдельно);
+- release-сборки short-circuit `LLMRequestLog.add` целиком.
 
 **Response (formatted):**
 
 ```json
 {
   "count": 3,
-  "text": "// --- #1 Anthropic 14:30:05 1250ms HTTP 200 | in:512 out:128 cache_read:256 ---\n// POST https://api.anthropic.com/v1/messages\n{...}\n// --- Response (12345 chars) ---\nevent: message_start\n..."
+  "text": "// --- #1 anthropic 14:30:05 1250ms HTTP 200 | in:512 out:128 cache_read:256 ---\n// POST https://api.anthropic.com/v1/messages\n{\"redacted\":true,\"bodyChars\":48210,...}"
 }
 ```
 

@@ -24,6 +24,7 @@
 | [docs/MODEL_DESCRIPTOR.md](MODEL_DESCRIPTOR.md) | immutable model descriptor/capabilities, frozen turn snapshot, pre-executor validation and `/v1/models` baseModel merge (P-20) |
 | [docs/PROVIDER_CONFIG_OPTIONS.md](PROVIDER_CONFIG_OPTIONS.md) | declarative dialect option maps, builtin→fetched→overrides layers, deterministic model selection and PP-005/PP-007 decisions (P-21) |
 | [docs/PROVIDER_USAGE_AND_PREFLIGHT.md](PROVIDER_USAGE_AND_PREFLIGHT.md) | usage/cache normalization, per-attempt ledger, context anchor and preflight max-output policy (P-22) |
+| [docs/PROVIDER_REASONING_AUTH_REDACTION.md](PROVIDER_REASONING_AUTH_REDACTION.md) | structured reasoning replay (signed/redacted/opaque), per-attempt dynamic auth and request-log redaction (P-23) |
 | [deps/ISH_INTEGRATION.md](../deps/ISH_INTEGRATION.md) | заметки интеграции iSH-зависимости |
 
 ## 2. Спецификации поведения
