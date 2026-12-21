@@ -37,4 +37,18 @@ class OAuthLogRedactionTest {
         assertTrue(out.length < 340)
         assertTrue(out.endsWith("…(1000 chars)"))
     }
+
+    @Test
+    fun `p23 non-json credential formats in error bodies are masked too`() {
+        val fakeSk = "sk-" + "abcdef0123456789abcdef"
+        val body =
+            "upstream error Authorization: Bearer abc123def456ghi789 " +
+                "key=$fakeSk " +
+                "jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature1234567890"
+        val out = OAuthManager.sanitizeBody(body, maxLen = 500)
+        assertFalse(out.contains("abc123def456ghi789"))
+        assertFalse(out.contains(fakeSk))
+        assertFalse(out.contains("eyJhbGciOiJIUzI1NiJ9"))
+        assertTrue(out.contains("***"))
+    }
 }
