@@ -80,7 +80,10 @@ object OpenRouterOAuthManager {
                     .appendQueryParameter("code_challenge_method", "S256")
                     .appendQueryParameter("_nc", System.currentTimeMillis().toString()) // cache-bust
                     .build()
-                Log.d(TAG, "Auth URL: $authUrl")
+                Log.d(
+                    TAG,
+                    "Opening authorization URL (challenge length=${challenge.length})",
+                )
 
                 // Open in Chrome Custom Tab (in-app browser, like iOS SFSafariViewController)
                 val customTabsIntent = CustomTabsIntent.Builder()
@@ -114,7 +117,7 @@ object OpenRouterOAuthManager {
         Log.i(TAG, "Logout — cleared API key (instance: $instanceId)")
     }
 
-    private fun generatePKCE(): Pair<String, String> {
+    internal fun generatePKCE(): Pair<String, String> {
         val bytes = ByteArray(96)
         SecureRandom().nextBytes(bytes)
         // Match iOS: standard base64 → manual URL-safe replacement (no padding)
@@ -123,8 +126,13 @@ object OpenRouterOAuthManager {
         val hash = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.UTF_8))
         val challenge = standardBase64ToUrlSafe(hash)
 
-        Log.d(TAG, "PKCE verifier (${verifier.length} chars): ${verifier.take(20)}...")
-        Log.d(TAG, "PKCE challenge (${challenge.length} chars): $challenge")
+        // [P-23-fix] PKCE verifier/challenge are credentials-adjacent secrets:
+        // only lengths are logged, never the values or prefixes.
+        Log.d(
+            TAG,
+            "PKCE generated — verifier length: ${verifier.length}, " +
+                "challenge length: ${challenge.length}",
+        )
 
         return verifier to challenge
     }
@@ -145,37 +153,48 @@ object OpenRouterOAuthManager {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    private fun exchangeCode(code: String, verifier: String): String {
+    private fun exchangeCode(code: String, verifier: String): String =
+        exchangeCodeAt(code, verifier, KEYS_URL)
+
+    /**
+     * [P-23-fix] Exchange the authorization code for an API key. Only lengths
+     * and status are logged — never the code, verifier, request body, response
+     * body or API key; failures never include the response body. Endpoint is a
+     * parameter so the redaction contract is regression-testable.
+     */
+    internal fun exchangeCodeAt(code: String, verifier: String, keysUrl: String): String {
         val body = JSONObject()
         body.put("code", code)
         body.put("code_verifier", verifier)
         body.put("code_challenge_method", "S256")
 
-        Log.d(TAG, "Exchange request body: ${body.toString()}")
-        Log.d(TAG, "Code: $code")
-        Log.d(TAG, "Verifier (${verifier.length} chars): ${verifier.take(20)}...${verifier.takeLast(10)}")
+        Log.d(
+            TAG,
+            "Exchange request prepared — codeLen=${code.length}, verifierLen=${verifier.length}",
+        )
 
         val request = Request.Builder()
-            .url(KEYS_URL)
+            .url(keysUrl)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .header("Content-Type", "application/json")
             .header("HTTP-Referer", "https://github.com/OpenMinis/OpenMinis")
             .header("X-Title", "Minis App")
             .build()
 
-        val response = client.newCall(request).execute()
-        val responseBody = response.body?.string() ?: ""
-        Log.i(TAG, "Response status: ${response.code}")
-        // [T-android-oauth-log-redaction] SUCCESS body carries the live API key
-        // — never log its content, only the size.
-        Log.d(TAG, "Response body received (len=${responseBody.length})")
+        return client.newCall(request).execute().use { response ->
+            val responseBody = response.body?.string() ?: ""
+            Log.i(TAG, "Response status: ${response.code}")
+            // [T-android-oauth-log-redaction] SUCCESS body carries the live API
+            // key — never log its content, only the size.
+            Log.d(TAG, "Response body received (len=${responseBody.length})")
 
-        if (!response.isSuccessful) {
-            throw Exception("OpenRouter key exchange failed (${response.code}): $responseBody")
+            if (!response.isSuccessful) {
+                error("OpenRouter key exchange failed (${response.code})")
+            }
+
+            val json = JSONObject(responseBody)
+            json.getString("key")
         }
-
-        val json = JSONObject(responseBody)
-        return json.getString("key")
     }
 
     // base64UrlEncode removed — use standardBase64ToUrlSafe to match iOS encoding exactly

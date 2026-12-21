@@ -4,7 +4,15 @@ sealed class LLMError(message: String, cause: Throwable? = null) : Exception(mes
     /** [P-28] Stable closed failure code for retry/fallback/UI decisions. */
     abstract val code: LLMFailureCode
 
-    class InvalidApiKey(val detail: String = "") : LLMError(
+    class InvalidApiKey(
+        val detail: String = "",
+        /**
+         * [P-23] Credential actually sent by the failed request attempt. Used
+         * only to correlate a 401 with the rotation that already replaced it;
+         * never included in [message] or logs.
+         */
+        internal val rejectedToken: String? = null,
+    ) : LLMError(
         if (detail.isBlank()) "Invalid API key" else "Invalid API key: $detail",
     ) {
         override val code: LLMFailureCode = LLMFailureCode.INVALID_API_KEY

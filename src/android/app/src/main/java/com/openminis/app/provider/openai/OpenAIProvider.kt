@@ -107,8 +107,8 @@ class OpenAIProvider private constructor(
 
     override val streamHandlesRepairRetries: Boolean get() = true
 
-    override suspend fun refreshAuthAfterUnauthorized(): Boolean =
-        dynamicAuth?.refreshAfterUnauthorized() != null
+    override suspend fun refreshAuthAfterUnauthorized(rejectedToken: String): Boolean =
+        dynamicAuth?.refreshAfterUnauthorized(rejectedToken) != null
     override val modelSnapshot = com.openminis.app.provider.ModelSnapshot.capture(model)
     // [LlmDispatchGate] throttle key: pace by endpoint host so sessions sharing
     // a provider self-limit against its RPM window; different hosts stay
@@ -684,7 +684,8 @@ class OpenAIProvider private constructor(
             }
             BodyNative.logSummary(bodyStats, model.id)
         }
-        val request = buildRequest(bodyStr)
+        val requestToken = getToken()
+        val request = buildRequest(bodyStr, requestToken)
         // [W1-headermap-lazy] The map's only consumers (LLMRequestLog entries)
         // live inside BuildConfig.DEBUG blocks — build on demand instead of
         // allocating per request in release.
@@ -712,7 +713,8 @@ class OpenAIProvider private constructor(
             val hasSystem = body.has("instructions") || systemPrompt != null
             com.openminis.app.logging.AppLogger.info(
                 "OpenAIProvider",
-                "[T321] → REQ url=${request.url} model=${model.id} stream=${body.optBoolean("stream", false)} " +
+                "[T321] → REQ url=${RequestLogRedaction.sanitizeUrl(request.url.toString())} " +
+                    "model=${model.id} stream=${body.optBoolean("stream", false)} " +
                     "headerKeys=${request.headers.names()} authPresent=$authPresent " +
                     "messages=$msgsLen tools=$toolsLen temp=$temp maxTokens=$maxTok hasSystem=$hasSystem " +
                     "useResponsesAPI=${!usesChatCompletionsAPI} bodyLen=${bodyStr.length} " +
@@ -820,7 +822,7 @@ class OpenAIProvider private constructor(
                     )
                 )
             }
-            throw mapHttpError(response.code, errorBody, response.header("Retry-After"))
+            throw mapHttpError(response.code, errorBody, response.header("Retry-After"), requestToken)
         }
         if (com.openminis.app.BuildConfig.DEBUG) {
             com.openminis.app.debug.LLMRequestLog.add(
@@ -1262,7 +1264,7 @@ class OpenAIProvider private constructor(
                     if (inlineError != null) {
                         val code = inlineError.optInt("code", 0)
                         val msg = inlineError.optString("message", "Unknown SSE error")
-                        val err = mapHttpError(code, event.toString())
+                        val err = mapHttpError(code, event.toString(), requestToken = requestToken)
                         throw err
                     }
                     val choices = event.optJSONArray("choices")
@@ -1686,7 +1688,7 @@ class OpenAIProvider private constructor(
                     "[ModelUseRoute] images/generations HTTP $statusCode summary=" +
                         RequestLogRedaction.summarizeResponseBody(responseBody),
                 )
-                throw mapHttpError(statusCode, responseBody, retryAfter)
+                throw mapHttpError(statusCode, responseBody, retryAfter, token)
             }
 
             val json = try {
@@ -2252,9 +2254,7 @@ class OpenAIProvider private constructor(
      * the OAuth byte build, and the OkHttp RequestBody. Per-call peak heap
      * dropped by ~2× the body size (often tens of MB on long agent loops).
      */
-    private suspend fun buildRequest(bodyStr: String): Request {
-        val token = getToken()
-
+    private suspend fun buildRequest(bodyStr: String, token: String): Request {
         if (isOAuth && !forceChatCompletions) {
             // Codex OAuth — use ChatGPT backend Responses API
             // Use MediaType without charset — ChatGPT backend rejects "application/json; charset=utf-8"
@@ -3046,7 +3046,12 @@ class OpenAIProvider private constructor(
         )
     }
 
-    private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError {
+    private fun mapHttpError(
+        statusCode: Int,
+        body: String,
+        retryAfterHeader: String? = null,
+        requestToken: String? = null,
+    ): LLMError {
         if (statusCode == 401 || statusCode == 403) {
             // Relays answer 403 for BOTH "credential rejected" and "balance
             // too low to pre-charge this request"; only the body separates
@@ -3067,7 +3072,7 @@ class OpenAIProvider private constructor(
                         com.openminis.app.provider.GatewayDowntimeDetection.describe(body)
                 )
             }
-            return LLMError.InvalidApiKey()
+            return LLMError.InvalidApiKey(rejectedToken = requestToken)
         }
         if (statusCode == 429) {
             return LLMError.RateLimited(
@@ -3075,15 +3080,17 @@ class OpenAIProvider private constructor(
             )
         }
 
+        val redactSecrets = listOfNotNull(requestToken)
         val message = try {
             val json = JSONObject(body)
             val error = json.optJSONObject("error")
             val errorMessage = com.openminis.app.logging.SecretRedaction.mask(
                 error?.safeOptString("message", "") ?: body,
+                redactSecrets,
             )
             "[$statusCode] $errorMessage"
         } catch (_: Exception) {
-            "HTTP $statusCode: ${com.openminis.app.logging.SecretRedaction.mask(body.take(500))}"
+            "HTTP $statusCode: ${com.openminis.app.logging.SecretRedaction.mask(body.take(500), redactSecrets)}"
         }
 
         val transientCodes = setOf(500, 502, 503, 504, 529)

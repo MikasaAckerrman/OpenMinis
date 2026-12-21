@@ -286,7 +286,7 @@
     <ID>CyclomaticComplexMethod:OpenAIProvider.kt$OpenAIProvider$private fun detectImageMime(data: ByteArray): String</ID>
     <ID>CyclomaticComplexMethod:OpenAIProvider.kt$OpenAIProvider$private fun globallyDedupeToolCallIds(messagesArray: JSONArray)</ID>
     <ID>CyclomaticComplexMethod:OpenAIProvider.kt$OpenAIProvider$private fun injectThinkingParams(body: JSONObject, level: ThinkingLevel, maxTokens: Int)</ID>
-    <ID>CyclomaticComplexMethod:OpenAIProvider.kt$OpenAIProvider$private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError</ID>
+    <ID>CyclomaticComplexMethod:OpenAIProvider.kt$OpenAIProvider$private fun mapHttpError( statusCode: Int, body: String, retryAfterHeader: String? = null, requestToken: String? = null, ): LLMError</ID>
     <ID>CyclomaticComplexMethod:OpenAIProvider.kt$OpenAIProvider$private fun parseImageGenerationsResult(json: JSONObject): LLMResponse</ID>
     <ID>CyclomaticComplexMethod:OpenAIProvider.kt$OpenAIProvider$private fun rawStreamMessage( messages: List&lt;LLMMessage&gt;, systemPrompt: String?, maxTokens: Int, temperature: Double?, imageParts: List&lt;LLMMessage.ImagePart&gt;, tools: List&lt;AgentToolDefinition&gt;, thinkingLevel: ThinkingLevel, ): Flow&lt;LLMStreamChunk&gt;</ID>
     <ID>CyclomaticComplexMethod:OpenAIProvider.kt$OpenAIProvider$private suspend fun handleCodexImageStream( reader: BufferedReader, emit: (LLMStreamChunk) -&gt; Unit, )</ID>
@@ -5341,7 +5341,7 @@
     <ID>ReturnCount:AnthropicModelsCache.kt$AnthropicModelsCache$fun load(context: Context, credential: String): List&lt;LLMModel&gt;?</ID>
     <ID>ReturnCount:AnthropicProvider.kt$AnthropicProvider$internal fun resolveSystemPrompt(userPrompt: String?): JSONArray?</ID>
     <ID>ReturnCount:AnthropicProvider.kt$AnthropicProvider$private fun mapError(error: Throwable): LLMError</ID>
-    <ID>ReturnCount:AnthropicProvider.kt$AnthropicProvider$private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError</ID>
+    <ID>ReturnCount:AnthropicProvider.kt$AnthropicProvider$private fun mapHttpError( statusCode: Int, body: String, retryAfterHeader: String? = null, requestToken: String? = null, ): LLMError</ID>
     <ID>ReturnCount:AnthropicProvider.kt$AnthropicProvider.Companion$private fun parseClaudeVersion(modelId: String): Pair&lt;Int, Int&gt;?</ID>
     <ID>ReturnCount:AppIconRepository.kt$AppIconRepository$fun apply(context: Context, target: Variant): Boolean</ID>
     <ID>ReturnCount:AppLogger.kt$AppLogger$fun listLogFileMetas(prefix: String, limit: Int): List&lt;LogFileMeta&gt;</ID>
@@ -5563,7 +5563,7 @@
     <ID>ReturnCount:GeminiProvider.kt$GeminiProvider$private fun extractInlineMedia(json: JSONObject): List&lt;LLMMediaAttachment&gt;</ID>
     <ID>ReturnCount:GeminiProvider.kt$GeminiProvider$private fun extractTextAndThinking(json: JSONObject): Pair&lt;String, String&gt;</ID>
     <ID>ReturnCount:GeminiProvider.kt$GeminiProvider$private fun mapError(error: Throwable): LLMError</ID>
-    <ID>ReturnCount:GeminiProvider.kt$GeminiProvider$private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError</ID>
+    <ID>ReturnCount:GeminiProvider.kt$GeminiProvider$private fun mapHttpError( statusCode: Int, body: String, retryAfterHeader: String? = null, requestToken: String? = null, ): LLMError</ID>
     <ID>ReturnCount:GoogleAuthRouter.kt$GoogleAuthRouter$fun shouldRouteExternally(url: String?): Boolean</ID>
     <ID>ReturnCount:HandoffValidator.kt$HandoffValidator$fun parseHandoff(text: String): Handoff?</ID>
     <ID>ReturnCount:HandoffValidator.kt$HandoffValidator$fun validateResponse(text: String): ValidationResult</ID>
@@ -5693,7 +5693,7 @@
     <ID>ReturnCount:OpenAIProvider.kt$OpenAIProvider$private fun extractThinkTags(text: String, st: ThinkTagState): ThinkExtractResult</ID>
     <ID>ReturnCount:OpenAIProvider.kt$OpenAIProvider$private fun injectThinkingParams(body: JSONObject, level: ThinkingLevel, maxTokens: Int)</ID>
     <ID>ReturnCount:OpenAIProvider.kt$OpenAIProvider$private fun mapError(error: Throwable): LLMError</ID>
-    <ID>ReturnCount:OpenAIProvider.kt$OpenAIProvider$private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError</ID>
+    <ID>ReturnCount:OpenAIProvider.kt$OpenAIProvider$private fun mapHttpError( statusCode: Int, body: String, retryAfterHeader: String? = null, requestToken: String? = null, ): LLMError</ID>
     <ID>ReturnCount:OpenOffloadHandler.kt$OpenOffloadHandler$override fun handle(request: NativeOffloadRequest): NativeOffloadResult</ID>
     <ID>ReturnCount:PRootKernel.kt$PRootKernel$fun isLinuxPathUnderReadOnlyMount(linuxPath: String): Boolean</ID>
     <ID>ReturnCount:PRootKernel.kt$PRootKernel$fun resolveHostPath(linuxPath: String): File?</ID>

@@ -96,9 +96,11 @@ interface LLMProvider {
     /**
      * [P-23] Provider-side per-attempt auth hook. Providers backed by a
      * [DynamicAuth] override this to rotate the credential once after an
-     * InvalidApiKey (401/403) result. Default: no dynamic credential.
+     * InvalidApiKey (401/403) result. [rejectedToken] is the credential that
+     * the failed attempt actually sent, so a late 401 reuses an already
+     * rotated replacement instead of forcing a second refresh.
      */
-    suspend fun refreshAuthAfterUnauthorized(): Boolean = false
+    suspend fun refreshAuthAfterUnauthorized(rejectedToken: String): Boolean = false
 
     suspend fun sendMessage(
         messages: List<LLMMessage>,
@@ -132,7 +134,9 @@ interface LLMProvider {
                 systemPrompt, maxTokens, temperature, imageParts, tools, clamped,
             )
         } catch (e: LLMError.InvalidApiKey) {
-            val refreshed = !streamHandlesRepairRetries && refreshAuthAfterUnauthorized()
+            val rejected = e.rejectedToken
+            val refreshed = rejected != null && !streamHandlesRepairRetries &&
+                refreshAuthAfterUnauthorized(rejected)
             if (!refreshed) throw e
             sendMessageClamped(
                 filtered, systemPrompt, maxTokens, temperature, imageParts, tools, clamped,
@@ -188,7 +192,8 @@ interface LLMProvider {
             ReasoningRepairRegistry.markReset(this@LLMProvider, filtered)
             emitAll(attempt(ReasoningReplayPolicy.stripReasoning(filtered)))
         } catch (e: LLMError.InvalidApiKey) {
-            if (!refreshAuthAfterUnauthorized()) throw e
+            val rejected = e.rejectedToken
+            if (rejected == null || !refreshAuthAfterUnauthorized(rejected)) throw e
             // [P-23] 401 once: a dynamic-auth provider refreshed its token
             // above; the retry rebuilds the request through the provider's
             // normal per-attempt token resolution path.

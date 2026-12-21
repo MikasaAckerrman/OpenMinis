@@ -60,8 +60,8 @@ class AnthropicProvider(
 ) : LLMProvider {
     override val name = "Anthropic"
 
-    override suspend fun refreshAuthAfterUnauthorized(): Boolean =
-        dynamicAuth?.refreshAfterUnauthorized() != null
+    override suspend fun refreshAuthAfterUnauthorized(rejectedToken: String): Boolean =
+        dynamicAuth?.refreshAfterUnauthorized(rejectedToken) != null
 
     private suspend fun resolveRequestToken(): String =
         dynamicAuth?.currentToken()?.value ?: apiKey
@@ -139,7 +139,7 @@ class AnthropicProvider(
         val responseBody = client.newCall(request).execute().use { response ->
             val text = response.body?.string() ?: ""
             if (!response.isSuccessful) {
-                throw mapHttpError(response.code, text, response.header("Retry-After"))
+                throw mapHttpError(response.code, text, response.header("Retry-After"), token)
             }
             text
         }
@@ -262,7 +262,7 @@ class AnthropicProvider(
                 "Stream failed: ${response.code} isOAuth=$isOAuth " +
                     "bodySummary=${RequestLogRedaction.summarizeResponseBody(errorBody, listOf(token))}",
             )
-            throw mapHttpError(response.code, errorBody, response.header("Retry-After"))
+            throw mapHttpError(response.code, errorBody, response.header("Retry-After"), token)
         }
 
         // Log successful request (debug builds only — see above)
@@ -749,13 +749,6 @@ class AnthropicProvider(
                     AnthropicReasoningSupport.appendReasoningBlocks(
                         contentArray, msg, model.id, echoThinking,
                     )
-                    if (contentArray.length() == 0 &&
-                        (msg.reasoningBlocks.isNotEmpty() || !msg.reasoningContent.isNullOrEmpty())
-                    ) {
-                        // [P-23] All reasoning was stripped (cross-model or
-                        // repair); keep the assistant turn non-empty.
-                        AnthropicReasoningSupport.appendThinkingRemovedPlaceholder(contentArray)
-                    }
                 }
                 for (part in msg.contentParts) {
                     when (part) {
@@ -822,6 +815,14 @@ class AnthropicProvider(
                                 })
                             })
                         }
+                    }
+                }
+                if (msg.role == LLMMessage.Role.ASSISTANT && contentArray.length() == 0) {
+                    if (msg.reasoningBlocks.isNotEmpty() || !msg.reasoningContent.isNullOrEmpty()) {
+                        // [P-23] Reasoning was stripped and no visible content
+                        // remains; emit a placeholder so the assistant turn
+                        // stays non-empty. Never prepend it to real content.
+                        AnthropicReasoningSupport.appendThinkingRemovedPlaceholder(contentArray)
                     }
                 }
                 obj.put("content", contentArray)
@@ -1224,7 +1225,12 @@ class AnthropicProvider(
         )
     }
 
-    private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError {
+    private fun mapHttpError(
+        statusCode: Int,
+        body: String,
+        retryAfterHeader: String? = null,
+        requestToken: String? = null,
+    ): LLMError {
         if (statusCode == 401 || statusCode == 403) {
             // See QuotaErrorDetection: 403 covers both auth failure and
             // balance-too-low pre-charge rejection on relay gateways.
@@ -1244,7 +1250,7 @@ class AnthropicProvider(
                         com.openminis.app.provider.GatewayDowntimeDetection.describe(body)
                 )
             }
-            return LLMError.InvalidApiKey()
+            return LLMError.InvalidApiKey(rejectedToken = requestToken)
         }
         if (statusCode == 429) {
             return LLMError.RateLimited(
@@ -1252,16 +1258,18 @@ class AnthropicProvider(
             )
         }
 
+        val redactSecrets = listOfNotNull(requestToken)
         val message = try {
             val json = JSONObject(body)
             val error = json.optJSONObject("error")
             val errorType = error?.safeOptString("type", "") ?: "error"
             val errorMessage = com.openminis.app.logging.SecretRedaction.mask(
                 error?.safeOptString("message", "") ?: body,
+                redactSecrets,
             )
             "[$errorType] $errorMessage"
         } catch (_: Exception) {
-            "HTTP $statusCode: ${com.openminis.app.logging.SecretRedaction.mask(body.take(500))}"
+            "HTTP $statusCode: ${com.openminis.app.logging.SecretRedaction.mask(body.take(500), redactSecrets)}"
         }
 
         val transientCodes = setOf(500, 502, 503, 504, 529)

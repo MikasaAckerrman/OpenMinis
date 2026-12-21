@@ -73,11 +73,23 @@ class GeminiProvider(
 ) : LLMProvider {
     override val name = "Google"
 
-    override suspend fun refreshAuthAfterUnauthorized(): Boolean =
-        dynamicAuth?.refreshAfterUnauthorized() != null
+    override suspend fun refreshAuthAfterUnauthorized(rejectedToken: String): Boolean =
+        dynamicAuth?.refreshAfterUnauthorized(rejectedToken) != null
 
     private suspend fun resolveRequestToken(): String =
         dynamicAuth?.currentToken()?.value ?: apiKey
+
+    /**
+     * [P-23] OAuth credentials use `Authorization: Bearer` (matching
+     * GeminiModelsApi); static API keys use `x-goog-api-key`. Never send an
+     * OAuth bearer in the API-key header.
+     */
+    private fun Request.Builder.applyGeminiAuth(token: String): Request.Builder =
+        if (dynamicAuth != null) {
+            header("Authorization", "Bearer $token")
+        } else {
+            header("x-goog-api-key", token)
+        }
 
     // [P-20] Frozen model snapshot bound at construction.
     override val modelSnapshot: ModelSnapshot = ModelSnapshot.capture(model)
@@ -127,7 +139,7 @@ class GeminiProvider(
             // the query string: a URL ends up in the provider's access logs,
             // in any proxy's logs, and in every error message that prints
             // the request.
-            .header("x-goog-api-key", token)
+            .applyGeminiAuth(token)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             // [T-android-default-ua] Brand the outbound UA so server logs
             // can trace the request back to the Minis build. Gemini has no
@@ -144,7 +156,7 @@ class GeminiProvider(
         val responseBody = client.newCall(request).execute().use { response ->
             val text = response.body?.string() ?: ""
             if (!response.isSuccessful) {
-                throw mapHttpError(response.code, text, response.header("Retry-After"))
+                throw mapHttpError(response.code, text, response.header("Retry-After"), token)
             }
             text
         }
@@ -185,8 +197,8 @@ class GeminiProvider(
         val request = Request.Builder()
             .url(url)
             // [T-provider-secret-in-url] Same reasoning as the non-streaming
-            // branch: the key is a header, never part of the URL.
-            .header("x-goog-api-key", token)
+            // branch: the credential is a header, never part of the URL.
+            .applyGeminiAuth(token)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             // [T-android-default-ua] same intent as the non-streaming
             // branch above — brand outbound requests with Minis/<version>.
@@ -247,7 +259,7 @@ class GeminiProvider(
         if (!response.isSuccessful) {
             val errorBody = response.body?.string() ?: ""
             response.close()
-            throw mapHttpError(response.code, errorBody, response.header("Retry-After"))
+            throw mapHttpError(response.code, errorBody, response.header("Retry-After"), token)
         }
 
         val reader = BufferedReader(InputStreamReader(response.body!!.byteStream()))
@@ -584,7 +596,12 @@ class GeminiProvider(
         )
     }
 
-    private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError {
+    private fun mapHttpError(
+        statusCode: Int,
+        body: String,
+        retryAfterHeader: String? = null,
+        requestToken: String? = null,
+    ): LLMError {
         if (statusCode == 401 || statusCode == 403) {
             // See QuotaErrorDetection: 403 covers both auth failure and
             // balance-too-low pre-charge rejection on relay gateways.
@@ -603,7 +620,7 @@ class GeminiProvider(
                         com.openminis.app.provider.GatewayDowntimeDetection.describe(body)
                 )
             }
-            return LLMError.InvalidApiKey()
+            return LLMError.InvalidApiKey(rejectedToken = requestToken)
         }
         if (statusCode == 429) {
             return LLMError.RateLimited(
@@ -611,7 +628,7 @@ class GeminiProvider(
             )
         }
         val message = "Gemini API error $statusCode: " +
-            com.openminis.app.logging.SecretRedaction.mask(body.take(200))
+            com.openminis.app.logging.SecretRedaction.mask(body.take(200), listOfNotNull(requestToken))
         val transientCodes = setOf(500, 502, 503, 504, 529)
         if (statusCode in transientCodes) {
             if (com.openminis.app.provider.ContentFilterDetection

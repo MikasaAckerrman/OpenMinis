@@ -57,25 +57,27 @@ class DynamicAuth(
     }
 
     /**
-     * Refresh once after a rejected token. Returns null when the source has no
-     * replacement (or returns the same rejected token), which the caller turns
-     * into InvalidApiKey instead of retrying forever.
+     * Refresh once after a rejected token. [rejectedToken] is the credential
+     * the failed attempt actually sent; if another attempt already rotated it
+     * (cached differs), this returns the replacement without a second refresh.
+     * Returns null when the source has no replacement (or returns the same
+     * rejected token), which the caller turns into InvalidApiKey instead of
+     * retrying forever.
      */
-    suspend fun refreshAfterUnauthorized(): AuthToken? {
-        // Snapshot BEFORE waiting on the mutex: a parallel attempt may have
-        // already rotated while this coroutine was queued.
-        val rejected = cached?.value
+    suspend fun refreshAfterUnauthorized(rejectedToken: String): AuthToken? {
+        val snapshot = cached
+        if (snapshot != null && snapshot.value != rejectedToken) return snapshot
         return refreshMutex.withLock {
             val current = cached
-            if (rejected != null && current != null && current.value != rejected) {
+            if (current != null && current.value != rejectedToken) {
                 return@withLock current
             }
             forcedRefreshes += 1
-            val fresh = source.resolve(forceRefresh = true, rejectedToken = rejected)
+            val fresh = source.resolve(forceRefresh = true, rejectedToken = rejectedToken)
                 ?: return@withLock null
             if (fresh.value.isBlank()) return@withLock null
             val validated = validate(fresh)
-            if (rejected != null && validated.value == rejected) {
+            if (validated.value == rejectedToken) {
                 return@withLock null
             }
             validated
