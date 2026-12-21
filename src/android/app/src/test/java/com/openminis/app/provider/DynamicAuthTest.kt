@@ -57,7 +57,7 @@ class DynamicAuthTest {
         assertEquals("old", dynamic.currentToken().value)
         val jobs = List(6) {
             async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-                dynamic.refreshAfterUnauthorized()?.value
+                dynamic.refreshAfterUnauthorized("old")?.value
             }
         }
         gate.complete(Unit)
@@ -71,18 +71,41 @@ class DynamicAuthTest {
     fun `same rejected token is treated as failure and never retried forever`() = runBlocking {
         val dynamic = DynamicAuth("s", "f") { _, rejected -> AuthToken(rejected ?: "old", "f", "s") }
         assertEquals("old", dynamic.currentToken().value)
-        assertNull(dynamic.refreshAfterUnauthorized())
+        assertNull(dynamic.refreshAfterUnauthorized("old"))
         assertEquals(1, dynamic.refreshAttempts())
         // A second failed refresh is still bounded: one call per 401, never a loop.
-        assertNull(dynamic.refreshAfterUnauthorized())
+        assertNull(dynamic.refreshAfterUnauthorized("old"))
         assertEquals(2, dynamic.refreshAttempts())
+    }
+
+    @Test
+    fun `late 401 with old rejected token reuses already rotated token`() = runBlocking {
+        var current = "old"
+        var forceCalls = 0
+        val dynamic = DynamicAuth("s", "f") { forceRefresh, rejected ->
+            if (forceRefresh) {
+                forceCalls++
+                if (rejected == current) current = "new"
+            }
+            AuthToken(current, "f", "s")
+        }
+        // Attempt A and attempt B both resolved the old token.
+        assertEquals("old", dynamic.currentToken().value)
+        assertEquals("old", dynamic.currentToken().value)
+        // A's 401 rotates once.
+        assertEquals("new", dynamic.refreshAfterUnauthorized("old")?.value)
+        // B's late 401 reports the token it actually used (old), not the
+        // cached replacement: no second refresh, B receives the new token.
+        assertEquals("new", dynamic.refreshAfterUnauthorized("old")?.value)
+        assertEquals(1, forceCalls)
+        assertEquals(1, dynamic.refreshAttempts())
     }
 
     @Test
     fun `missing source token fails closed`() {
         val dynamic = DynamicAuth("s", "f") { _, _ -> null }
         assertInvalidApiKey { runBlocking { dynamic.currentToken() } }
-        assertNull(runBlocking { dynamic.refreshAfterUnauthorized() })
+        assertNull(runBlocking { dynamic.refreshAfterUnauthorized("old") })
     }
 
     @Test
@@ -93,7 +116,7 @@ class DynamicAuthTest {
             if (forceRefresh) AuthToken("fresh", "f", "wrong-scope") else AuthToken("old", "f", "s")
         }
         assertEquals("old", dynamic.currentToken().value)
-        assertInvalidApiKey { runBlocking { dynamic.refreshAfterUnauthorized() } }
+        assertInvalidApiKey { runBlocking { dynamic.refreshAfterUnauthorized("old") } }
         assertTrue(force)
     }
 

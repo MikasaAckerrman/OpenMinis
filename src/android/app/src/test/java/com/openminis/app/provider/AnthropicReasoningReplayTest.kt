@@ -1,5 +1,6 @@
 package com.openminis.app.provider
 
+import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.LLMStreamChunk
@@ -198,6 +199,64 @@ class AnthropicReasoningReplayTest {
         }
         assertEquals("text", content.getJSONObject(0).getString("type"))
         assertEquals("Answer", content.getJSONObject(0).getString("text"))
+    }
+
+    @Test
+    fun `contentParts legacy reasoning never gets a leading placeholder`() = runBlocking {
+        val history = listOf(
+            LLMMessage(LLMMessage.Role.USER, "hi"),
+            LLMMessage(
+                role = LLMMessage.Role.ASSISTANT,
+                content = "Answer",
+                contentParts = listOf(
+                    AgentContentPart.Text("Answer"),
+                    AgentContentPart.ToolUse("call_1", "read_file", JSONObject()),
+                ),
+                reasoningContent = "legacy reasoning",
+            ),
+            LLMMessage(LLMMessage.Role.USER, "next"),
+        )
+        server.enqueue(jsonOk())
+        provider().sendMessage(history, null, 1024)
+
+        val content = assistantContent(JSONObject(server.takeRequest().body.readUtf8()))
+        assertEquals(2, content.length())
+        assertEquals("text", content.getJSONObject(0).getString("type"))
+        assertEquals("Answer", content.getJSONObject(0).getString("text"))
+        assertEquals("tool_use", content.getJSONObject(1).getString("type"))
+        assertEquals("call_1", content.getJSONObject(1).getString("id"))
+        assertFalse(content.toString().contains("[Thinking removed]"))
+    }
+
+    @Test
+    fun `contentParts foreign reasoning blocks never get a leading placeholder`() = runBlocking {
+        val foreign = ReasoningBlock.Thinking(
+            text = "foreign",
+            signature = "SIG-FOREIGN",
+            provider = ReasoningProviders.ANTHROPIC,
+            modelId = "claude-sonnet-4-6",
+        )
+        val history = listOf(
+            LLMMessage(LLMMessage.Role.USER, "hi"),
+            LLMMessage(
+                role = LLMMessage.Role.ASSISTANT,
+                content = "",
+                contentParts = listOf(
+                    AgentContentPart.ToolUse("call_2", "write_file", JSONObject().put("path", "a")),
+                ),
+                reasoningBlocks = listOf(foreign),
+            ),
+            LLMMessage(LLMMessage.Role.USER, "next"),
+        )
+        server.enqueue(jsonOk())
+        provider().sendMessage(history, null, 1024)
+
+        val content = assistantContent(JSONObject(server.takeRequest().body.readUtf8()))
+        assertEquals(1, content.length())
+        assertEquals("tool_use", content.getJSONObject(0).getString("type"))
+        assertEquals("call_2", content.getJSONObject(0).getString("id"))
+        assertFalse(content.toString().contains("[Thinking removed]"))
+        assertFalse(content.toString().contains("SIG-FOREIGN"))
     }
 
     @Test
