@@ -1,6 +1,10 @@
 package com.openminis.app.data
 
 import android.graphics.BitmapFactory
+import java.security.MessageDigest
+import java.security.NoSuchAlgorithmException
+import java.util.Base64
+import java.util.LinkedHashMap
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -37,6 +41,34 @@ object BPETokenizer {
     private const val IMAGE_MAX_EDGE = 2048
     private const val IMAGE_MIN_TOKENS = 85
     private const val IMAGE_FAILURE_FALLBACK = 1000
+    private const val IMAGE_CACHE_MAX_ENTRIES = 64
+    private const val IMAGE_CACHE_INITIAL_CAPACITY = 16
+    private const val IMAGE_CACHE_LOAD_FACTOR = 0.75f
+
+    /** Decoded dimensions + token count; bounded LRU keeps repeated history counts cheap. */
+    internal data class ImageMetrics(val width: Int, val height: Int, val tokens: Int)
+
+    private data class ImageCacheKey(val byteLength: Int, val sha256: String)
+
+    private val imageCache = object : LinkedHashMap<ImageCacheKey, ImageMetrics>(
+        IMAGE_CACHE_INITIAL_CAPACITY,
+        IMAGE_CACHE_LOAD_FACTOR,
+        true,
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<ImageCacheKey, ImageMetrics>?,
+        ): Boolean = size > IMAGE_CACHE_MAX_ENTRIES
+    }
+
+    /** Test seam: replace BitmapFactory bounds decoding without Android graphics. */
+    @Volatile
+    internal var imageBoundsDecoderForTest: ((ByteArray) -> Pair<Int, Int>)? = null
+
+    internal fun resetImageCacheForTest() {
+        synchronized(imageCache) { imageCache.clear() }
+    }
+
+    internal fun imageCacheSizeForTest(): Int = synchronized(imageCache) { imageCache.size }
 
     /**
      * Count tokens in [text] using the codepoint heuristic. Returns 0 for
@@ -51,14 +83,49 @@ object BPETokenizer {
      * Approximate token count for an image payload. Matches iOS heuristic:
      * scale long-edge to 2048px, grid at 32×32, min 85 tokens, return 1000
      * if decoding fails (i.e. treat as a costly opaque blob).
+     *
+     * [P-45c] Results (dimensions + tokens) are cached in a bounded LRU keyed
+     * by byte length + SHA-256 of the bytes, so recounting history does not
+     * re-run BitmapFactory bounds decoding for every unchanged image. The
+     * formula and failure fallback are unchanged.
      */
     fun countImageTokens(data: ByteArray): Int {
         if (data.isEmpty()) return 0
+        val key = imageCacheKey(data)
+        val cached = key?.let { k -> synchronized(imageCache) { imageCache[k] } }
+        val metrics = cached ?: measureImage(data).also { m ->
+            if (key != null) synchronized(imageCache) { imageCache[key] = m }
+        }
+        return metrics.tokens
+    }
+
+    private fun imageCacheKey(data: ByteArray): ImageCacheKey? = try {
+        val digest = MessageDigest.getInstance("SHA-256").digest(data)
+        ImageCacheKey(data.size, Base64.getEncoder().encodeToString(digest))
+    } catch (_: NoSuchAlgorithmException) {
+        null
+    }
+
+    private fun measureImage(data: ByteArray): ImageMetrics {
+        val (width, height) = decodeBounds(data)
+        val tokens = if (width <= 0 || height <= 0) {
+            IMAGE_FAILURE_FALLBACK
+        } else {
+            imageTokensForBounds(width, height)
+        }
+        return ImageMetrics(width.coerceAtLeast(0), height.coerceAtLeast(0), tokens)
+    }
+
+    private fun decodeBounds(data: ByteArray): Pair<Int, Int> {
+        imageBoundsDecoderForTest?.let { return it(data) }
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, opts)
-        val w = opts.outWidth.toFloat()
-        val h = opts.outHeight.toFloat()
-        if (w <= 0f || h <= 0f) return IMAGE_FAILURE_FALLBACK
+        return opts.outWidth to opts.outHeight
+    }
+
+    private fun imageTokensForBounds(width: Int, height: Int): Int {
+        val w = width.toFloat()
+        val h = height.toFloat()
         val longEdge = max(w, h)
         val scale = if (longEdge > IMAGE_MAX_EDGE) IMAGE_MAX_EDGE / longEdge else 1f
         val scaledW = w * scale
