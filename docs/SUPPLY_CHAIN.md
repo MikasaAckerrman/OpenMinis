@@ -107,7 +107,7 @@ Any changed or new value is reported.
 ## 4. License/NOTICE inventory (ZC-DQ-031)
 
 `config/licenses/inventory.json` is the checked inventory:
-`[ИЗМ]` 38 components covering 41 direct Gradle coordinates, 9 direct Cargo
+`[ИЗМ]` 39 components covering 41 direct Gradle coordinates, 9 direct Cargo
 dependencies (`jni`, `tokio`, `serde`, `serde_json`, 3× `grammers*`,
 `rusqlite`, `memchr`), 4 Swift packages, 6 top-level Android asset roots, the tracked
 `librg.so` plus native deps/assets/resources. Local `cargo-audit 0.23.0`
