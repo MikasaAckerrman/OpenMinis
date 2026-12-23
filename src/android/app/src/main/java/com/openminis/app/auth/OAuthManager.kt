@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import com.openminis.app.util.AppHttpClients
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,7 +14,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -42,8 +42,8 @@ abstract class OAuthManager(
         internal fun attemptMutexFor(instanceId: String): Mutex =
             attemptMutexes.computeIfAbsent(instanceId) { Mutex() }
 
-        /** Shared OkHttp client for all OAuth HTTP requests (respects system proxy). */
-        internal val httpClient = OkHttpClient.Builder()
+        /** OAuth HTTP client (shared pool/dispatcher; respects system proxy). */
+        internal val httpClient = AppHttpClients.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()

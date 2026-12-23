@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.util.Log
 import com.openminis.app.sandbox.RootfsManager
+import com.openminis.app.util.AppHttpClients
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -262,12 +263,14 @@ class NetworkMonitor {
      * Evicts all idle connections from the OkHttp connection pools
      * to prevent stale connection reuse after a network change.
      * Always evicts [sharedLLMConnectionPool] (all LLM provider clients),
-     * plus the optional client registered via [start].
+     * the shared non-LLM pool (P-49), plus the optional client registered
+     * via [start].
      */
     private fun evictConnectionPool() {
         sharedLLMConnectionPool.evictAll()
+        AppHttpClients.evictIdleConnections()
         okHttpClient?.connectionPool?.evictAll()
-        Log.d(TAG, "OkHttp connection pools evicted (shared LLM pool + registered client)")
+        Log.d(TAG, "OkHttp connection pools evicted (shared LLM/app pools + registered client)")
     }
 
     /**

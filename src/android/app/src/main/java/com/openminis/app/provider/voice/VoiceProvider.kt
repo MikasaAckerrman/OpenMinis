@@ -2,6 +2,7 @@ package com.openminis.app.provider.voice
 
 import android.util.Base64
 import android.util.Log
+import com.openminis.app.util.AppHttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -34,7 +35,7 @@ open class VoiceProvider(
         private const val TAG = "VoiceProvider"
 
         /** TTS responses can be large and slow — generous timeouts (iOS: 120s). */
-        val httpClient: OkHttpClient = OkHttpClient.Builder()
+        val httpClient: OkHttpClient = AppHttpClients.newBuilder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)

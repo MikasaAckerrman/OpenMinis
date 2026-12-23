@@ -8,9 +8,9 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.openminis.app.BuildConfig
 import com.openminis.app.logging.AppLogger
+import com.openminis.app.util.AppHttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -83,7 +83,7 @@ object UpdateChecker {
         data class Error(val message: String) : DownloadResult()
     }
 
-    private val client = OkHttpClient.Builder()
+    private val client = AppHttpClients.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()

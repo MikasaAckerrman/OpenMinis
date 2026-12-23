@@ -3,9 +3,9 @@ package com.openminis.app.tools
 import com.openminis.app.data.ToolResultCap
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
+import com.openminis.app.util.AppHttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -34,7 +34,7 @@ object WebFetchTool {
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 
     private val client by lazy {
-        OkHttpClient.Builder()
+        AppHttpClients.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)

@@ -1,7 +1,7 @@
 package com.openminis.app.offload
 
 import android.util.Log
-import okhttp3.OkHttpClient
+import com.openminis.app.util.AppHttpClients
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -16,12 +16,11 @@ object WeatherManager {
     private const val TAG = "WeatherManager"
     private const val BASE_URL = "https://api.open-meteo.com/v1/forecast"
 
-    private val client = OkHttpClient.Builder()
+    private val client = AppHttpClients.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .callTimeout(12, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .connectionPool(okhttp3.ConnectionPool(5, 30, TimeUnit.SECONDS))
         .build()
 
     /**

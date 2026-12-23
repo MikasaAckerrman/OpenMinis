@@ -912,6 +912,7 @@ class MinisApp : Application(), ImageLoaderFactory {
                     // interrupted — worst case a fresh connection is opened.
                     runCatching {
                         com.openminis.app.network.NetworkMonitor.sharedLLMConnectionPool.evictAll()
+                        com.openminis.app.util.AppHttpClients.evictIdleConnections()
                     }
                     // [T-supermemory-fg-heal] The user's observation
                     // (28.09): «когда телефон выключен, песочница не

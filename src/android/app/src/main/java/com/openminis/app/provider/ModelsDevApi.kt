@@ -3,9 +3,9 @@ package com.openminis.app.provider
 import android.content.Context
 import android.util.Log
 import com.openminis.app.data.model.LLMModel
+import com.openminis.app.util.AppHttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -39,7 +39,7 @@ object ModelsDevApi {
     private val isRefreshing = AtomicBoolean(false)
     private var appContext: Context? = null
 
-    private val client = OkHttpClient.Builder()
+    private val client = AppHttpClients.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
