@@ -5,6 +5,8 @@ Stdlib-only harness. Static subcommands (scenarios, manifest, verify-manifest,
 inventory, summarize) are safe and do not touch a device or build an APK.
 run-scenario refuses to execute device/APK commands unless the matching
 sanction flag is passed explicitly (--g2-sanctioned / --g3-sanctioned).
+Manual scenarios (S2-S5) require --interactive to pause between per_run and
+collect; duration scenarios (S6) wait duration_s seconds per run.
 """
 from __future__ import annotations
 
@@ -16,9 +18,10 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SCENARIOS = REPO_ROOT / "config" / "perf" / "scenarios.json"
@@ -27,6 +30,10 @@ INVENTORY_ROOTS = (
     "src/android/app/src/main/jniLibs",
 )
 SCENARIO_IDS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
+MIN_RUNS = {"S1": 10, "S2": 10, "S3": 5, "S4": 5, "S5": 10, "S6": 5, "S7": 1}
+S2_VARIANTS = ["session-100", "session-400", "session-1000"]
+MANUAL_WAIT_SCENARIOS = ("S2", "S3", "S4", "S5")
+S6_MIN_DURATION_S = 600
 DEVICE_KEYS = (
     "build_type",
     "version_code",
@@ -88,15 +95,70 @@ def load_scenarios(path: Path = DEFAULT_SCENARIOS) -> dict:
         gate = scenario.get("gate")
         if gate not in ("G2", "G3"):
             raise EvidenceError(f"{path}: {sid}: gate must be G2 or G3")
-        required = 10 if sid == "S1" else (1 if sid == "S7" else 5)
+        required = MIN_RUNS[sid]
         min_runs = scenario.get("min_runs")
-        if not isinstance(min_runs, int) or min_runs < required:
+        if not isinstance(min_runs, int) or isinstance(min_runs, bool) or min_runs < required:
             raise EvidenceError(f"{path}: {sid}: min_runs must be >= {required}")
         for key in ("title", "metric", "fixture"):
             if not isinstance(scenario.get(key), str) or not scenario[key].strip():
                 raise EvidenceError(f"{path}: {sid}: missing {key}")
         if sid != "S7" and not scenario.get("logcat_tags"):
             raise EvidenceError(f"{path}: {sid}: logcat_tags must be non-empty")
+        variants = scenario.get("variants")
+        if variants is not None:
+            if (
+                not isinstance(variants, list)
+                or not variants
+                or not all(isinstance(v, str) and v.strip() for v in variants)
+                or len(set(variants)) != len(variants)
+            ):
+                raise EvidenceError(
+                    f"{path}: {sid}: variants must be a non-empty list of unique names"
+                )
+        if sid == "S2" and variants != S2_VARIANTS:
+            raise EvidenceError(
+                f"{path}: S2: variants must be {S2_VARIANTS}"
+            )
+        wait_mode = scenario.get("wait_mode")
+        if wait_mode is not None and wait_mode not in ("manual", "duration"):
+            raise EvidenceError(
+                f"{path}: {sid}: wait_mode must be 'manual' or 'duration'"
+            )
+        manual_action = scenario.get("manual_action", "")
+        if wait_mode == "manual" and (
+            not isinstance(manual_action, str) or not manual_action.strip()
+        ):
+            raise EvidenceError(
+                f"{path}: {sid}: wait_mode manual requires manual_action"
+            )
+        duration_s = scenario.get("duration_s")
+        if wait_mode == "duration":
+            if (
+                isinstance(duration_s, bool)
+                or not isinstance(duration_s, (int, float))
+                or not math.isfinite(duration_s)
+                or duration_s <= 0
+            ):
+                raise EvidenceError(
+                    f"{path}: {sid}: wait_mode duration requires duration_s > 0"
+                )
+        elif duration_s is not None:
+            raise EvidenceError(
+                f"{path}: {sid}: duration_s requires wait_mode 'duration'"
+            )
+        if sid in MANUAL_WAIT_SCENARIOS and wait_mode != "manual":
+            raise EvidenceError(
+                f"{path}: {sid}: wait_mode must be 'manual'"
+            )
+        if sid == "S6":
+            if wait_mode != "duration":
+                raise EvidenceError(f"{path}: S6: wait_mode must be 'duration'")
+            if duration_s < S6_MIN_DURATION_S:
+                raise EvidenceError(
+                    f"{path}: S6: duration_s must be >= {S6_MIN_DURATION_S}"
+                )
+        if sid in ("S1", "S7") and wait_mode is not None:
+            raise EvidenceError(f"{path}: {sid}: wait_mode is not allowed")
         commands = scenario.get("commands")
         if not isinstance(commands, dict):
             raise EvidenceError(f"{path}: {sid}: commands must be an object")
@@ -119,6 +181,25 @@ def scenario_by_id(doc: dict, scenario_id: str) -> dict:
         if scenario["id"] == scenario_id:
             return scenario
     raise EvidenceError(f"unknown scenario {scenario_id}")
+
+
+def scenario_variants(scenario: dict) -> list[str]:
+    return list(scenario.get("variants") or [])
+
+
+def scenario_required_runs(scenario: dict) -> int:
+    """Total runs required: min_runs per declared variant (S2: 30)."""
+    variants = scenario_variants(scenario)
+    return scenario["min_runs"] * max(1, len(variants))
+
+
+def scenario_run_variant(scenario: dict, run_index: int) -> str | None:
+    """Assign contiguous blocks of min_runs to each variant (S2: 1-10/11-20/21-30)."""
+    variants = scenario_variants(scenario)
+    if not variants:
+        return None
+    block = run_index // scenario["min_runs"]
+    return variants[block % len(variants)]
 
 
 def default_env(overrides: dict[str, str] | None = None) -> dict[str, str]:
@@ -170,9 +251,12 @@ def plan_scenario(
         "title": scenario["title"],
         "gate": scenario["gate"],
         "min_runs": scenario["min_runs"],
+        "runs_required": scenario_required_runs(scenario),
+        "variants": scenario_variants(scenario),
         "metric": scenario["metric"],
         "fixture": scenario["fixture"],
         "manual_action": scenario.get("manual_action", ""),
+        "wait_mode": scenario.get("wait_mode"),
         "logcat_tags": scenario.get("logcat_tags", []),
         "duration_s": scenario.get("duration_s"),
         "apk_status": scenario.get("apk_status"),
@@ -183,9 +267,17 @@ def plan_scenario(
 def format_plan(plan: dict[str, Any]) -> str:
     lines = [
         f"{plan['id']} — {plan['title']}",
-        f"  gate={plan['gate']} min_runs={plan['min_runs']} metric={plan['metric']}",
+        f"  gate={plan['gate']} min_runs={plan['min_runs']} "
+        f"runs_required={plan['runs_required']} metric={plan['metric']}",
         f"  fixture: {plan['fixture']}",
     ]
+    if plan.get("variants"):
+        lines.append(
+            f"  variants: {', '.join(plan['variants'])} "
+            f"(min_runs per variant: {plan['min_runs']})"
+        )
+    if plan.get("wait_mode"):
+        lines.append(f"  wait_mode: {plan['wait_mode']}")
     if plan.get("duration_s"):
         lines.append(f"  duration_s: {plan['duration_s']}")
     if plan.get("manual_action"):
@@ -217,6 +309,9 @@ def run_scenario(
     env: dict[str, str] | None = None,
     runs: int = 1,
     raw_log: Path | None = None,
+    interactive: bool = False,
+    prompt_input: Callable[[str], str] | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
     scenario = scenario_by_id(doc, scenario_id)
     plan = plan_scenario(doc, scenario_id, env)
@@ -232,12 +327,21 @@ def run_scenario(
     non_s7 = scenario["gate"] == "G2"
     if non_s7 and not resolved_env.get("SERIAL"):
         raise EvidenceError("SERIAL is required for G2 execution")
-    if non_s7 and runs < scenario["min_runs"]:
+    required_runs = scenario_required_runs(scenario)
+    if non_s7 and runs < required_runs:
         raise EvidenceError(
-            f"{scenario_id}: runs={runs} is below the Evidence Gate minimum {scenario['min_runs']}"
+            f"{scenario_id}: runs={runs} is below the Evidence Gate minimum {required_runs}"
+        )
+    wait_mode = scenario.get("wait_mode")
+    if wait_mode == "manual" and not interactive:
+        raise EvidenceError(
+            f"{scenario_id}: manual_action requires --interactive "
+            "(pause between per_run and collect)"
         )
     phases = scenario["commands"]
     executed: list[dict[str, Any]] = []
+    reader = prompt_input or input
+    sleeper = sleep_fn or time.sleep
 
     def run_phase(phase: str, argv_list: list[list[str]], log_path: Path | None) -> None:
         for raw_argv in argv_list:
@@ -256,6 +360,65 @@ def run_scenario(
                     f"{scenario_id} {phase} command failed (exit {proc.returncode}): {argv}"
                 )
 
+    def wait_phase(run_index: int, log_path: Path | None) -> None:
+        if wait_mode == "manual":
+            action = scenario.get("manual_action", "")
+            variants = scenario_variants(scenario)
+            variant = scenario_run_variant(scenario, run_index)
+            if variant:
+                variant_note = (
+                    f" variant={variant} "
+                    f"({scenario['min_runs']} runs per variant)"
+                )
+            elif variants:
+                variant_note = f" variants={','.join(variants)}"
+            else:
+                variant_note = ""
+            prompt = (
+                f"[{scenario_id} run {run_index + 1}/{runs}{variant_note}] "
+                f"{action}\nPress Enter to collect: "
+            )
+            try:
+                reader(prompt)
+            except EOFError as exc:
+                raise EvidenceError(
+                    f"{scenario_id}: manual wait aborted (stdin closed)"
+                ) from exc
+            wait_entry: dict[str, Any] = {
+                "phase": "wait",
+                "mode": "manual",
+                "run": run_index + 1,
+                "exit_code": 0,
+            }
+            if variant:
+                wait_entry["variant"] = variant
+            executed.append(wait_entry)
+            if log_path is not None:
+                variant_log = f", variant={variant}" if variant else ""
+                with log_path.open("a", encoding="utf-8") as fh:
+                    fh.write(
+                        f"\n### {scenario_id} wait: manual action confirmed "
+                        f"(run {run_index + 1}/{runs}{variant_log})\n"
+                    )
+        elif wait_mode == "duration":
+            duration = float(scenario["duration_s"])
+            sleeper(duration)
+            executed.append(
+                {
+                    "phase": "wait",
+                    "mode": "duration",
+                    "run": run_index + 1,
+                    "duration_s": duration,
+                    "exit_code": 0,
+                }
+            )
+            if log_path is not None:
+                with log_path.open("a", encoding="utf-8") as fh:
+                    fh.write(
+                        f"\n### {scenario_id} wait: duration {duration}s elapsed "
+                        f"(run {run_index + 1}/{runs})\n"
+                    )
+
     if raw_log is not None:
         raw_log.parent.mkdir(parents=True, exist_ok=True)
     run_phase("static", phases.get("static", []), raw_log)
@@ -265,6 +428,7 @@ def run_scenario(
         if raw_log is not None and runs > 1:
             log_path = raw_log.with_name(f"{raw_log.stem}.run{index + 1:02d}{raw_log.suffix}")
         run_phase("per_run", phases.get("per_run", []), log_path)
+        wait_phase(index, log_path)
         run_phase("collect", phases.get("collect", []), log_path)
     run_phase("cleanup", phases.get("cleanup", []), raw_log)
     return {"executed": True, "scenario": scenario_id, "runs": runs, "commands": executed}
@@ -358,9 +522,13 @@ def _scenario_statuses(doc: dict) -> dict[str, dict[str, Any]]:
             "gate": scenario["gate"],
             "status": "[НП]",
             "reason": reason,
-            "runs_required": scenario["min_runs"],
+            "runs_required": scenario_required_runs(scenario),
             "runs": 0,
         }
+        variants = scenario_variants(scenario)
+        if variants:
+            entry["variants"] = variants
+            entry["min_runs_per_variant"] = scenario["min_runs"]
         if sid == "S7":
             entry["static_command"] = "python3 scripts/perf_evidence.py inventory"
         statuses[sid] = entry
@@ -488,20 +656,31 @@ def validate_manifest(manifest: Any, scenarios_doc: dict | None = None) -> list[
         scenarios = {}
     for scenario in doc["scenarios"]:
         sid = scenario["id"]
+        required_runs = scenario_required_runs(scenario)
+        variants = scenario_variants(scenario)
         entry = scenarios.get(sid)
         if not isinstance(entry, dict):
             errors.append(f"scenarios.{sid} is required")
             continue
         if entry.get("gate") != scenario["gate"]:
             errors.append(f"scenarios.{sid}.gate must be {scenario['gate']}")
+        if variants:
+            if entry.get("variants") != variants:
+                errors.append(
+                    f"scenarios.{sid}.variants must be {variants}"
+                )
+            if entry.get("min_runs_per_variant") != scenario["min_runs"]:
+                errors.append(
+                    f"scenarios.{sid}.min_runs_per_variant must be {scenario['min_runs']}"
+                )
         runs_required = entry.get("runs_required")
         if (
             not isinstance(runs_required, int)
             or isinstance(runs_required, bool)
-            or runs_required < scenario["min_runs"]
+            or runs_required < required_runs
         ):
             errors.append(
-                f"scenarios.{sid}.runs_required must be >= {scenario['min_runs']}"
+                f"scenarios.{sid}.runs_required must be >= {required_runs}"
             )
         status = entry.get("status")
         if not isinstance(status, str) or not (
@@ -518,9 +697,9 @@ def validate_manifest(manifest: Any, scenarios_doc: dict | None = None) -> list[
                 f"scenarios.{sid}: measured status requires {scenario['gate']} sanctioned"
             )
         runs = entry.get("runs")
-        if not isinstance(runs, int) or isinstance(runs, bool) or runs < scenario["min_runs"]:
+        if not isinstance(runs, int) or isinstance(runs, bool) or runs < required_runs:
             errors.append(
-                f"scenarios.{sid}.runs must be >= {scenario['min_runs']} for a measured status"
+                f"scenarios.{sid}.runs must be >= {required_runs} for a measured status"
             )
         raw_logs = entry.get("raw_logs")
         if not isinstance(raw_logs, list) or not raw_logs:
@@ -675,26 +854,18 @@ def _safe_relative(base: Path, raw: str) -> Path:
     return resolved
 
 
-def summarize_samples(
+def _read_samples(
     samples_dir: Path,
     scenario_id: str,
-    *,
-    scenarios_doc: dict | None = None,
-    metric: str | None = None,
-) -> dict[str, Any]:
-    doc = scenarios_doc or load_scenarios(DEFAULT_SCENARIOS)
-    scenario = scenario_by_id(doc, scenario_id)
-    expected_metric = metric or scenario["metric"]
-    samples_dir = Path(samples_dir)
-    if not samples_dir.is_dir():
-        raise EvidenceError(f"[НП] samples directory does not exist: {samples_dir}")
+    expected_metric: str,
+    allowed_variants: list[str],
+) -> list[dict[str, Any]]:
     files = sorted(samples_dir.glob("run-*.json"))
     if not files:
         raise EvidenceError(
             f"[НП] {scenario_id}: no run-*.json samples in {samples_dir}"
         )
-    values: list[float] = []
-    raw_rows = []
+    rows: list[dict[str, Any]] = []
     for sample_file in files:
         try:
             sample = json.loads(sample_file.read_text(encoding="utf-8"))
@@ -718,6 +889,19 @@ def summarize_samples(
             or value < 0
         ):
             raise EvidenceError(f"{sample_file.name}: value_ms must be a finite number >= 0")
+        variant = sample.get("variant")
+        if allowed_variants:
+            if not isinstance(variant, str) or variant not in allowed_variants:
+                raise EvidenceError(
+                    f"{sample_file.name}: variant must be one of {allowed_variants}"
+                )
+        else:
+            if variant not in (None, ""):
+                raise EvidenceError(
+                    f"{sample_file.name}: unexpected variant {variant!r} "
+                    "(scenario declares no variants)"
+                )
+            variant = None
         raw_name = sample.get("raw_log")
         raw_sha = sample.get("raw_log_sha256")
         if not isinstance(raw_name, str) or not raw_name.strip():
@@ -733,22 +917,36 @@ def summarize_samples(
                 f"{sample_file.name}: raw_log sha256 mismatch "
                 f"(recorded {raw_sha}, actual {actual_sha})"
             )
-        values.append(float(value))
-        raw_rows.append(
+        rows.append(
             {
-                "sample": sample_file.name,
-                "raw_log": raw_name,
-                "raw_log_sha256": actual_sha,
+                "value": float(value),
+                "variant": variant,
+                "raw": {
+                    "sample": sample_file.name,
+                    "raw_log": raw_name,
+                    "raw_log_sha256": actual_sha,
+                },
             }
         )
-    required = scenario["min_runs"]
-    if len(values) < required:
+    return rows
+
+
+def _stats_payload(
+    rows: list[dict[str, Any]],
+    required: int,
+    scenario_id: str,
+    expected_metric: str,
+    *,
+    variant: str | None = None,
+) -> dict[str, Any]:
+    if len(rows) < required:
+        label = f"{scenario_id} variant {variant}" if variant else scenario_id
         raise EvidenceError(
-            f"[НП] {scenario_id}: only {len(values)} valid sample(s), "
+            f"[НП] {label}: only {len(rows)} valid sample(s), "
             f"Evidence Gate requires >= {required}"
         )
-    ordered = sorted(values)
-    return {
+    values = sorted(row["value"] for row in rows)
+    payload: dict[str, Any] = {
         "schema": 1,
         "particle": "P-42",
         "generated_at": _utc_now(),
@@ -757,13 +955,81 @@ def summarize_samples(
         "status": "[ИЗМ]",
         "count": len(values),
         "runs_required": required,
-        "min_ms": _round(ordered[0]),
-        "median_ms": _round(statistics.median(ordered)),
-        "p90_ms": _round(percentile(ordered, 90)),
-        "p95_ms": _round(percentile(ordered, 95)),
-        "max_ms": _round(ordered[-1]),
-        "spread_ms": _round(ordered[-1] - ordered[0]),
-        "raw_logs": raw_rows,
+        "min_ms": _round(values[0]),
+        "median_ms": _round(statistics.median(values)),
+        "p90_ms": _round(percentile(values, 90)),
+        "p95_ms": _round(percentile(values, 95)),
+        "max_ms": _round(values[-1]),
+        "spread_ms": _round(values[-1] - values[0]),
+        "raw_logs": [row["raw"] for row in rows],
+    }
+    if variant is not None:
+        payload["variant"] = variant
+    return payload
+
+
+def summarize_samples(
+    samples_dir: Path,
+    scenario_id: str,
+    *,
+    scenarios_doc: dict | None = None,
+    metric: str | None = None,
+    variant: str | None = None,
+) -> dict[str, Any]:
+    doc = scenarios_doc or load_scenarios(DEFAULT_SCENARIOS)
+    scenario = scenario_by_id(doc, scenario_id)
+    expected_metric = metric or scenario["metric"]
+    samples_dir = Path(samples_dir)
+    if not samples_dir.is_dir():
+        raise EvidenceError(f"[НП] samples directory does not exist: {samples_dir}")
+    variants = scenario_variants(scenario)
+    rows = _read_samples(samples_dir, scenario_id, expected_metric, variants)
+    required = scenario["min_runs"]
+    if not variants:
+        if variant is not None:
+            raise EvidenceError(
+                f"{scenario_id}: variant is not supported (scenario declares none)"
+            )
+        return _stats_payload(rows, required, scenario_id, expected_metric)
+    if variant is not None:
+        if variant not in variants:
+            raise EvidenceError(
+                f"{scenario_id}: unknown variant {variant!r}; expected one of {variants}"
+            )
+        selected = [row for row in rows if row["variant"] == variant]
+        payload = _stats_payload(
+            selected,
+            required,
+            scenario_id,
+            expected_metric,
+            variant=variant,
+        )
+        payload["variants_required"] = variants
+        return payload
+    per_variant: dict[str, dict[str, Any]] = {}
+    total = 0
+    for name in variants:
+        selected = [row for row in rows if row["variant"] == name]
+        stats = _stats_payload(
+            selected,
+            required,
+            scenario_id,
+            expected_metric,
+            variant=name,
+        )
+        per_variant[name] = stats
+        total += stats["count"]
+    return {
+        "schema": 1,
+        "particle": "P-42",
+        "generated_at": _utc_now(),
+        "scenario": scenario_id,
+        "metric": expected_metric,
+        "status": "[ИЗМ]",
+        "count": total,
+        "runs_required_per_variant": required,
+        "variants_required": variants,
+        "variants": per_variant,
     }
 
 
@@ -813,6 +1079,7 @@ def build_parser() -> argparse.ArgumentParser:
     summarize.add_argument("--scenario", required=True, choices=SCENARIO_IDS)
     summarize.add_argument("--samples", type=Path, required=True)
     summarize.add_argument("--metric")
+    summarize.add_argument("--variant")
     summarize.add_argument("--config", type=Path, default=DEFAULT_SCENARIOS)
     summarize.add_argument("--out", type=Path)
 
@@ -829,6 +1096,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--local-rpc-port", default="5322")
     run.add_argument("--runs", type=int, default=1)
     run.add_argument("--raw-log", type=Path)
+    run.add_argument(
+        "--interactive",
+        action="store_true",
+        help="wait for Enter after each manual_action before collecting logs",
+    )
     return parser
 
 
@@ -893,7 +1165,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "summarize":
             doc = load_scenarios(args.config)
             payload = summarize_samples(
-                args.samples, args.scenario, scenarios_doc=doc, metric=args.metric
+                args.samples,
+                args.scenario,
+                scenarios_doc=doc,
+                metric=args.metric,
+                variant=args.variant,
             )
             _write_json(args.out, payload)
             return 0
@@ -918,6 +1194,7 @@ def main(argv: list[str] | None = None) -> int:
                 env=env,
                 runs=args.runs,
                 raw_log=args.raw_log,
+                interactive=args.interactive,
             )
             if not result["executed"]:
                 print(format_plan(result["plan"]))
