@@ -2,6 +2,7 @@ package com.openminis.app.auth
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
 import com.openminis.app.util.AppHttpClients
@@ -21,6 +22,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 abstract class OAuthManager(
     protected val context: Context,
@@ -38,6 +40,23 @@ abstract class OAuthManager(
          * coalesce here on the freshly stored token.
          */
         private val attemptMutexes = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+        // [P-43c] Process-wide version of the OAuth credential store. Every
+        // write/remove below bumps it so ProviderDisplaySummaryIndex invalidates
+        // its cached OAuth `isConfigured` flag on the next summary pass.
+        private val authVersion = AtomicLong(0L)
+
+        internal fun authVersion(): Long = authVersion.get()
+
+        private fun bumpAuthVersion() {
+            authVersion.incrementAndGet()
+        }
+
+        /** Test seam: Robolectric has no AndroidKeyStore, so tests supply plain prefs. */
+        @Volatile
+        internal var prefsFactoryForTest: (Context, String) -> SharedPreferences = { ctx, name ->
+            com.openminis.app.util.EncryptedPrefsFactory.safeCreate(ctx, name)
+        }
 
         internal fun attemptMutexFor(instanceId: String): Mutex =
             attemptMutexes.computeIfAbsent(instanceId) { Mutex() }
@@ -392,10 +411,11 @@ abstract class OAuthManager(
             .remove("oauth_tokens_$instanceId")
             .remove("oauth_${KEY_MANUAL_BEARER}_$instanceId")
             .apply()
+        bumpAuthVersion()
     }
 
     // Token storage
-    private fun saveTokens(json: JSONObject) {
+    protected fun saveTokens(json: JSONObject) {
         val expiresIn = json.optLong("expires_in", 0)
         if (expiresIn > 0) {
             json.put("expire_at", System.currentTimeMillis() + expiresIn * 1000)
@@ -403,6 +423,7 @@ abstract class OAuthManager(
         getEncryptedPrefs().edit()
             .putString("oauth_tokens_$instanceId", json.toString())
             .apply()
+        bumpAuthVersion()
         invalidateTokenMemo()
     }
 
@@ -413,6 +434,7 @@ abstract class OAuthManager(
 
     protected fun saveOAuthString(key: String, value: String) {
         getEncryptedPrefs().edit().putString("oauth_${key}_$instanceId", value).apply()
+        bumpAuthVersion()
     }
 
     protected fun loadOAuthString(key: String): String? {
@@ -437,6 +459,7 @@ abstract class OAuthManager(
         getEncryptedPrefs().edit()
             .remove("oauth_${KEY_MANUAL_BEARER}_$instanceId")
             .apply()
+        bumpAuthVersion()
     }
 
     // [T-android-provider-export-oauth-token] Public export/import shims for the
@@ -462,6 +485,7 @@ abstract class OAuthManager(
         getEncryptedPrefs().edit()
             .putString("oauth_tokens_$instanceId", normalized.toString())
             .apply()
+        bumpAuthVersion()
         invalidateTokenMemo()
     }
 
@@ -511,8 +535,8 @@ abstract class OAuthManager(
     // factory; Samsung One UI / Android 16 can invalidate the master
     // key under the user, and OAuth callers can't afford a crash here
     // since some of them run in the background refresh path.
-    private fun getEncryptedPrefs() =
-        com.openminis.app.util.EncryptedPrefsFactory.safeCreate(context, "oauth_prefs")
+    private fun getEncryptedPrefs(): SharedPreferences =
+        prefsFactoryForTest(context, "oauth_prefs")
 
     protected open suspend fun onTokensReceived(json: JSONObject) {}
 }

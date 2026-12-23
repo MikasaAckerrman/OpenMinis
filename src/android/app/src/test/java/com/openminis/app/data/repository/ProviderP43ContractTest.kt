@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.openminis.app.auth.OAuthManager
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.ModelEntry
 import com.openminis.app.data.model.ProviderConfig
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,9 +79,23 @@ class ProviderP43ContractTest {
                     visited.incrementAndGet()
                     return inner.next()
                 }
+
                 override fun remove() = inner.remove()
             }
         }
+    }
+
+    private class TestOAuthManager(context: Context, id: String) : OAuthManager(context, id) {
+        override val authURL: String = "https://example.test/auth"
+        override val tokenURL: String = "https://example.test/token"
+        override val clientId: String = "test-client"
+        override val clientSecret: String? = null
+        override val callbackPort: Int = 0
+        override val redirectPath: String = ""
+        override val scopes: String = ""
+
+        fun saveBaseTokens(json: JSONObject) = saveTokens(json)
+        fun saveSubclassTokens(json: JSONObject) = saveOAuthString("tokens", json.toString())
     }
 
     private fun buildConfig(n: Int, entriesPerInstance: Int): Pair<ProviderConfig, List<ModelEntry>> {
@@ -305,5 +321,67 @@ class ProviderP43ContractTest {
         assertTrue("unexpected: $errors", errors.isEmpty())
         assertEquals(10, repo.config.value.modelEntries.count { it.providerInstanceId == "inst-0" })
         assertEquals(10, repo.config.value.modelEntries.count { it.providerInstanceId == "inst-1" })
+    }
+
+    @Test
+    fun `oauth storage changes outside saveApiKey invalidate summary without recordSave`() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val cfg = ProviderConfig(
+            instances = mutableListOf(
+                ProviderInstance(
+                    id = "oauth-0",
+                    label = "OAuth 0",
+                    providerType = ProviderType.openAI,
+                    credentialType = ProviderCredential.oauth,
+                    createdAt = 1_000L,
+                ),
+            ),
+        )
+        val repo = newRepo(ctx, cfg)
+        withTimeout(10_000) { repo.awaitConfigLoaded() }
+        val secretPrefs = ctx.getSharedPreferences("p43_oauth_secret", Context.MODE_PRIVATE)
+        secretPrefs.edit().clear().commit()
+        injectCountingPrefs(repo, secretPrefs)
+
+        val oauthPrefs = ctx.getSharedPreferences("p43_oauth_prefs", Context.MODE_PRIVATE)
+        oauthPrefs.edit().clear().commit()
+        val previousFactory = OAuthManager.prefsFactoryForTest
+        OAuthManager.prefsFactoryForTest = { _, _ -> oauthPrefs }
+        try {
+            val inst = repo.config.value.instances.first { it.id == "oauth-0" }
+            val manager = OAuthManager.forInstance(ctx, inst)!!
+            assertFalse(repo.computeDisplaySummariesForTest().getValue("oauth-0").isConfigured)
+
+            // Manual bearer write (UI / import path) — no saveApiKey / recordSave.
+            manager.saveManualBearerToken("manual-token-1234")
+            assertTrue(repo.computeDisplaySummariesForTest().getValue("oauth-0").isConfigured)
+
+            manager.deleteManualBearerToken()
+            assertFalse(repo.computeDisplaySummariesForTest().getValue("oauth-0").isConfigured)
+
+            // Structured token import (export/import path).
+            manager.importStoredTokensJson(
+                """{"access_token":"imported-access","refresh_token":"rt","expire_at":9999999999999}""",
+            )
+            assertTrue(repo.computeDisplaySummariesForTest().getValue("oauth-0").isConfigured)
+
+            // Logout clears the OAuth store.
+            manager.logout()
+            assertFalse(repo.computeDisplaySummariesForTest().getValue("oauth-0").isConfigured)
+
+            // Base saveTokens (exchange / refresh path) and subclass saveOAuthString.
+            val baseManager = TestOAuthManager(ctx, inst.id)
+            baseManager.saveBaseTokens(JSONObject().put("access_token", "base-at"))
+            assertTrue(repo.computeDisplaySummariesForTest().getValue("oauth-0").isConfigured)
+
+            val subclassManager = TestOAuthManager(ctx, inst.id)
+            subclassManager.saveSubclassTokens(JSONObject().put("access_token", "subclass-at"))
+            assertTrue(repo.computeDisplaySummariesForTest().getValue("oauth-0").isConfigured)
+
+            manager.logout()
+            assertFalse(repo.computeDisplaySummariesForTest().getValue("oauth-0").isConfigured)
+        } finally {
+            OAuthManager.prefsFactoryForTest = previousFactory
+        }
     }
 }

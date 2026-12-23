@@ -159,6 +159,40 @@ class ProviderDisplaySummaryIndexTest {
     }
 
     @Test
+    fun `oauth version change invalidates cached auth without re-reading key`() {
+        val keys = mutableMapOf("inst-0" to "oauth-token-1111")
+        var authenticated = false
+        var version = 0L
+        val keyReads = AtomicInteger(0)
+        val authReads = AtomicInteger(0)
+        val index = ProviderDisplaySummaryIndex(
+            readKey = { id -> keyReads.incrementAndGet(); keys[id] },
+            containsKey = { id -> keys.containsKey(id) },
+            oauthConfigured = { authReads.incrementAndGet(); authenticated },
+            oauthVersion = { version },
+        )
+        val inst = instance(0, oauth = true)
+        assertFalse(index.metadataFor(inst).isConfigured)
+        assertEquals(1, keyReads.get())
+        assertEquals(1, authReads.get())
+
+        authenticated = true
+        version = 1L
+        assertTrue(index.metadataFor(inst).isConfigured)
+        assertEquals("key not re-read after oauth storage version bump", 1, keyReads.get())
+        assertEquals(2, authReads.get())
+
+        index.metadataFor(inst)
+        assertEquals(2, authReads.get())
+
+        authenticated = false
+        version = 2L
+        assertFalse(index.metadataFor(inst).isConfigured)
+        assertEquals("key not re-read after logout version bump", 1, keyReads.get())
+        assertEquals(3, authReads.get())
+    }
+
+    @Test
     fun `forget clears state so a reused instance id starts cold`() {
         val keys = mutableMapOf("inst-0" to "sk-forget-123456")
         val reads = AtomicInteger(0)

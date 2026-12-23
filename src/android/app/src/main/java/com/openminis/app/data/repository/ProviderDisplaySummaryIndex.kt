@@ -33,6 +33,7 @@ internal class ProviderDisplaySummaryIndex(
     private val readKey: (String) -> String?,
     private val containsKey: (String) -> Boolean,
     private val oauthConfigured: (ProviderInstance) -> Boolean,
+    private val oauthVersion: () -> Long = { 0L },
 ) {
     data class Metadata(
         val generation: Long,
@@ -43,6 +44,7 @@ internal class ProviderDisplaySummaryIndex(
         val fingerprint: String?,
         val isConfigured: Boolean,
         val configuredReady: Boolean,
+        val oauthVersion: Long = 0L,
     )
 
     private val lock = Any()
@@ -87,6 +89,9 @@ internal class ProviderDisplaySummaryIndex(
             this.generation == generation &&
             credentialType == instance.credentialType &&
             providerType == instance.providerType
+
+    private fun Metadata.isWarm(isOAuth: Boolean, currentOAuthVersion: Long): Boolean =
+        configuredReady && (!isOAuth || oauthVersion == currentOAuthVersion)
 
     // Credential-store reads must never crash a summary pass (keystore
     // unavailable / corrupted prefs); a failed read degrades to the fallback.
@@ -198,7 +203,11 @@ internal class ProviderDisplaySummaryIndex(
     /**
      * Metadata for one row. Runs on [ProviderRepository]'s IO summary pass:
      * a warm entry is returned as-is (no key decrypt); a cold or OAuth-dirty
-     * entry performs the needed read(s) and caches the result.
+     * entry performs the needed read(s) and caches the result. OAuth rows also
+     * require the process-wide OAuth auth version to match, so credential-store
+     * changes outside [recordSave] (manual bearer, token import, logout, token
+     * refresh) re-check only `oauthConfigured` on the next pass without
+     * re-reading the API-key mirror.
      */
     fun metadataFor(instance: ProviderInstance): Metadata {
         var cached: Metadata? = null
@@ -208,9 +217,10 @@ internal class ProviderDisplaySummaryIndex(
             cached = metadata[instance.id]?.takeIf { it.matches(instance, gen) }
         }
         val hit = cached
-        if (hit != null && hit.configuredReady) return hit
-
         val isOAuth = instance.credentialType == ProviderCredential.oauth
+        val currentOAuthVersion = if (isOAuth) oauthVersion() else 0L
+        if (hit?.isWarm(isOAuth, currentOAuthVersion) == true) return hit
+
         // An OAuth-dirty entry already carries the key-derived fields from
         // recordSave/recordDelete; only the auth check needs a fresh read.
         val key = if (hit != null) null else safeRead<String?>(null) { readKey(instance.id) }
@@ -220,7 +230,11 @@ internal class ProviderDisplaySummaryIndex(
             hit?.isConfigured ?: !key.isNullOrBlank()
         }
         val fresh = if (hit != null) {
-            hit.copy(isConfigured = configured, configuredReady = true)
+            hit.copy(
+                isConfigured = configured,
+                configuredReady = true,
+                oauthVersion = if (isOAuth) currentOAuthVersion else hit.oauthVersion,
+            )
         } else {
             Metadata(
                 generation = gen,
@@ -231,12 +245,13 @@ internal class ProviderDisplaySummaryIndex(
                 fingerprint = key?.let(::fingerprint),
                 isConfigured = configured,
                 configuredReady = true,
+                oauthVersion = if (isOAuth) currentOAuthVersion else 0L,
             )
         }
         synchronized(lock) {
             val currentGen = generations[instance.id] ?: 0L
             val current = metadata[instance.id]
-            if (currentGen == gen && (if (hit == null) current == null else current == hit)) {
+            if (currentGen == gen && current == hit) {
                 metadata[instance.id] = fresh
             }
         }

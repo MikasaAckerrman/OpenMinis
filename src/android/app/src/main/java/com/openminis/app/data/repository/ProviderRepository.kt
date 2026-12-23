@@ -1930,9 +1930,9 @@ private fun saveConfig(config: ProviderConfig) {
         readKey = { instanceId -> loadApiKey(instanceId) },
         containsKey = { instanceId -> encryptedPrefs.contains("apikey_$instanceId") },
         oauthConfigured = { inst ->
-            com.openminis.app.auth.OAuthManager.forInstance(context, inst)
-                ?.isAuthenticated() == true
+            com.openminis.app.auth.OAuthManager.forInstance(context, inst)?.isAuthenticated() == true
         },
+        oauthVersion = { com.openminis.app.auth.OAuthManager.authVersion() },
     )
 
     /** Maps instanceId → row summary. Empty while the first off-main pass runs. */
