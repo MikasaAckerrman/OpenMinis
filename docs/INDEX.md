@@ -20,7 +20,7 @@
 | [docs/COVERAGE.md](COVERAGE.md) | измерение покрытия и floors |
 | [docs/ROOM_SCHEMA.md](ROOM_SCHEMA.md) | Room schema export, миграции и additive ratchet |
 | [docs/RELEASE_BOUNDARY.md](RELEASE_BOUNDARY.md) | credentials fail-closed, release signing, cleartext, ABI splits |
-| [docs/STARTUP_TELEMETRY.md](STARTUP_TELEMETRY.md) | staged init, cold-start stages, release telemetry, dev-only gates (P-38) |
+| [docs/STARTUP_TELEMETRY.md](STARTUP_TELEMETRY.md) | staged init, cold-start stages/marks, release telemetry, dev-only gates (P-38, P-44) |
 | [docs/PERF_EVIDENCE_GATE.md](PERF_EVIDENCE_GATE.md) | performance baseline manifest, scenarios S1–S7, synthetic fixtures and Evidence Gate harness (P-42; G2/G3 gated) |
 | [docs/HTTP_CLIENTS.md](HTTP_CLIENTS.md) | shared OkHttp pool/dispatcher for the 13 non-LLM/non-catalog clients, tests and boundaries (P-49) |
 | [docs/PROVIDER_SUMMARY_PERSISTENCE.md](PROVIDER_SUMMARY_PERSISTENCE.md) | provider summary metadata index, per-instance generation, O(N+M) scan and coalesced saveConfig persistence (P-43c) |
