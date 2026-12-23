@@ -1,0 +1,249 @@
+{
+  "schema": 1,
+  "particle": "P-42",
+  "description": "Baseline scenarios S1-S7 for the Minis performance Evidence Gate. Device/APK commands are executed only with an explicit G2/G3 sanction flag; the default mode only prints the plan.",
+  "placeholders": {
+    "SERIAL": "adb device serial (required when --execute is used for a G2 scenario)",
+    "APP_ID": "application id (default: com.openminis.app.clone)",
+    "APP_COMPONENT": "activity component (default: ${APP_ID}/com.openminis.app.MainActivity)",
+    "RPC_PORT": "device debug RPC port (clone 5322, primary 5321)",
+    "LOCAL_RPC_PORT": "host port forwarded to the device RPC_PORT",
+    "RAW_LOG": "raw log path written by the runner (collect output)"
+  },
+  "evidence_gate": {
+    "min_cold_start_runs": 10,
+    "min_other_runs": 5,
+    "percentiles": ["min", "median", "p90", "p95", "max"],
+    "note": "[НП] never closes performance acceptance; before/after measurements must use the same device, build and scenario, with raw logs and sha256 recorded."
+  },
+  "logging": {
+    "toggle_method": "debug.logs.setEnabled",
+    "enable": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "debug.logs.setEnabled",
+      "params": {"enabled": true}
+    },
+    "disable": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "debug.logs.setEnabled",
+      "params": {"enabled": false}
+    },
+    "note": "PerfLongCtx is gated by AppLogger file logging (default OFF); disable logging after the measurement."
+  },
+  "logcat_tags": [
+    "Minis.ColdStart",
+    "Minis.StartupTelemetry",
+    "Minis.Perf",
+    "Minis.Jank",
+    "Minis.StreamPerf",
+    "HangDetector"
+  ],
+  "scenarios": [
+    {
+      "id": "S1",
+      "title": "Cold start: force-stop -> launch -> first frame",
+      "gate": "G2",
+      "min_runs": 10,
+      "metric": "coldStartFirstFrameMs",
+      "fixture": "none (clean app state; no synthetic fixture required)",
+      "manual_action": "",
+      "logcat_tags": ["Minis.ColdStart", "Minis.StartupTelemetry", "Minis.Perf", "HangDetector"],
+      "commands": {
+        "prepare": [
+          ["adb", "-s", "${SERIAL}", "forward", "tcp:${LOCAL_RPC_PORT}", "tcp:${RPC_PORT}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "force-stop", "${APP_ID}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "start", "-n", "${APP_COMPONENT}"],
+          ["sleep", "2"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":true}}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "force-stop", "${APP_ID}"]
+        ],
+        "per_run": [
+          ["adb", "-s", "${SERIAL}", "shell", "am", "force-stop", "${APP_ID}"],
+          ["adb", "-s", "${SERIAL}", "logcat", "-c"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "start", "-W", "-n", "${APP_COMPONENT}"]
+        ],
+        "collect": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-d", "-v", "threadtime", "-s", "Minis.ColdStart:V", "Minis.StartupTelemetry:V", "Minis.Perf:V", "HangDetector:V"]
+        ],
+        "cleanup": [
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":false}}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "force-stop", "${APP_ID}"],
+          ["adb", "-s", "${SERIAL}", "forward", "--remove", "tcp:${LOCAL_RPC_PORT}"]
+        ]
+      }
+    },
+    {
+      "id": "S2",
+      "title": "Session open: tap session card -> first frame (100/400/1000 messages)",
+      "gate": "G2",
+      "min_runs": 5,
+      "metric": "tapToFirstFrameMs",
+      "fixture": "session-100, session-400, session-1000 (PerfFixtureFactory; each >= 1,000,000 bytes of parts_json; text/markdown/tool/image parts)",
+      "manual_action": "On the device: open Perf Session 100/400/1000 from the session list and tap the card once per run; collect the [Perf][LongCtx] timeline and first-frame markers.",
+      "logcat_tags": ["Minis.Perf", "Minis.Jank", "HangDetector", "Minis.StartupTelemetry"],
+      "commands": {
+        "prepare": [
+          ["adb", "-s", "${SERIAL}", "forward", "tcp:${LOCAL_RPC_PORT}", "tcp:${RPC_PORT}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "start", "-n", "${APP_COMPONENT}"],
+          ["sleep", "2"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":true}}"]
+        ],
+        "per_run": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-c"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"debug.jankReset\",\"params\":{}}"]
+        ],
+        "collect": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-d", "-v", "threadtime", "-s", "Minis.Perf:V", "Minis.Jank:V", "HangDetector:V", "Minis.StartupTelemetry:V"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"debug.jankStats\",\"params\":{}}"]
+        ],
+        "cleanup": [
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":false}}"],
+          ["adb", "-s", "${SERIAL}", "forward", "--remove", "tcp:${LOCAL_RPC_PORT}"]
+        ]
+      }
+    },
+    {
+      "id": "S3",
+      "title": "Long history scroll: slow drag + fling up/down, idle and during stream",
+      "gate": "G2",
+      "min_runs": 5,
+      "metric": "scrollJankFrames",
+      "fixture": "session-400 and session-1000 (PerfFixtureFactory)",
+      "manual_action": "On the device: open Perf Session 1000, slow-drag down, fling to the top and back, then repeat once during a streaming turn; keep the gesture sequence identical across runs.",
+      "logcat_tags": ["Minis.Jank", "Minis.Perf", "HangDetector", "Minis.StreamPerf"],
+      "commands": {
+        "prepare": [
+          ["adb", "-s", "${SERIAL}", "forward", "tcp:${LOCAL_RPC_PORT}", "tcp:${RPC_PORT}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "start", "-n", "${APP_COMPONENT}"],
+          ["sleep", "2"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":true}}"]
+        ],
+        "per_run": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-c"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"debug.jankReset\",\"params\":{}}"]
+        ],
+        "collect": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-d", "-v", "threadtime", "-s", "Minis.Jank:V", "Minis.Perf:V", "HangDetector:V", "Minis.StreamPerf:V"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"debug.jankStats\",\"params\":{}}"]
+        ],
+        "cleanup": [
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":false}}"],
+          ["adb", "-s", "${SERIAL}", "forward", "--remove", "tcp:${LOCAL_RPC_PORT}"]
+        ]
+      }
+    },
+    {
+      "id": "S4",
+      "title": "Streaming: long answer with markdown tables, code and tools",
+      "gate": "G2",
+      "min_runs": 5,
+      "metric": "streamTtftMs",
+      "fixture": "none (live provider/model chosen by the operator; record model id in the evidence run)",
+      "manual_action": "On the device: send the fixed long-answer prompt (markdown tables, fenced code, tool calls), wait until the turn finishes, then collect [StreamPerf], TTFT and Jank markers.",
+      "logcat_tags": ["Minis.StreamPerf", "Minis.Jank", "Minis.StartupTelemetry", "HangDetector", "Minis.Perf"],
+      "commands": {
+        "prepare": [
+          ["adb", "-s", "${SERIAL}", "forward", "tcp:${LOCAL_RPC_PORT}", "tcp:${RPC_PORT}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "start", "-n", "${APP_COMPONENT}"],
+          ["sleep", "2"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":true}}"]
+        ],
+        "per_run": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-c"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"debug.jankReset\",\"params\":{}}"]
+        ],
+        "collect": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-d", "-v", "threadtime", "-s", "Minis.StreamPerf:V", "Minis.Jank:V", "Minis.StartupTelemetry:V", "HangDetector:V", "Minis.Perf:V"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"debug.jankStats\",\"params\":{}}"]
+        ],
+        "cleanup": [
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":false}}"],
+          ["adb", "-s", "${SERIAL}", "forward", "--remove", "tcp:${LOCAL_RPC_PORT}"]
+        ]
+      }
+    },
+    {
+      "id": "S5",
+      "title": "Providers with N=200 instances (fake keys): list, search, collapse/expand, scroll, save key, details",
+      "gate": "G2",
+      "min_runs": 5,
+      "metric": "providerListJankFrames",
+      "fixture": "providers-200 (PerfFixtureFactory.providerConfig() + providerApiKeys(); fake keys sk-test-perf-####; network disabled, refresh not started)",
+      "manual_action": "On the device: open the provider list, search, collapse/expand, scroll, save one fake key and open the details screen; run the same sequence per run.",
+      "logcat_tags": ["Minis.Jank", "Minis.Perf", "HangDetector"],
+      "commands": {
+        "prepare": [
+          ["adb", "-s", "${SERIAL}", "forward", "tcp:${LOCAL_RPC_PORT}", "tcp:${RPC_PORT}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "start", "-n", "${APP_COMPONENT}"],
+          ["sleep", "2"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":true}}"]
+        ],
+        "per_run": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-c"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"debug.jankReset\",\"params\":{}}"]
+        ],
+        "collect": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-d", "-v", "threadtime", "-s", "Minis.Jank:V", "Minis.Perf:V", "HangDetector:V"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"debug.jankStats\",\"params\":{}}"]
+        ],
+        "cleanup": [
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":false}}"],
+          ["adb", "-s", "${SERIAL}", "forward", "--remove", "tcp:${LOCAL_RPC_PORT}"]
+        ]
+      }
+    },
+    {
+      "id": "S6",
+      "title": "Idle/background for 10 minutes (screen on/off)",
+      "gate": "G2",
+      "min_runs": 5,
+      "metric": "idleCpuRssDelta",
+      "fixture": "none (normal idle app state; no synthetic chats/providers required)",
+      "manual_action": "Leave the app idle for 600 s (screen on, then off) without touching it; collect memory samples, threads and wakeups.",
+      "duration_s": 600,
+      "logcat_tags": ["Minis.StartupTelemetry", "Minis.Jank", "HangDetector", "Minis.ColdStart"],
+      "commands": {
+        "prepare": [
+          ["adb", "-s", "${SERIAL}", "forward", "tcp:${LOCAL_RPC_PORT}", "tcp:${RPC_PORT}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "start", "-n", "${APP_COMPONENT}"],
+          ["sleep", "2"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":true}}"]
+        ],
+        "per_run": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-c"]
+        ],
+        "collect": [
+          ["adb", "-s", "${SERIAL}", "logcat", "-d", "-v", "threadtime", "-s", "Minis.StartupTelemetry:V", "Minis.Jank:V", "HangDetector:V", "Minis.ColdStart:V"],
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"debug.jankStats\",\"params\":{}}"]
+        ],
+        "cleanup": [
+          ["curl", "-s", "http://127.0.0.1:${LOCAL_RPC_PORT}", "-d", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"debug.logs.setEnabled\",\"params\":{\"enabled\":false}}"],
+          ["adb", "-s", "${SERIAL}", "shell", "am", "force-stop", "${APP_ID}"],
+          ["adb", "-s", "${SERIAL}", "forward", "--remove", "tcp:${LOCAL_RPC_PORT}"]
+        ]
+      }
+    },
+    {
+      "id": "S7",
+      "title": "APK/asset inventory (static source inventory now; APK entries only under G3)",
+      "gate": "G3",
+      "min_runs": 1,
+      "metric": "inventoryBytes",
+      "fixture": "tracked assets and jniLibs (git ls-files under src/android/app/src/main/assets and jniLibs)",
+      "manual_action": "",
+      "logcat_tags": [],
+      "apk_status": "[НП] — G3 not sanctioned; no APK was assembled, installed or inspected",
+      "commands": {
+        "static": [
+          ["python3", "scripts/perf_evidence.py", "inventory"]
+        ],
+        "prepare": [],
+        "per_run": [],
+        "collect": [],
+        "cleanup": []
+      }
+    }
+  ]
+}

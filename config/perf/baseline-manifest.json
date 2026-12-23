@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "particle": "P-42",
+  "created_at": "2026-12-23T08:20:58Z",
+  "base": {
+    "branch": "feat/message-rewrite-visual",
+    "commit": "e334c73e86d0781dee21b3c99bd8955716185d89"
+  },
+  "candidate": {
+    "branch": "feat/message-rewrite-visual",
+    "commit": "e334c73e86d0781dee21b3c99bd8955716185d89"
+  },
+  "merge_base": "e334c73e86d0781dee21b3c99bd8955716185d89",
+  "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "diff_bytes": 0,
+  "gates": {
+    "G2": "not sanctioned",
+    "G3": "not sanctioned"
+  },
+  "device": {
+    "build_type": null,
+    "version_code": null,
+    "device_model": null,
+    "android_version": null,
+    "thermal_status": null,
+    "battery_pct": null,
+    "screen_state": null,
+    "status": "[НП] — G2/G3 not sanctioned; static baseline only"
+  },
+  "scenarios": {
+    "S1": {
+      "gate": "G2",
+      "status": "[НП]",
+      "reason": "G2 not sanctioned",
+      "runs_required": 10,
+      "runs": 0
+    },
+    "S2": {
+      "gate": "G2",
+      "status": "[НП]",
+      "reason": "G2 not sanctioned",
+      "runs_required": 5,
+      "runs": 0
+    },
+    "S3": {
+      "gate": "G2",
+      "status": "[НП]",
+      "reason": "G2 not sanctioned",
+      "runs_required": 5,
+      "runs": 0
+    },
+    "S4": {
+      "gate": "G2",
+      "status": "[НП]",
+      "reason": "G2 not sanctioned",
+      "runs_required": 5,
+      "runs": 0
+    },
+    "S5": {
+      "gate": "G2",
+      "status": "[НП]",
+      "reason": "G2 not sanctioned",
+      "runs_required": 5,
+      "runs": 0
+    },
+    "S6": {
+      "gate": "G2",
+      "status": "[НП]",
+      "reason": "G2 not sanctioned",
+      "runs_required": 5,
+      "runs": 0
+    },
+    "S7": {
+      "gate": "G3",
+      "status": "[НП]",
+      "reason": "G3 not sanctioned (static source inventory available without APK)",
+      "runs_required": 1,
+      "runs": 0,
+      "static_command": "python3 scripts/perf_evidence.py inventory"
+    }
+  }
+}

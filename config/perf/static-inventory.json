@@ -1,0 +1,795 @@
+{
+  "schema": 1,
+  "particle": "P-42",
+  "generated_at": "2026-12-23T08:20:59Z",
+  "scope": [
+    "src/android/app/src/main/assets",
+    "src/android/app/src/main/jniLibs"
+  ],
+  "tracked_only": true,
+  "totals": {
+    "files": 143,
+    "bytes": 14995464
+  },
+  "groups": [
+    {
+      "root": "src/android/app/src/main/assets",
+      "files": 142,
+      "bytes": 10298232,
+      "digest_sha256": "d487872ca209a6e1e12c4947546ad1ea74ebde79d8c2fd8b3aa8e2b458ae0450",
+      "children": [
+        {
+          "name": "bashism",
+          "files": 2,
+          "bytes": 13291,
+          "digest_sha256": "902990913df0988a4280cb62fdff9c8a9c6614b041e0eeb22b853beac97e6618"
+        },
+        {
+          "name": "default_mount",
+          "files": 108,
+          "bytes": 811593,
+          "digest_sha256": "427b5c28fe2bed65be27e3800c7d699b45c4a3d822f1e9c6dacad1a797a178a2"
+        },
+        {
+          "name": "jieba",
+          "files": 2,
+          "bytes": 5590946,
+          "digest_sha256": "92b10174750cfc88ebf5504c7e9121ea85adfa05b92e1be4d806d3b649444f6e"
+        },
+        {
+          "name": "katex",
+          "files": 24,
+          "bytes": 848143,
+          "digest_sha256": "9d03f6b007b1f94e48e577586c97a9aeb4ae608fa871e751cfa3e907b46d88bf"
+        },
+        {
+          "name": "models-dev-api.json",
+          "files": 1,
+          "bytes": 3020986,
+          "digest_sha256": "af436296c100addd8d4784ae6747c59258523ab0eb82d7d6bb9890f03405d6b1"
+        },
+        {
+          "name": "skills",
+          "files": 5,
+          "bytes": 13273,
+          "digest_sha256": "41011279d6f91fd2d487b4ea0f59b826e64368fdf292d1420995ae0be2bcabf7"
+        }
+      ]
+    },
+    {
+      "root": "src/android/app/src/main/jniLibs",
+      "files": 1,
+      "bytes": 4697232,
+      "digest_sha256": "2e6579fcce024217b6eb5f4d21d3d299f871345f82fc3789f47e0b1ab5f21bfa",
+      "children": [
+        {
+          "name": "arm64-v8a",
+          "files": 1,
+          "bytes": 4697232,
+          "digest_sha256": "2e6579fcce024217b6eb5f4d21d3d299f871345f82fc3789f47e0b1ab5f21bfa"
+        }
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "path": "src/android/app/src/main/assets/bashism/bashism_rules.json",
+      "size_bytes": 7193,
+      "sha256": "e52f03d685701b22b89178d2533217b76cb8c59610165de8b72e13ed866f6647"
+    },
+    {
+      "path": "src/android/app/src/main/assets/bashism/bashism_test_vectors.json",
+      "size_bytes": 6098,
+      "sha256": "fbea548e8bb15da672c792b277e19892041039b37f9c30bd08f41ca74e32ae94"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/etc/hostname",
+      "size_bytes": 6,
+      "sha256": "89d23dab37f3e2e24e4581c7c1a63d186d5e38374d34dac158a5a9be1bf10c13"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/etc/pip/pip.conf",
+      "size_bytes": 38,
+      "sha256": "36e57a2846a0c36b9318da84f15c93ece479e134d58aecd5b59212a5f576bdc4"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/etc/profile.d/minis.sh",
+      "size_bytes": 1585,
+      "sha256": "b64ccc652e8a79ec72467579015ac8567ab9ee521c283a0c8613597f9cee3ba1"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/root/.ashrc",
+      "size_bytes": 221,
+      "sha256": "3a49f9fe813ee00034cdd958744328a5b2b11edb34a1999b278f8ea7db0973f9"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/gnome-open",
+      "size_bytes": 179,
+      "sha256": "3ee1d1f6ccd0cabee8e3211116dec47260b58f7e4d5d381cf75114cb44c369ad"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/kde-open",
+      "size_bytes": 177,
+      "sha256": "7accd97131c2bab068becc74e91dd2d70336a3d6517b8ce7518c6831de8c1d1c"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/minis-avito",
+      "size_bytes": 4182,
+      "sha256": "5ffe63c71c560a6136b417744ee63ceef11cf4d1e684f524960a2a64baa54cf6"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/minis-claim",
+      "size_bytes": 3765,
+      "sha256": "c34b1584212d3cb5880406e67d312b5fe9380ca577eb4299caa35dd19c5beb1f"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/minis-mcp-cli",
+      "size_bytes": 1267,
+      "sha256": "2cdc9bc60116282e3659d37f62273eaf7f795c9723785150507b87710bfcceb6"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/minis-open",
+      "size_bytes": 3263,
+      "sha256": "424bc797752ab45c9d1d93b54ecd37c3927322fd9f26347b68e4ab0aa0c3dbe8"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/minis-uicopy",
+      "size_bytes": 6465,
+      "sha256": "4222a38224436680440b71127b79ce1bd5c1ea4334d5d481ee5be407305da424"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/sensible-browser",
+      "size_bytes": 188,
+      "sha256": "2684ffabe83c71cd326ce8a766cff68bae4af14930554dff78daafce81bf9806"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/www-browser",
+      "size_bytes": 180,
+      "sha256": "0bed1efc707c3c40b4dbc2a25bc60ae5716975b36a28003cdf6cdeab8d524f18"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/x-www-browser",
+      "size_bytes": 182,
+      "sha256": "b09d701eec230aa69ce399015a228db7cfcdc1f61a31a738f94f402678914141"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/bin/xdg-open",
+      "size_bytes": 180,
+      "sha256": "bacfd4733192acca34de11c4b81c856ac3a7d01670266b72d9831494da7a8406"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/FASTSCAN.md",
+      "size_bytes": 1926,
+      "sha256": "b6e3cfe29e826484bdf1a4f63ee3107b3a6f3cff3b831dbd4c0e65bbc134f448"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/SKILL.md",
+      "size_bytes": 11825,
+      "sha256": "d9784ac38589abff80f27ef0fd14c7c8783ae35d4846b64d0cc47ea44871bd5b"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/TRAPS.md",
+      "size_bytes": 7486,
+      "sha256": "b1769dc3e4836cc20cdbfbbcf041c2dfe98e3ca3a7655d310cdea8b2f9ed524c"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/bridge.py",
+      "size_bytes": 4006,
+      "sha256": "24086a892a81da44a332a9959aa601e05df0dec095bc02ccd29bf89a900c319d"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/chatread.py",
+      "size_bytes": 10469,
+      "sha256": "bfcde1ab783d991635934aaef52e6237f7ef0762ce10fb2116272409d8ed45eb"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/chats.py",
+      "size_bytes": 10262,
+      "sha256": "b685c5b06a80caf8f79e11c3dd54576d60544ffbf9717e07ad0bd2dcb36bb363"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/chatui.py",
+      "size_bytes": 6023,
+      "sha256": "c96aec60807fd689b2febd4d4dfbb043dea1b52439a29f25e07a2cf8764bcd24"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/checkall.py",
+      "size_bytes": 2059,
+      "sha256": "086981c8762dc35506463fa06f7c7808f4c649e88ecafdeb7d3eefa2b2598174"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/README.md",
+      "size_bytes": 1443,
+      "sha256": "cb9eb8ede1c06691d6bea90ee6504e936709e83aba6d9cf1269f33e3184a0a7d"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/dictionaries/amd-gpu.yaml",
+      "size_bytes": 806,
+      "sha256": "35e6fa5ba2fedca88509a2fd9331496510330b8582779f7594c3833be7162880"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/dictionaries/nvidia-gpu.yaml",
+      "size_bytes": 1774,
+      "sha256": "eeffb9aed5716dce3f291d7cfc9d0d88d32b9b308ef88f105bafdea259c24f46"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/filters/delivery-required.yaml",
+      "size_bytes": 1326,
+      "sha256": "73f5d2c816ba03b900ac743ab9ed82fea1f6bab0a146191a2bbdf99b56945be8"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/filters/desktop-only-3070ti.yaml",
+      "size_bytes": 912,
+      "sha256": "5b3c8ac6884b6f80393f8d34a67818e5c648a33f81ab478f53af4f93812d5590"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/filters/desktop-only.yaml",
+      "size_bytes": 960,
+      "sha256": "268e7f3d40410b836ce4a102f4ce8b3b5f352dca70b964c281e9999ee0695e8f"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/filters/in-this-region.yaml",
+      "size_bytes": 1305,
+      "sha256": "65136f99caf2f8346304ccfb3737c72d3c990d5268e7108b1ba6502ed691efa8"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/missions/rtx3060ti-russia.yaml",
+      "size_bytes": 1505,
+      "sha256": "34fb3f1c4e7e9fe35706ee1ccc64f86dd3a25212a43471630a3f9003e917fea4"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/missions/rtx3070-russia.yaml",
+      "size_bytes": 2040,
+      "sha256": "dd8b4aa143d3610bcb4d6238518f79abb83fbce04d29a46d8d855e20f67a3e9b"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/missions/rtx3070-ulyanovsk.yaml",
+      "size_bytes": 954,
+      "sha256": "62b21d6dd521fa8b66d50d4ffb44053247bea38d61405d9bc20b5903dc049819"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/missions/rtx3070ti-russia.yaml",
+      "size_bytes": 1109,
+      "sha256": "81dfa046561dd00cb440821d6e91575f25dd4e91bac7ad23738e482d82289ddf"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/missions/rtx4060-moskva.yaml",
+      "size_bytes": 945,
+      "sha256": "3261751cf02e0d4fef0d37d29fb5d8996767f8042777399e7ebda441a7e12615"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/qa/dictionary.yaml",
+      "size_bytes": 8063,
+      "sha256": "6175660ff89bc21a89efa8a540f7c451bade63e1feab03b261eeff0570642caf"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/qa/humanization.yaml",
+      "size_bytes": 6320,
+      "sha256": "2b3b59cbce055443540cd480e42012b64c5d54a2a70ed6f4a4abc32dcad63a8f"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/config/qa/tree.yaml",
+      "size_bytes": 1692,
+      "sha256": "b5c74fd7ecada1473d80a406f858d821af590e71ad0b95d0425737b1ccd85c17"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/crawl.js",
+      "size_bytes": 12523,
+      "sha256": "30d06f2ffce4a5e3874306a349896ee2ce1ebb5c0aafe9263b011043e6a9ad45"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/cross.py",
+      "size_bytes": 15827,
+      "sha256": "af139ec6179c3d0a4ceea83e718a6fff173f6356b61751537b7fd83129024933"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/descflags.py",
+      "size_bytes": 3121,
+      "sha256": "31699767e831b55b948a33ff80b72600e92d3cc5dbd39feff34ea2edf9568f88"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/details.js",
+      "size_bytes": 7269,
+      "sha256": "d24f3484cbf3366f9f3701f156cab4cd0fb286c7d04cc67f5153b21a9067d497"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/engine/channel.py",
+      "size_bytes": 30292,
+      "sha256": "5021afb50dcb4fa6caf3c83042fdfe0edcc90b0b33016fae5153991f5e2a95bd"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/engine/core.py",
+      "size_bytes": 15262,
+      "sha256": "5295d492d2f49713f088221d7a869163e0411a3ebf01fa0221df92d59d9d49bd"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/engine/patterns.json",
+      "size_bytes": 3238,
+      "sha256": "d7fa6a59a0b356154b8458a0aa43f745263696f36b6051b019c5edf6b7ffb5e8"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/fixtures/meta.json",
+      "size_bytes": 235,
+      "sha256": "3498ba55da35c9c9c2978bb1a94fb986b9bc06ddb5c4728b2c0a5da3ea1aa66e"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/fixtures/serp-mfe.html",
+      "size_bytes": 1941,
+      "sha256": "cb9f59f3146b2cd875b0ab4ef01d131ae9c8b654bab524bf6b251a91906a6fcb"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/fullcard.py",
+      "size_bytes": 1689,
+      "sha256": "26226a0a06286846ca04c4101e12f128c39e0e4059d8097f02016f777f3e84ad"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/gpu.py",
+      "size_bytes": 20328,
+      "sha256": "cb13c56a7d07fe96ff8f4626ebb42819f228170d986b4c5330ebbe73380d1239"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/humanize.py",
+      "size_bytes": 8331,
+      "sha256": "6adab581776760381881b7a8998dd741a5bc6cb79afdc6054bf857841f94039b"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/item.js",
+      "size_bytes": 3755,
+      "sha256": "0742956d031cd4c870e57bf825cbc39bbadc8cbf62585b1b877715f0a6445227"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/links.py",
+      "size_bytes": 4675,
+      "sha256": "9b852036ffd7e4651589b2419fcfcff64a13f71321644cea5d0dbac8586c2add"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/one.js",
+      "size_bytes": 4178,
+      "sha256": "e4c035b2631710873ca451d2edb3d30b3dbb9d48a9c1df9600a635c2d2d2a71c"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/photo.py",
+      "size_bytes": 5474,
+      "sha256": "36479c65aae4e983294fbfa8c3365940c787383cf9f0c734eb315ac5e68f0cf3"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/preflight-browser.js",
+      "size_bytes": 3202,
+      "sha256": "7725c4b4443e4519317ee3dfa96b94158f1f460f1961dc8d43d8a856bf43a868"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/preflight.py",
+      "size_bytes": 14451,
+      "sha256": "51a54c1b52b067e5da8b71691b9c94e2b33b9830bc6ae038ed0a86d2257036cc"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/render.py",
+      "size_bytes": 3863,
+      "sha256": "7db1765a268e77ef145ffe8373839bb2c0772894cffa3474d981a946adfd60f5"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/report.py",
+      "size_bytes": 2007,
+      "sha256": "62ac442d69b9eb3880085eb2af1bc9c820e40ba436e6c0a75c2cc32fa15b08ec"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/run.py",
+      "size_bytes": 2476,
+      "sha256": "fcd22e4b497d0f442a486758ac6802a5203db64b87d04e6ccc0acc0465e17687"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/scan.py",
+      "size_bytes": 21038,
+      "sha256": "d8cac8052bd50704146da0785fb8e6368a21caa1d3e74fdec5ae0a4ef9be79cb"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/scanlock.py",
+      "size_bytes": 2717,
+      "sha256": "82b665e42c6e7c98deb7ebb8d0549f6e58c7a9cdc5cdfb3822150aff4222417d"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest-chatread.py",
+      "size_bytes": 5338,
+      "sha256": "fce0c6ef9a6cf28ca22511593699c1de70f4fbd84de8b42d22c9b8cc68c8fe32"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest-humanize.py",
+      "size_bytes": 1942,
+      "sha256": "9b11fb5e0dc02cc92eff0e38477e1bc2c5dd8adba7a4f4cfea8217e2d6421b2b"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest-photo.py",
+      "size_bytes": 4660,
+      "sha256": "4af7b225c02f897fe24c30f77e4312baf1888062e9272899fa2ef2c8326d067e"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest-preflight-browser.js",
+      "size_bytes": 3676,
+      "sha256": "90fe8c8c3acf996e08cb17dcd5b8b3860d182967960a62759cd05150c81399c7"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest-preflight.py",
+      "size_bytes": 9219,
+      "sha256": "d5d0053629fde60033f779218ec27c69f4c6edffebe068b5c12f3a6d2bc5b2e9"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest-render.py",
+      "size_bytes": 1428,
+      "sha256": "253fecb42e6f34ce8551edbaaabd92ce458898f0c8bbba1b0d3fe058704847b5"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest-report.py",
+      "size_bytes": 685,
+      "sha256": "89d73234d0da2e507248cf2c02c866bf954cbfbcb185ca51b2e5247b25a433d7"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest-scan.py",
+      "size_bytes": 7339,
+      "sha256": "353e0a66f661ba5b8644b428d93beb7a698ea29ca11508ce48c95136316a6b5f"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/selftest.py",
+      "size_bytes": 10721,
+      "sha256": "2eee4d6c4d99ab05cd5c40f721a2e18a5b1b4582d90cdbff94dce8b5cfcf6e3f"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/seller.js",
+      "size_bytes": 8436,
+      "sha256": "39a4d8c4c445507199f1a81a9b8b62469c6bf153e7db2df080e699b847dd75ed"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/serp.js",
+      "size_bytes": 1796,
+      "sha256": "0c776ee0219d740e758e624318b7a0fccf06f64a7f836eb8a037cb630d7872d4"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/sink.py",
+      "size_bytes": 4290,
+      "sha256": "3ef82e168d2027ebc547995acd1ce4fdc5532a156bd8aca7c9e1dd526b5177c2"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-avito/watch.py",
+      "size_bytes": 7256,
+      "sha256": "fd021b03701a4839c3fb0b568bbbf50da98676e740cd4a1614bd4fa220525896"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/daemon.py",
+      "size_bytes": 21648,
+      "sha256": "d6044b2078e4d97fc9a6c8a161e3f67fce9b4f47404475ad8aa125aa3fcc7368"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/main.py",
+      "size_bytes": 26910,
+      "sha256": "d69a7a344346fca41ed3ea830f13c54c5194fcfa56f3e4abbdafeac2bba17c9e"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/test_mcp_pool.py",
+      "size_bytes": 15659,
+      "sha256": "c84881993372b519edce84d304c13c69b7d0e5359ab67eb290857e0acc2acf7c"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/test_startup_timeout.py",
+      "size_bytes": 8001,
+      "sha256": "8a774a00b67d2c3d38eb9037424ff14b10b1275bbf9b8b21bd881b8d496b5cbc"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/transport/__init__.py",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/transport/http.py",
+      "size_bytes": 16990,
+      "sha256": "c7776fec92218618f7567b77cf456b46f5b4bf9f524742c36c99681c4f1a4ee9"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/transport/stdio.py",
+      "size_bytes": 5259,
+      "sha256": "5cd5f22b88450d22ea31d57974438ada39c497c9dbfe189fe8d69830d465ba16"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/utils/__init__.py",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/utils/config.py",
+      "size_bytes": 5853,
+      "sha256": "580f4dcb04f44e63a37d3c44ef820d895868bf841cdbc4b2ef2bbeea70bc8cd9"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-mcp-cli/utils/deps.py",
+      "size_bytes": 2470,
+      "sha256": "6cf02fd11ae3d4cbd2e15f047597c420ce6a3c522b7e584e8a16090b9a339614"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/baseline_matcher.py",
+      "size_bytes": 6647,
+      "sha256": "7c2d7a0727bd42ad520bca28394881535490fdef2c40e012a631c42e712a423d"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/bevelfit.py",
+      "size_bytes": 3533,
+      "sha256": "1342d39f37dd0e48c2f15757d027eeba59a5119c484b46b092ee09a1c9869abe"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/boxes.py",
+      "size_bytes": 4720,
+      "sha256": "5f92271d2aca0749011c8acb579cbceb68049f70e720afbe3d0bdfe40d785330"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/diff.py",
+      "size_bytes": 9767,
+      "sha256": "b0311fc179fa78ca15045869339f165738a34baf5149335107f211adec2f9cd1"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/edgefit.py",
+      "size_bytes": 3331,
+      "sha256": "8914741fe318090b8fabe633dd1da5cbc16a924ab012b4f96f882cbe33c4bb99"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/fontfit.py",
+      "size_bytes": 3586,
+      "sha256": "77a5a8caf65043d06bd5c91ce89e4b5d2920f50d59d3de6ebdcb04f65e5516a7"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/gate.py",
+      "size_bytes": 24954,
+      "sha256": "602ccda74517f9f15e7390c20ea376f4b4c7d017a976295189970d937f36ed45"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/history.py",
+      "size_bytes": 9215,
+      "sha256": "02bd5085267f68b15a2bbb8f3fe0997fc6c34a1900d79df287a0babf3bb0e5f6"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/identity.py",
+      "size_bytes": 12533,
+      "sha256": "7bc9ad53a0e4b7f215336c1fe0caf81ceb3ff92fa3ac3e026203a907632c216c"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/integration.py",
+      "size_bytes": 30445,
+      "sha256": "f5c7c92bf11321b8959bd079e7bd73f03951e42d56379689260e86efc53fdd1e"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/layout.py",
+      "size_bytes": 86277,
+      "sha256": "868bb09dbe0f1e99fa175aece211e6b54128215d48d0a8d60931e6d654a0da8c"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/measure.py",
+      "size_bytes": 3481,
+      "sha256": "ce215655380f7a26e1df1e85af65f7910876318f1d958cc999fe10fc1bcce73f"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/metrics.py",
+      "size_bytes": 22521,
+      "sha256": "786b60755ea1149e09ee88207b1a78fc1c5c5491b7c874e7cf791adfabf39efe"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/postpair.py",
+      "size_bytes": 20429,
+      "sha256": "67eaa50e6e5296339e67e019d6ee8588d0ffffaa702ec5609ba70b146b5de898"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/probe.py",
+      "size_bytes": 5335,
+      "sha256": "6c83d053fd7f8f76c30280bd822a399c756093d66dd09bdc240932fc0972fd1c"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/render.sh",
+      "size_bytes": 3157,
+      "sha256": "410c19c60ec30798c1b3b8b49fbd91e9441582872663e3384e40fda8c5731e4d"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/residual.py",
+      "size_bytes": 7447,
+      "sha256": "f95ade4c20e262bbac6c8c2b6f7612c74ca409095328c3c8738888c9e1b7c671"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/spacefit.py",
+      "size_bytes": 6451,
+      "sha256": "0c47ed46e6ca86d3a23434c0da8d956819c2ebf00d1cc60eca48f1b83ca93a78"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/stripes.py",
+      "size_bytes": 5139,
+      "sha256": "628f5971ecbaeb44210c052d4944e899ddf33c3149d24ce435f07fd2b5970c5f"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/textfit.py",
+      "size_bytes": 5873,
+      "sha256": "8eb975ebde77f00aea1dac6a2f852a64f8f4a42c651c356dff231865d645ab53"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/lib/minis-uicopy/uicopy_ctx.py",
+      "size_bytes": 2998,
+      "sha256": "c91b50787fa8a0778621d22942e29da0435bd8a2face33da6586516164753bd2"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/sbin/minis-guard",
+      "size_bytes": 17431,
+      "sha256": "bd923888a82cdb63f7eb083749c5af644802ecc4c5b36dfc19de99ecc2e68f65"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/share/minis-uicopy/GUIDE.md",
+      "size_bytes": 11441,
+      "sha256": "c40f73cdf5580054c3012b981ce98940366a484f683462eca8a1817063ba5f8c"
+    },
+    {
+      "path": "src/android/app/src/main/assets/default_mount/usr/local/share/minis-uicopy/reference_reconstruction.html",
+      "size_bytes": 40326,
+      "sha256": "7be32fba117397bbdf6e729d3514d11d82c717bf0a8156a29dca9285d6762cb2"
+    },
+    {
+      "path": "src/android/app/src/main/assets/jieba/hmm_model.utf8",
+      "size_bytes": 519739,
+      "sha256": "f17790586ac86dd048c8adffed052c4bd2b28ed0682972c1275e59040c0589a7"
+    },
+    {
+      "path": "src/android/app/src/main/assets/jieba/jieba.dict.utf8",
+      "size_bytes": 5071207,
+      "sha256": "6f7d4350e8861ef4139b2e3a6fad05430c19ae71f4b8378190edecac8aae2e6a"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_AMS-Regular.ttf",
+      "size_bytes": 63632,
+      "sha256": "68534840bcfdd2bffb6f0e8deb48684dd01e7f04ea2813267577afb906de1d13"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Caligraphic-Bold.ttf",
+      "size_bytes": 12368,
+      "sha256": "07d8e303ce4fc12b4bb54f1004170dd190a1f3db45d400fe68060df3e0897268"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Caligraphic-Regular.ttf",
+      "size_bytes": 12344,
+      "sha256": "ed0b74372feefcbb9c0666b2e210da37b7e49fa7fbbf3eeb11db5f693dacfbb7"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Fraktur-Bold.ttf",
+      "size_bytes": 19584,
+      "sha256": "9163df9c7122432e6495b4229fa9071cf9ae86a758ae5efc4924ec2e1a6dbce1"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Fraktur-Regular.ttf",
+      "size_bytes": 19572,
+      "sha256": "1e6f9579e90e2cac37f8f60a597c436e075c114385652b7cbeb0dec0421291b3"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Main-Bold.ttf",
+      "size_bytes": 51336,
+      "sha256": "138ac28d1663b3037e9c5f52371fa5c63d8324f4a38d22cd573e6ea3a3fd0cf8"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Main-BoldItalic.ttf",
+      "size_bytes": 32968,
+      "sha256": "70ee1f64a20f2048c21940ef46d0144fd215baa953ca69afd1e31e98544f708f"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Main-Italic.ttf",
+      "size_bytes": 33580,
+      "sha256": "0d85ae7cc30f23790a7f1a58c4a112fdca8aae769b6ba11429af1d98b1b6cb3a"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Main-Regular.ttf",
+      "size_bytes": 53580,
+      "sha256": "d0332f52868370fd83ae7fa46470f90c8f2eab2fcf12bc4f88080b340c95a830"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Math-BoldItalic.ttf",
+      "size_bytes": 31196,
+      "sha256": "f9377ab0271cda59af24bcffbd46a4d0c8a3572ffafdbb38de2ad5ea7b0d5ee5"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Math-Italic.ttf",
+      "size_bytes": 31308,
+      "sha256": "08ce98e51b04d58945a301e639e02b6998af29fdfd61a7b8afdd07bbfc479d4a"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_SansSerif-Bold.ttf",
+      "size_bytes": 24504,
+      "sha256": "1ece03f79f95277d57dc7f6b435a74e1379b0d46104a8530286b60ff49369ea0"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_SansSerif-Italic.ttf",
+      "size_bytes": 22364,
+      "sha256": "3931dd81faed86ba021bb2bbdc36f5bed9a38d6b4f4077aca59b265aa1b02083"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_SansSerif-Regular.ttf",
+      "size_bytes": 19436,
+      "sha256": "f36ea897e19f4a2e571d1e900e4e3710e438deb05a842486045ba0a3e616a4ad"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Script-Regular.ttf",
+      "size_bytes": 16648,
+      "sha256": "1c67f068fea8bb09bf099c088b1cf64bd27516a6e07f4684344873564bb66a67"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Size1-Regular.ttf",
+      "size_bytes": 12228,
+      "sha256": "95b6d2f1a50173bfedb8c63e1d1c99b10427d0a4df4201cb44513b226951a22b"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Size2-Regular.ttf",
+      "size_bytes": 11508,
+      "sha256": "a6b2099fb555c60e3a0db3a08842ebf1d732c6eb4e4bf44913613bed4fc4e39b"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Size3-Regular.ttf",
+      "size_bytes": 7588,
+      "sha256": "500e04d54f0d51666332c9d2089aa803be22aa878eca539e59fa53c6e522b082"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Size4-Regular.ttf",
+      "size_bytes": 10364,
+      "sha256": "c647367d1dd4e162468717d020e1fc0f1dc5c26ebfdffbe55261713bf88c5877"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/fonts/KaTeX_Typewriter-Regular.ttf",
+      "size_bytes": 27556,
+      "sha256": "f01f3e87d9c6a61c0c081ceb577abd864eb00a612f7ac1620dd6915fad2ef5aa"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/katex-render.html",
+      "size_bytes": 2955,
+      "sha256": "4aa023307053a3f746d1e325c48cf1aa7f6656f0773a4c3b1a0daacc585a84b7"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/katex.min.css",
+      "size_bytes": 21238,
+      "sha256": "4dfb1340464392a596cfdafe6d0443a69123b0f8fbae97e105e6bdd2b2599813"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/katex.min.js",
+      "size_bytes": 276574,
+      "sha256": "863811e2baa0849c77bc92d26d44f4d0a4843c2a8ab52c462017dea57316e4d8"
+    },
+    {
+      "path": "src/android/app/src/main/assets/katex/mhchem.min.js",
+      "size_bytes": 33712,
+      "sha256": "9f87e5e9c384a160472d0045035a8641f6013358eddb3ece708634a50f946a40"
+    },
+    {
+      "path": "src/android/app/src/main/assets/models-dev-api.json",
+      "size_bytes": 3020986,
+      "sha256": "4e426d1717be7dae6a7782e565261aeab7a977886558052d58d1e2c6b7303dca"
+    },
+    {
+      "path": "src/android/app/src/main/assets/skills/architect-plan.md",
+      "size_bytes": 2774,
+      "sha256": "6ae6895ab57008b421d77ef554f084cf66d001ca36ebcccb749c2a8790359bed"
+    },
+    {
+      "path": "src/android/app/src/main/assets/skills/code-review-master.md",
+      "size_bytes": 3219,
+      "sha256": "13f167f1efcd30cbece0c2e5d06a8f383ceb38b0415180a43c66f25b8a218ed7"
+    },
+    {
+      "path": "src/android/app/src/main/assets/skills/deep-review-board.md",
+      "size_bytes": 2905,
+      "sha256": "9d9d3aa1e8fd8fa1b9e66cd321fbcc18b0fd7102b34c181fab25beb2466f44d1"
+    },
+    {
+      "path": "src/android/app/src/main/assets/skills/plan-first-coding.md",
+      "size_bytes": 2222,
+      "sha256": "26a8c765ae41918e60f1539c5915299e8a60c836f42e9387c6ffc81725935778"
+    },
+    {
+      "path": "src/android/app/src/main/assets/skills/verify-dont-guess.md",
+      "size_bytes": 2153,
+      "sha256": "b18ff6f958b57c6f27e7e8177ea02b0de1edc93ee72e1ff96abb61ef3b49e24e"
+    },
+    {
+      "path": "src/android/app/src/main/jniLibs/arm64-v8a/librg.so",
+      "size_bytes": 4697232,
+      "sha256": "61862df976f6dac563ab3f9be29a23356911672c0c68c750d943e347152f6556"
+    }
+  ],
+  "apk_inventory": {
+    "status": "[НП]",
+    "reason": "G3 not sanctioned — no APK was assembled, installed or inspected"
+  }
+}
