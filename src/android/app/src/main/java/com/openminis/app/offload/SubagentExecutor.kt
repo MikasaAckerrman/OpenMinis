@@ -213,9 +213,8 @@ object SubagentExecutor {
          */
         onStarted: ((taskId: String) -> Unit)? = null,
     ): String = try {
-        // [T-task-board] Durable ledger: the run exists from THIS moment, not
-        // from completion — a crash mid-run leaves a RUNNING row with history
-        // instead of vanishing (the "what happened to my agent" answer).
+        com.openminis.app.engine.DeviceGuard.awaitInitialized()
+        // [T-task-board] Durable ledger: a crash mid-run leaves a RUNNING row with history.
         if (teamId != null) {
             AgentBoardRecorder.taskStarted(
                 context, taskId = node.id, teamId = teamId,
@@ -1434,6 +1433,7 @@ object SubagentExecutor {
         input: String,
         teamId: String? = null,
     ): String {
+        com.openminis.app.engine.DeviceGuard.awaitInitialized()
         val taskId = "graph-${UUID.randomUUID().toString().take(16)}"
         if (teamId != null) {
             AgentBoardRecorder.taskStarted(
@@ -1446,9 +1446,8 @@ object SubagentExecutor {
         return try {
             graphScopes.run(taskId) {
                 // [T-spawn-subagent-ephemeral] A graph invoked as a TOOL narrates
-                // through the tool result and the live progress card in the
-                // originating chat; a showcase session would be an invisible,
-                // undeletable row (see AgentGraphRunner.run).
+                // through the tool result and live progress card in the originating
+                // chat; a showcase session would be an invisible, undeletable row.
                 val result = AgentGraphRunner.run(context, graphId, input, taskId = taskId, ephemeral = true)
                 if (teamId != null) {
                     AgentBoardRecorder.taskFinished(

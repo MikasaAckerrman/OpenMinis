@@ -157,7 +157,9 @@ object AppLogger {
      * `LoggingManager.startIfEnabled()`.
      */
     fun init(context: Context) {
-        logDir = File(context.filesDir, LOG_DIR).also { it.mkdirs() }
+        // [P-44] Do not mkdir on the main thread; getWriter creates the dir on
+        // the first actual write (and safe-mode stays I/O-free here).
+        logDir = File(context.filesDir, LOG_DIR)
         enabled = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_ENABLED, false)
         // Mirror the persisted state into the perf tracer at startup, otherwise
@@ -166,6 +168,23 @@ object AppLogger {
         com.openminis.app.diagnostics.PerfLongCtx.setEnabled(enabled)
         pruneOldLogs()
         if (enabled) startCapture()
+    }
+
+    internal fun resetForTest() {
+        stopCapture()
+        try {
+            writer?.close()
+        } catch (_: Throwable) {
+        }
+        writer = null
+        currentDate = ""
+        logDir = null
+        enabled = false
+        logcatEnabled = com.openminis.app.BuildConfig.DEBUG
+    }
+
+    internal fun setEnabledForTest(value: Boolean) {
+        enabled = value
     }
 
     fun isEnabled(context: Context): Boolean {
@@ -590,6 +609,9 @@ object AppLogger {
             // way and the new file is what matters.
         }
         val dir = logDir ?: throw IllegalStateException("AppLogger not initialized")
+        if (!dir.exists() && !dir.mkdirs()) {
+            error("AppLogger cannot create ${dir.absolutePath}")
+        }
         val file = File(dir, "minis-$date.log")
         val fresh = PrintWriter(FileWriter(file, true))
         writer = fresh
@@ -712,8 +734,10 @@ object AppLogger {
     )
 
     private fun pruneOldLogs() {
+        val dir = logDir ?: return
+        if (!dir.exists()) return
         val cutoff = System.currentTimeMillis() - MAX_AGE_DAYS * 24L * 60 * 60 * 1000
-        SafeDir.listFiles(logDir)?.forEach { file ->
+        SafeDir.listFiles(dir)?.forEach { file ->
             if (file.name in PRUNE_EXEMPT) return@forEach
             if (file.lastModified() < cutoff) {
                 file.delete()

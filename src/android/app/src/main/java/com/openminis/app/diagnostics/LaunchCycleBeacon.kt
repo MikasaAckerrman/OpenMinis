@@ -251,6 +251,9 @@ object LaunchCycleBeacon {
 
     private fun appendLine(file: File, line: String) {
         try {
+            // [P-44] AppLogger no longer mkdirs logs/ at init; ensure the
+            // directory at the first real write so the beacon is never lost.
+            file.parentFile?.mkdirs()
             file.appendText(line + "\n")
         } catch (t: Throwable) {
             AppLogger.warning(TAG, "append failed: ${t.message}")

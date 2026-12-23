@@ -30,6 +30,10 @@ class DynamicGate(
 
     /** Non-suspending probe for refuse-style call sites. */
     fun tryAcquire(): Boolean {
+        // [P-44] The thermal/RAM clamp must be applied before the first
+        // worker is admitted; the initial read runs off-main, so wait here
+        // (no-op when DeviceGuard.start has not scheduled a read).
+        DeviceGuard.awaitInitialized()
         while (true) {
             val now = active.incrementAndGet()
             if (now <= ceiling().coerceAtLeast(1)) return true

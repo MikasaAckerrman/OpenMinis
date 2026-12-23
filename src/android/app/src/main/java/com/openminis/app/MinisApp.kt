@@ -327,7 +327,9 @@ class MinisApp : Application(), ImageLoaderFactory {
             Log.i("MinisApp", "skipping app init in :acra reporter process")
             return
         }
-        com.openminis.app.offload.SubagentStartup.onAppCreate(this@MinisApp)
+        // [P-44] Only the cheap process-start stamp stays on the critical path;
+        // the blocking prefs read/commit restore runs off-main after safe-mode.
+        com.openminis.app.offload.SubagentStartup.markProcessStart()
         // [W1-acra-gate] The orphan sweep launched BEFORE the :acra gate: the
         // reporter process booted ProviderDatabase and polled it for process
         // lifetime — in TWO processes. Gate placement now matches the
@@ -532,6 +534,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         // Scan filesDir/logs/ for crash-*.log + native-crash-*.log files
         // touched in the last hour; if THRESHOLD+ are present, stash the
         // list so MainActivity.onCreate can prompt to share them.
+        com.openminis.app.diagnostics.ColdStartTrace.mark("preSafeMode")
         com.openminis.app.crash.CrashFrequencyDetector.checkAtLaunch(this)
         // [T-minsisapp-safemode-logger] Logging is initialised BEFORE the
         // safe-mode short-circuit below. It used to run after it, so
@@ -541,6 +544,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         // state where the log is the only evidence left, so it is the worst
         // possible place to have it switched off by a missing init.
         AppLogger.init(this)
+        com.openminis.app.diagnostics.ColdStartTrace.mark("logsInit")
 
 
         // Hard short-circuit: when checkAtLaunch flips safe-mode ON, skip
@@ -554,6 +558,12 @@ class MinisApp : Application(), ImageLoaderFactory {
         if (com.openminis.app.crash.CrashFrequencyDetector.isSafeMode()) {
             Log.w("MinisApp", "safe-mode ON — skipping app subsystem init")
             return
+        }
+        // [P-44] Subagent/background restore does blocking prefs read/commit.
+        // It runs off-main and only after the safe-mode gate: safe-mode never
+        // touches those stores and the main thread never pays the commits.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            com.openminis.app.offload.SubagentStartup.restore(this@MinisApp)
         }
 
 
@@ -581,6 +591,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         } catch (t: Throwable) {
             Log.w("MinisApp", "LaunchCycleBeacon.recordLaunch failed: ${t.message}")
         }
+        com.openminis.app.diagnostics.ColdStartTrace.mark("launchBeacon")
 
         // Start the main-thread hang watchdog before the heavier subsystems
         // (DB / repositories / iSH bring-up) get going so it can observe any
@@ -634,6 +645,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         // are measured; see FtsMemoryIndex).
         com.openminis.app.memory.MemorySearchPrefs.init(this)
         com.openminis.app.memory.FtsMemoryIndex.init(this)
+        com.openminis.app.diagnostics.ColdStartTrace.mark("ftsInit", "lazy")
 
         database = AppDatabase.getInstance(this)
         chatRepository = ChatRepository(database.chatDao())
@@ -642,19 +654,17 @@ class MinisApp : Application(), ImageLoaderFactory {
         // Wire EnvVarRepository into ProviderRepository for agent.keys resolution
         providerRepository.setEnvVarRepository(envVarRepository)
         skillRepository = SkillRepository(this)
+        com.openminis.app.diagnostics.ColdStartTrace.mark("skillRepo", "async-load")
         mcpRepository = MCPRepository(this)
         telegramWhitelistRepository = TelegramWhitelistRepository(this)
         memoryRepository = MemoryRepository(java.io.File(filesDir, "minis-global/memory"))
         webAppShortcutRepository = WebAppShortcutRepository(database.webAppShortcutDao())
         com.openminis.app.diagnostics.ColdStartTrace.mark("coreRepos")
 
-        // [T-soul-md] Seed SOUL.md with the default content on first launch
-        // so the Soul settings page and chat bubble identity have a real
-        // file to read. Safe no-op on subsequent launches — never
-        // overwrites existing user edits. Cache refresh primes the
-        // synchronous metadata read-path (chat header / system prompt).
-        com.openminis.app.agent.SoulStore.ensureExists(this)
-        com.openminis.app.agent.SoulStore.refreshCache(this)
+        // [P-44] SOUL.md seeding/cache refresh is deferred (load() still
+        // ensures the file on first real read) so the critical path has no
+        // disk I/O; see AppDeferredStartup stage "soul".
+        com.openminis.app.diagnostics.ColdStartTrace.mark("soul", "deferred")
 
         // T-config: minis-config CLI surface — registry / audit log /
         // master-switch store. Initialized eagerly here so
@@ -685,10 +695,12 @@ class MinisApp : Application(), ImageLoaderFactory {
         // so direct file I/O tools (file_read) resolve these paths even before
         // PRoot has booted or any shell has started.
         PRootKernel.registerGlobalBindMounts(this)
+        com.openminis.app.diagnostics.ColdStartTrace.mark("bindMounts")
 
         // [B20 Thermal & RAM Guard] Mechanical parallelism clamp on overheat
         // / low memory — long agent runs must never freeze the sandbox.
         com.openminis.app.engine.DeviceGuard.start(this)
+        com.openminis.app.diagnostics.ColdStartTrace.mark("deviceGuard", "listener+async-initial")
 
         // T219-1: load user-mounted external folders and seed PRoot's
         // bindMounts before the first proot invocation, so the very first

@@ -25,6 +25,23 @@ object AppDeferredStartup {
             // critical path pays no telemetry I/O or extra thread setup.
             com.openminis.app.diagnostics.StartupTelemetry.start()
         },
+        StartupStage("fts") {
+            // [P-44] FTS5 open/schema/probe used to run synchronously on the
+            // main thread; warm the lazy engine off-main (first use binds it
+            // even if a turn starts before this stage).
+            com.openminis.app.memory.FtsMemoryIndex.warmUp()
+        },
+        StartupStage("skillRepo") {
+            // [P-44] The constructor only starts this IO load; wait here so
+            // the first prompt/settings screen sees the loaded catalog.
+            app.skillRepository.ensureLoaded()
+        },
+        StartupStage("soul") {
+            // [P-44] SOUL.md seeding + cachedMetadata refresh moved off the
+            // critical path; load() still ensures the file on first read.
+            com.openminis.app.agent.SoulStore.ensureExists(app)
+            com.openminis.app.agent.SoulStore.refreshCache(app)
+        },
         StartupStage("sandbox") {
             // RootfsManager constructor stats the rootfs on disk; the
             // sandbox itself is lazy, so probing it can wait.
@@ -36,6 +53,10 @@ object AppDeferredStartup {
             }
         },
         StartupStage("mounts") {
+            // [P-44] registerGlobalBindMounts only fills the path map; the
+            // mkdirs for the global bind dirs happens here, before any shell
+            // or file tool can run, not on the critical path.
+            PRootKernel.ensureGlobalBindMountDirs(app)
             // [T219-5] Wire the live mount store and seed PRoot's bind
             // snapshot once the UI is up. PRootKernel.boot repeats the seed
             // at the end of boot, so an early shell still sees the mounts.

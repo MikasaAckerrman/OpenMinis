@@ -5,6 +5,9 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
+import com.openminis.app.diagnostics.ColdStartTrace
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 /**
  * [B20 Thermal & RAM Guard] The mechanical hardware watchdog the user asked
@@ -22,6 +25,24 @@ object DeviceGuard {
 
     private const val TAG = "DeviceGuard"
 
+    /** [P-44] Initial Binder reads run here, never on the main thread. */
+    private val initialExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "minis-device-guard").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
+
+    @Volatile
+    private var lowRamCached = false
+
+    @Volatile
+    private var initialGate: CountDownLatch? = null
+
+    /** [P-44] Test seam for the initial thermal/low-RAM read. */
+    @Volatile
+    internal var stateReaderForTest: (() -> Pair<Int, Boolean>)? = null
+
     /** PowerManager.THERMAL_STATUS_* -> parallelism divider. */
     fun dividerFor(thermalStatus: Int, lowRam: Boolean): Int {
         val thermal = when {
@@ -35,21 +56,61 @@ object DeviceGuard {
     }
 
     /**
-     * Wire the listeners. Never throws — a device without the thermal
-     * service just keeps divider 1.
+     * Wire the listener (cheap registration is allowed on the main thread) and
+     * read the initial thermal/RAM state on a background thread. Worker
+     * spawns call [awaitInitialized] before taking permits, so the clamp is
+     * applied before the first worker starts without blocking startup.
      */
     fun start(context: Context) {
+        val app = context.applicationContext
         try {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pm != null) {
-                pm.addThermalStatusListener { status ->
-                    apply(status, isLowRam(context))
-                }
+                pm.addThermalStatusListener { status -> apply(status, lowRamCached) }
             }
-            apply(currentThermal(context), isLowRam(context))
         } catch (e: Exception) {
-            Log.w(TAG, "DeviceGuard start failed: ${e.message}")
+            Log.w(TAG, "DeviceGuard listener registration failed: ${e.message}")
         }
+        val gate = CountDownLatch(1)
+        initialGate = gate
+        initialExecutor.execute {
+            try {
+                val reader = stateReaderForTest
+                val (thermal, lowRam) = if (reader != null) {
+                    reader()
+                } else {
+                    currentThermal(app) to isLowRam(app)
+                }
+                lowRamCached = lowRam
+                apply(thermal, lowRam)
+                ColdStartTrace.mark(
+                    "deviceGuard.initial",
+                    "thermal=$thermal lowRam=$lowRam divider=${AgentConcurrency.thermalDivider}",
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "DeviceGuard initial read failed: ${e.message}")
+            } finally {
+                gate.countDown()
+            }
+        }
+    }
+
+    /** [P-44] Wait until the initial thermal/RAM read has been applied. */
+    fun awaitInitialized() {
+        val gate = initialGate ?: return
+        try {
+            gate.await()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    internal fun resetForTest() {
+        stateReaderForTest = null
+        initialGate = null
+        lowRamCached = false
+        AgentConcurrency.thermalStatus = 0
+        AgentConcurrency.thermalDivider = 1
     }
 
     private fun currentThermal(context: Context): Int = try {

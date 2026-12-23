@@ -60,12 +60,60 @@ class StartupSourceGuardTest {
         }
         assertTrue("ghost alarm migration must be deferred", "runGhostAlarmMigration" in deferred)
         val stages = listOf(
-            "telemetry", "sandbox", "mounts", "network", "offloadServer",
-            "telegramVault", "builtinGraphs", "ghostAlarms",
+            "telemetry", "fts", "skillRepo", "soul", "sandbox", "mounts", "network",
+            "offloadServer", "telegramVault", "builtinGraphs", "ghostAlarms",
         )
         for (stage in stages) {
             assertTrue("stage $stage must be named", deferred.contains("StartupStage(\"$stage\")"))
         }
+        assertTrue(
+            "global bind dirs must be materialized in the deferred mounts stage",
+            deferred.contains("PRootKernel.ensureGlobalBindMountDirs(app)"),
+        )
+        assertFalse(
+            "global bind map registration must stay cheap (no mkdirs)",
+            "registerGlobalBindMounts(app)" in deferred,
+        )
+    }
+
+    @Test
+    fun `safe-mode order preserving pre-safe-mode guards and p44 marks`() {
+        val text = source("src/main/java/com/openminis/app/MinisApp.kt")
+        assumeTrue("MinisApp.kt is not on disk", text != null)
+        val source = text!!
+        val crashCheck = source.indexOf("CrashFrequencyDetector.checkAtLaunch(this)")
+        val loggerInit = source.indexOf("AppLogger.init(this)")
+        val safeGate = source.indexOf("if (com.openminis.app.crash.CrashFrequencyDetector.isSafeMode())")
+        val safeReturn = source.indexOf("return", safeGate)
+        val restore = source.indexOf("SubagentStartup.restore(this@MinisApp)")
+        val schedule = source.indexOf("StartupStages.scheduleDeferred(this)")
+        assertTrue("crash check must exist", crashCheck >= 0)
+        assertTrue("AppLogger init must exist", loggerInit >= 0)
+        assertTrue("safe-mode gate must exist", safeGate >= 0)
+        assertTrue("crash check must precede AppLogger init", crashCheck < loggerInit)
+        assertTrue("AppLogger init must precede safe-mode gate", loggerInit < safeGate)
+        assertTrue("safe-mode return must precede subagent restore", safeReturn < restore)
+        assertTrue("subagent restore must precede deferred scheduling", restore < schedule)
+        for (mark in listOf(
+            "preSafeMode", "logsInit", "ftsInit", "skillRepo", "soul", "bindMounts", "deviceGuard",
+        )) {
+            assertTrue("ColdStartTrace mark '$mark' must exist", "ColdStartTrace.mark(\"$mark" in source)
+        }
+    }
+
+    @Test
+    fun `skill repository constructor does not read disk synchronously`() {
+        val text = source("src/main/java/com/openminis/app/data/repository/SkillRepository.kt")
+        assumeTrue("SkillRepository.kt is not on disk", text != null)
+        val source = text!!
+        val initBlock = source.substringAfter("    init {", "")
+            .substringBefore("    }", "")
+        assertTrue("init must schedule a background load", "backgroundScope.launch" in initBlock)
+        assertFalse("init must not call loadAll synchronously", "loadAll()" in initBlock)
+        assertFalse(
+            "init must not call installBundledSkills synchronously",
+            "installBundledSkills()" in initBlock,
+        )
     }
 
     @Test

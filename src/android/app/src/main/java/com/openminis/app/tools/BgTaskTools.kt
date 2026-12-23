@@ -80,6 +80,11 @@ object BgTaskTools {
     @Volatile
     private var appContext: android.content.Context? = null
 
+    internal fun resetForTest() {
+        tasks.clear()
+        appContext = null
+    }
+
     private const val PREFS = "minis_bg_tasks"
     private const val KEY_TASKS = "tasks_json"
 

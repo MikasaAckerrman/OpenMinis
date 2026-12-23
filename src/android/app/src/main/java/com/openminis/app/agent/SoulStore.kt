@@ -320,6 +320,9 @@ lang: "auto"
      * empty body and callers may treat that as "fall back to default".
      */
     fun load(context: Context): SoulFile? {
+        // [P-44] Seed lazily on the first real read instead of on MinisApp's
+        // critical path; safe when called concurrently or on an IO thread.
+        ensureExists(context)
         val file = fileLocation(context)
         if (!file.exists()) return null
         // [T-prompt-cache] SOUL.md rarely changes but load() runs on EVERY
@@ -384,8 +387,8 @@ lang: "auto"
     val cachedMetadata: StateFlow<SoulMetadata> = _cachedMetadata.asStateFlow()
 
     /**
-     * Re-read SOUL.md into [cachedMetadata]. Call once at app launch
-     * (after [ensureExists]) and any time the file is rewritten outside
+     * Re-read SOUL.md into [cachedMetadata]. Called by the deferred "soul"
+     * startup stage (off-main) and any time the file is rewritten outside
      * of [save] (currently only the Settings UI uses save()).
      */
     fun refreshCache(context: Context) {

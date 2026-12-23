@@ -133,47 +133,88 @@ object FtsMemoryIndex {
 
     private val initLock = Any()
 
-    /** Bind the backing DB; idempotent, safe from any thread. */
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var initAttempted = false
+
+    /** [P-44] test seam: bind a caller-provided engine on first use. */
+    @Volatile
+    internal var binderForTest: ((Context) -> SqliteEngine?)? = null
+
+    /**
+     * [P-44] Store the app context only; no disk/database I/O happens on the
+     * caller thread. The capability cascade runs on first memory use or in
+     * the deferred "fts" stage via [warmUp]. Idempotent, thread-safe.
+     */
     fun init(context: Context) {
-        if (engine != null) return
-        synchronized(initLock) {
-            if (engine != null) return
-            val dir = File(File(context.filesDir, "minis-global"), "memory-fts")
-            if (dir.exists() || dir.mkdirs()) {
-                val file = File(dir, "memory-fts.db")
-                // Capability cascade [T-m13-fts-bundle]: (1) platform
-                // SQLite (has FTS5 on most builds), (2) the bundled
-                // requery SQLite (FTS5 guaranteed, vivo SM8650's platform
-                // engine lacks the module), (3) the supermemory server.
-                val platform = try {
-                    SQLiteDatabase.openOrCreateDatabase(file, null)
-                } catch (t: Throwable) {
-                    null
-                }
-                if (platform != null && bindEngine(AndroidEngine(platform))) {
-                    return
-                }
-                try {
-                    platform?.close()
-                } catch (ignore: Throwable) {
-                }
-                val bundled = try {
-                    io.requery.android.database.sqlite.SQLiteDatabase
-                        .openOrCreateDatabase(file, null)
-                } catch (t: Throwable) {
-                    null
-                }
-                if (bundled != null && bindEngine(RequeryEngine(bundled))) {
-                    return
-                }
-                try {
-                    bundled?.close()
-                } catch (ignore: Throwable) {
-                }
-                // Both engines failed the capability probe: the memory
-                // path stays on the supermemory server (never crashes).
-                revertRouterToServer()
+        if (appContext == null) {
+            synchronized(initLock) {
+                if (appContext == null) appContext = context.applicationContext
             }
+        }
+    }
+
+    /** Warm the lazy engine off-main; true when an engine is bound. */
+    fun warmUp(): Boolean = requireEngine() != null
+
+    /** Run the platform -> bundled -> server capability cascade once. */
+    private fun bindFromContextLocked(context: Context): Boolean {
+        val testBinder = binderForTest
+        return if (testBinder != null) {
+            testBinder(context)?.let { bindEngine(it) } ?: false
+        } else {
+            bindAndroidCascadeLocked(context)
+        }
+    }
+
+    private fun bindAndroidCascadeLocked(context: Context): Boolean {
+        val dir = File(File(context.filesDir, "minis-global"), "memory-fts")
+        if (!(dir.exists() || dir.mkdirs())) return false
+        val file = File(dir, "memory-fts.db")
+        // Capability cascade [T-m13-fts-bundle]: (1) platform SQLite (has
+        // FTS5 on most builds), (2) bundled requery SQLite (FTS5 guaranteed,
+        // vivo SM8650's platform engine lacks the module), (3) supermemory.
+        val platform = openPlatformDb(file)
+        val platformBound = platform != null && bindEngine(AndroidEngine(platform))
+        if (!platformBound) closePlatformDb(platform)
+        val bundled = if (platformBound) null else openBundledDb(file)
+        val bundledBound = bundled != null && bindEngine(RequeryEngine(bundled))
+        if (!bundledBound) closeBundledDb(bundled)
+        if (!platformBound && !bundledBound) {
+            // Both engines failed the capability probe: the memory path stays
+            // on the supermemory server (never crashes).
+            revertRouterToServer()
+        }
+        return platformBound || bundledBound
+    }
+
+    private fun openPlatformDb(file: File): SQLiteDatabase? = try {
+        SQLiteDatabase.openOrCreateDatabase(file, null)
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun openBundledDb(
+        file: File,
+    ): io.requery.android.database.sqlite.SQLiteDatabase? = try {
+        io.requery.android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null)
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun closePlatformDb(db: SQLiteDatabase?) {
+        try {
+            db?.close()
+        } catch (ignore: Throwable) {
+        }
+    }
+
+    private fun closeBundledDb(db: io.requery.android.database.sqlite.SQLiteDatabase?) {
+        try {
+            db?.close()
+        } catch (ignore: Throwable) {
         }
     }
 
@@ -250,10 +291,13 @@ object FtsMemoryIndex {
         }
     }
 
-    /** Detach the engine (JVM suite teardown — never on device). */
+    /** [P-44] Detach the engine + lazy-init state (JVM suite teardown). */
     internal fun resetEngineForTest() {
         synchronized(initLock) {
             engine = null
+            appContext = null
+            initAttempted = false
+            binderForTest = null
             lastFileScanMs = 0L
         }
     }
@@ -270,7 +314,27 @@ object FtsMemoryIndex {
         )
     }
 
-    private fun requireEngine(): SqliteEngine? = engine
+    /**
+     * [P-44] Lazy first-use binding. The fast path is one volatile read; the
+     * first caller binds the cascade under [initLock] exactly once, so
+     * concurrent first use cannot race or run the cascade twice.
+     */
+    private fun requireEngine(): SqliteEngine? {
+        var current = engine
+        if (current == null) {
+            val context = appContext
+            if (context != null) {
+                synchronized(initLock) {
+                    if (engine == null && !initAttempted) {
+                        initAttempted = true
+                        bindFromContextLocked(context)
+                    }
+                    current = engine
+                }
+            }
+        }
+        return current
+    }
 
     /**
      * Write path (the distiller's exchange blocks). Append-only — one row

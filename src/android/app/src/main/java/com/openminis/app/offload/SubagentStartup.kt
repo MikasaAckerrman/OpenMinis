@@ -1,6 +1,7 @@
 package com.openminis.app.offload
 
 import android.content.Context
+import com.openminis.app.diagnostics.ColdStartTrace
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.tools.BgTaskTools
 import com.openminis.app.tools.SubagentPermissionAndroid
@@ -11,23 +12,39 @@ import kotlinx.coroutines.launch
 /**
  * [P-32] Single startup hook for the subagent/background subsystems.
  *
- * Called from MinisApp.onCreate at the exact point where the board process
- * start is recorded: the same moment ("the old process is gone") is used to
- * restore the state that must survive process death — child permission
- * snapshots, background subagent run metadata (closed as interrupted) and
- * the BG task registry (RUNNING rows become LOST).
+ * [markProcessStart] is the cheap part of the old startup hook: it only
+ * stamps the process start so board rows from a dead process can be told
+ * apart. [restore] performs the blocking SharedPreferences reads/commits for
+ * child permission snapshots, the BG task registry and background subagent
+ * run metadata; [P-44] callers run it on Dispatchers.IO after the safe-mode
+ * gate, so safe-mode never touches these stores and the main thread never
+ * pays the commits.
  */
 object SubagentStartup {
 
-    fun onAppCreate(context: Context) {
-        val app = context.applicationContext
+    private const val NANOS_PER_MILLI = 1_000_000L
+
+    /** Cheap process-start stamp; safe on the main thread (no disk I/O). */
+    fun markProcessStart() {
         AgentBoardLogic.markProcessStart(System.currentTimeMillis())
-        try {
+    }
+
+    /**
+     * Restore persisted subagent/background state after process death.
+     * Blocking (SharedPreferences read/commit + JSON parse): call off-main
+     * and only after the safe-mode short-circuit.
+     */
+    fun restore(context: Context) {
+        val startedNs = System.nanoTime()
+        val app = context.applicationContext
+        val permissionCount = try {
             SubagentPermissionAndroid.install(app)
         } catch (e: IllegalStateException) {
             AppLogger.warning("SubagentStartup", "permission restore failed: ${e.message}")
+            0
         } catch (e: ClassCastException) {
             AppLogger.warning("SubagentStartup", "permission restore failed: ${e.message}")
+            0
         }
         try {
             BgTaskTools.restoreFromDisk(app)
@@ -65,5 +82,11 @@ object SubagentStartup {
                 }
             }
         }
+        val durationMs = (System.nanoTime() - startedNs) / NANOS_PER_MILLI
+        ColdStartTrace.mark(
+            "subagentRestore",
+            "snapshots=$permissionCount bgTasks=${BgTaskTools.all().size} " +
+                "interrupted=${interrupted.size} ms=$durationMs",
+        )
     }
 }

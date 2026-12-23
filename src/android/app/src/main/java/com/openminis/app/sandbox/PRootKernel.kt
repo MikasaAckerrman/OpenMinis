@@ -199,26 +199,21 @@ object PRootKernel {
         // proxy toggles without a restart.
         customEnvironment.putAll(systemProxyEnv(context))
 
-        // Register global bind mounts so direct file I/O tools (file_read, file_edit)
-        // can resolve /var/minis/{memory,skills,shared}/... (idempotent).
+        // Register global bind mounts so direct file I/O resolves /var/minis/... (idempotent).
         registerGlobalBindMounts(context)
+        ensureGlobalBindMountDirs(context)
 
         // Start the native_offload server so the proot extension can reach it
         // over the abstract unix socket. Handlers must have been registered
         // via NativeOffloadServer.register() before this point.
         NativeOffloadServer.start(rootfsManager.rootfsDir, context.packageName)
 
-        // Materialize stub binaries inside the rootfs for each handler so
-        // /bin/sh's PATH search succeeds and triggers an execve the extension
-        // can intercept. The stub's content is irrelevant — proot rewrites
-        // the execve before it runs.
+        // Materialize stub binaries inside the rootfs for each handler so PATH
+        // search triggers the execve the native_offload extension intercepts.
         installHandlerStubs(rootfsManager.rootfsDir)
 
-        // T219-6: now that rootfs is on disk, materialize /var/minis/mounts/<name>
-        // placeholder dirs that PRoot's `-b` needs as bind targets. The earlier
-        // applyMountedFoldersSnapshot in MinisApp.onCreate ran before boot and
-        // its mkdirs went nowhere; this re-run covers the mount entries that
-        // were known at app launch.
+        // T219-6: materialize /var/minis/mounts/<name> for PRoot `-b`, after
+        // rootfs exists (the earlier snapshot ran before boot).
         applyMountedFoldersSnapshot(context)
 
         isBooted = true
@@ -234,21 +229,25 @@ object PRootKernel {
         bindMounts[linuxPath] = hostPath
     }
 
+    private val globalBindSubdirs = listOf("memory", "skills", "shared", "mcp-servers")
+
     /**
      * Register the global (session-independent) Minis bind mounts so direct
-     * file I/O tools (file_read, file_edit) can resolve
-     * `/var/minis/{memory,skills,shared}/...` without needing PRoot to be
-     * booted or any shell to have started. Safe to call repeatedly.
+     * file I/O tools resolve `/var/minis/{memory,skills,shared}/...` before
+     * PRoot boots. Path map only; mkdirs is deferred ([ensureGlobalBindMountDirs]).
      */
     fun registerGlobalBindMounts(context: Context) {
         val globalBase = File(context.filesDir, "minis-global")
-        // [T-mcp-integration-android] mcp-servers is global (like memory/skills):
-        // binding it here makes the in-PRoot minis-mcp-cli read/write the SAME
-        // servers.json the Android Settings UI does (host: minis-global/mcp-servers).
-        listOf("memory", "skills", "shared", "mcp-servers").forEach { subdir ->
-            val hostDir = File(globalBase, subdir).also { it.mkdirs() }
-            bindMounts["/var/minis/$subdir"] = hostDir.absolutePath
+        // [T-mcp-integration-android] mcp-servers is global like memory/skills.
+        globalBindSubdirs.forEach { subdir ->
+            bindMounts["/var/minis/$subdir"] = File(globalBase, subdir).absolutePath
         }
+    }
+
+    /** [P-44] Materialize global bind dirs off-main (deferred "mounts" stage). */
+    fun ensureGlobalBindMountDirs(context: Context) {
+        val globalBase = File(context.filesDir, "minis-global")
+        globalBindSubdirs.forEach { File(globalBase, it).mkdirs() }
     }
 
     fun removeBindMount(linuxPath: String) {

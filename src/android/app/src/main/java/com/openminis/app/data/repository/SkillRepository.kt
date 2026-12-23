@@ -40,7 +40,10 @@ import java.util.zip.ZipOutputStream
  *   - Session overrides in `session_skill_overrides` table
  *   - Prompt fragment generation for system prompt injection
  */
-class SkillRepository(private val context: Context) {
+class SkillRepository(
+    private val context: Context,
+    autoLoad: Boolean = true,
+) {
 
     companion object {
         private const val TAG = "SkillRepository"
@@ -117,14 +120,54 @@ class SkillRepository(private val context: Context) {
     private val skillsDir: File
         get() = File(context.filesDir, "minis-global/skills")
 
+    @Volatile
+    private var loaded = false
+
+    @Volatile
+    private var loading = false
+
+    private val loadLock = Any()
+
     init {
-        loadAll()
-        installBundledSkills()
+        // [P-44] Construction stays I/O-free; the initial catalog load runs
+        // on the repository's IO scope and is awaited lazily by callers.
+        if (autoLoad) backgroundScope.launch {
+            try {
+                ensureLoaded()
+            } catch (e: Exception) {
+                Log.w(TAG, "initial skill load failed: ${e.message}")
+            }
+        }
+    }
+
+    /** True once the initial DB/disk catalog load completed. */
+    fun isLoaded(): Boolean = loaded
+
+    /**
+     * [P-44] Readiness contract for the catalog. Idempotent and thread-safe:
+     * concurrent callers wait for the single load; a re-entrant call from
+     * [installBundledSkills] -> [add] sees `loading` and returns without
+     * recursing.
+     */
+    fun ensureLoaded() {
+        if (loaded) return
+        synchronized(loadLock) {
+            if (loaded || loading) return
+            loading = true
+            try {
+                loadAll()
+                installBundledSkills()
+                loaded = true
+            } finally {
+                loading = false
+            }
+        }
     }
 
     // -- CRUD --
 
     fun add(name: String, description: String, body: String, version: String = "1.0.0", source: ImportSource = ImportSource.FILE, sourceURL: String? = null): Skill? {
+        ensureLoaded()
         val id = slugify(name)
         if (id.isBlank()) return null
         if (_skills.value.any { it.id == id }) return null
@@ -147,6 +190,7 @@ class SkillRepository(private val context: Context) {
     }
 
     fun update(id: String, name: String? = null, description: String? = null, body: String? = null): Boolean {
+        ensureLoaded()
         val current = _skills.value.find { it.id == id } ?: return false
         val updated = current.copy(
             name = name ?: current.name,
@@ -165,6 +209,7 @@ class SkillRepository(private val context: Context) {
     }
 
     fun delete(id: String) {
+        ensureLoaded()
         db.execSQL("DELETE FROM skills WHERE id=?", arrayOf(id))
         db.execSQL("DELETE FROM session_skill_overrides WHERE skill_id=?", arrayOf(id))
         val dir = File(skillsDir, id)
@@ -174,6 +219,7 @@ class SkillRepository(private val context: Context) {
     }
 
     fun setEnabled(id: String, enabled: Boolean) {
+        ensureLoaded()
         db.execSQL("UPDATE skills SET is_enabled=? WHERE id=?", arrayOf<Any>(if (enabled) 1 else 0, id))
         _skills.value = _skills.value.map {
             if (it.id == id) it.copy(isEnabled = enabled) else it
@@ -183,6 +229,7 @@ class SkillRepository(private val context: Context) {
     // -- Session Overrides --
 
     fun isEnabledForSession(skillId: String, sessionId: String): Boolean {
+        ensureLoaded()
         val cursor = db.rawQuery(
             "SELECT is_enabled FROM session_skill_overrides WHERE session_id=? AND skill_id=?",
             arrayOf(sessionId, skillId)
@@ -253,6 +300,7 @@ class SkillRepository(private val context: Context) {
     }
 
     fun skillPromptFragment(sessionId: String): String? {
+        ensureLoaded()
         val overrides = skillOverrideSets(sessionId)
         val enabled = _skills.value.filter { skill ->
             if (overrides == null) return@filter skill.isEnabled
@@ -271,6 +319,7 @@ class SkillRepository(private val context: Context) {
      * so long-lived installs don't drift into multi-thousand-read territory.
      */
     fun recordSkillUse(skillId: String) {
+        ensureLoaded()
         val current = _skills.value.find { it.id == skillId } ?: return
         val bumped = current.copy(useCount = current.useCount + 1.0)
         db.execSQL(
@@ -305,6 +354,7 @@ class SkillRepository(private val context: Context) {
 
     /** Coarse-grained usage band for UI surfacing (matches iOS UsageFrequency). */
     fun usageFrequency(skillId: String): UsageFrequency {
+        ensureLoaded()
         val skill = _skills.value.find { it.id == skillId } ?: return UsageFrequency.NEVER
         if (skill.useCount == 0.0) return UsageFrequency.NEVER
         val maxCount = _skills.value.maxOfOrNull { it.useCount } ?: 0.0
@@ -323,6 +373,7 @@ class SkillRepository(private val context: Context) {
      * under `scripts/` etc. don't count toward usage.
      */
     fun skillIdFromPath(path: String): String? {
+        ensureLoaded()
         val prefix = "/var/minis/skills/"
         if (!path.startsWith(prefix)) return null
         if (!path.endsWith("/SKILL.md")) return null
@@ -340,6 +391,7 @@ class SkillRepository(private val context: Context) {
      * Returns the created Skill or null on failure.
      */
     fun importFromContent(content: String, source: ImportSource = ImportSource.FILE, sourceURL: String? = null): Skill? {
+        ensureLoaded()
         val parsed = parseSkillMd(content) ?: return null
         val id = slugify(parsed.name)
         if (id.isNotBlank() && _skills.value.any { it.id == id }) {
@@ -533,6 +585,7 @@ class SkillRepository(private val context: Context) {
      * failure so the UI can surface *why* the update failed.
      */
     suspend fun updateFromURL(skillId: String): UpdateResult = withContext(Dispatchers.IO) {
+        ensureLoaded()
         val existing = _skills.value.find { it.id == skillId }
             ?: return@withContext UpdateResult.Failure("Skill not found")
         if (existing.importSource != ImportSource.URL) {
@@ -620,6 +673,7 @@ class SkillRepository(private val context: Context) {
      * @return the zip file, or null when the skill has no directory / no files.
      */
     fun exportSkillToZip(skillId: String): File? {
+        ensureLoaded()
         val skill = _skills.value.find { it.id == skillId }
         val dir = File(skillsDir, skillId)
         if (!dir.isDirectory) {
@@ -723,6 +777,7 @@ class SkillRepository(private val context: Context) {
      * Returns the refreshed skill or null if the file is gone or malformed.
      */
     fun rescanFromDisk(skillId: String): Skill? {
+        ensureLoaded()
         val current = _skills.value.find { it.id == skillId } ?: return null
         val file = File(File(skillsDir, skillId), "SKILL.md")
         if (!file.exists()) return null
@@ -748,6 +803,7 @@ class SkillRepository(private val context: Context) {
      * from existing sessions don't break.
      */
     fun renameSkill(skillId: String, newName: String): Boolean {
+        ensureLoaded()
         val current = _skills.value.find { it.id == skillId } ?: return false
         val trimmed = newName.trim()
         if (trimmed.isBlank()) return false
@@ -777,6 +833,7 @@ class SkillRepository(private val context: Context) {
     /** Write an arbitrary file inside a skill's directory. Creates parents. */
     fun writeSkillFile(skillId: String, relativePath: String, content: String): Boolean {
         if (relativePath.contains("..")) return false
+        ensureLoaded()
         val file = File(File(skillsDir, skillId), relativePath)
         file.parentFile?.mkdirs()
         return try {
@@ -1166,6 +1223,12 @@ class SkillRepository(private val context: Context) {
      * path), not overwriting any preserved DB toggle.
      */
     fun reloadFromDisk() {
+        if (!loaded) {
+            // [P-44] Constructor/readiness load is asynchronous; never block
+            // the caller (UI screen entry) on first use.
+            backgroundScope.launch { ensureLoaded() }
+            return
+        }
         // [T-prompt-cache] Called on EVERY prompt build (buildSystemPrompt's
         // T-skillscan) — a full DB walk + SKILL.md read per skill per send.
         // Stat-gate: the skills dir listing (names + mtimes + sizes)

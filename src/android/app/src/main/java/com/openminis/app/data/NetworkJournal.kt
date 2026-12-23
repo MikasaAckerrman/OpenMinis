@@ -66,7 +66,12 @@ object NetworkJournal {
 
     /** Call once from Application.onCreate. */
     fun init(context: Context) {
-        runCatching { dir = File(context.filesDir, "logs").also { it.mkdirs() } }
+        // [P-44] No mkdirs on the main thread; write() creates it lazily.
+        runCatching { dir = File(context.filesDir, "logs") }
+    }
+
+    internal fun resetForTest() {
+        dir = null
     }
 
     fun file(): File? = dir?.let { File(it, FILE_NAME) }
@@ -221,6 +226,7 @@ object NetworkJournal {
                 for (field in fields) append('\t').append(field)
             }
             synchronized(this) {
+                f.parentFile?.mkdirs()
                 f.appendText(line + "\n")
                 trimIfNeeded(f)
             }
