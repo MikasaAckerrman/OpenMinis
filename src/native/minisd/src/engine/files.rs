@@ -914,4 +914,383 @@ mod tests {
         // Bare trailing '**' — anything.
         assert!(glob_match(b"src/**", b"src/a/b/c.rs"));
     }
+
+    /// The pre-[P-51] recursive matcher, kept as the parity oracle only.
+    fn reference_glob_match(pat: &[u8], name: &[u8]) -> bool {
+        if pat.is_empty() {
+            return name.is_empty();
+        }
+        match pat[0] {
+            b'*' => {
+                if pat.len() >= 2 && pat[1] == b'*' {
+                    if pat.len() >= 3 && pat[2] == b'/' {
+                        let rest = &pat[3..];
+                        if reference_glob_match(rest, name) {
+                            return true;
+                        }
+                        for i in 0..name.len() {
+                            if name[i] == b'/' && reference_glob_match(rest, &name[i + 1..]) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                    if pat.len() == 2 {
+                        return true;
+                    }
+                    return reference_glob_match(&pat[1..], name);
+                }
+                let rest = &pat[1..];
+                for i in 0..=name.len() {
+                    if i > 0 && name[i - 1] == b'/' {
+                        break;
+                    }
+                    if reference_glob_match(rest, &name[i..]) {
+                        return true;
+                    }
+                }
+                false
+            }
+            b'?' => {
+                !name.is_empty() && name[0] != b'/' && reference_glob_match(&pat[1..], &name[1..])
+            }
+            c => !name.is_empty() && name[0] == c && reference_glob_match(&pat[1..], &name[1..]),
+        }
+    }
+
+    #[test]
+    fn glob_literal_fast_path_matches_reference_semantics() {
+        let patterns = [
+            "*",
+            "*.rs",
+            "a?c",
+            "**/x.rs",
+            "src/**/*.rs",
+            "**",
+            "**x",
+            "a**b",
+            "??",
+            "src/a.rs",
+            "not/here.rs",
+        ];
+        let names = [
+            "",
+            "a",
+            "abc",
+            "a/b",
+            "src/x.rs",
+            "src/a.rs",
+            "src/deep/y.rs",
+            "src/a/b/c.rs",
+            "x.rs",
+            "dir/foo.txt",
+            "root.rs",
+        ];
+        for pat in patterns {
+            for name in names {
+                assert_eq!(
+                    glob_match(pat.as_bytes(), name.as_bytes()),
+                    reference_glob_match(pat.as_bytes(), name.as_bytes()),
+                    "pattern={pat:?} name={name:?}"
+                );
+            }
+        }
+        // Literal fast path: exact match only, no wildcard interpretation.
+        assert!(glob_match(b"src/a.rs", b"src/a.rs"));
+        assert!(!glob_match(b"src/a.rs", b"src/b.rs"));
+        assert!(!glob_match(b"src/a.rs", b"src/a.rs.bak"));
+    }
+
+    #[tokio::test]
+    async fn glob_literal_path_pattern_matches_exactly() {
+        let root = temp_workspace("glob-literal");
+        let ws = root.join("workspace");
+        std::fs::write(ws.join("src/deep/one.rs"), "1\n").unwrap();
+        std::fs::write(ws.join("src/one.rs"), "2\n").unwrap();
+        let ctx = ctx_with_workspace(&root);
+        let out = glob(&ctx, &json!({"pattern": "src/deep/one.rs"}))
+            .await
+            .unwrap();
+        assert_eq!(out["matches"], json!(["src/deep/one.rs"]));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn grep_ignore_case_keeps_unicode_lowercase_contract() {
+        let root = temp_workspace("grep-unicode");
+        let ws = root.join("workspace");
+        // Kelvin sign (U+212A) lowercases to ASCII 'k'; an ASCII line must
+        // still match an uppercase non-ASCII needle, and a non-ASCII line
+        // must still match an ASCII needle through the Unicode fallback.
+        std::fs::write(ws.join("kelvin.txt"), "x \u{212A} y\n").unwrap();
+        std::fs::write(ws.join("ascii.txt"), "k\n").unwrap();
+        // U+0130 lowercases to 'i' + combining dot above.
+        std::fs::write(ws.join("istanbul.txt"), "\u{0130}STANBUL\n").unwrap();
+        // Greek capital sigma at word end lowercases to final sigma (U+03C2).
+        std::fs::write(ws.join("sigma.txt"), "\u{039F}\u{03A3}\n").unwrap();
+        std::fs::write(ws.join("strasse.txt"), "Straße\n").unwrap();
+        let ctx = ctx_with_workspace(&root);
+
+        let out = grep(&ctx, &json!({"pattern": "k", "ignore_case": true}))
+            .await
+            .unwrap();
+        assert_eq!(out["files_matched"], json!(2));
+
+        let out = grep(&ctx, &json!({"pattern": "\u{212A}", "ignore_case": true}))
+            .await
+            .unwrap();
+        assert_eq!(out["files_matched"], json!(2));
+
+        let out = grep(
+            &ctx,
+            &json!({"pattern": "i\u{307}stanbul", "ignore_case": true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out["files_matched"], json!(1));
+        assert_eq!(out["matches"][0]["file"], json!("istanbul.txt"));
+
+        let out = grep(&ctx, &json!({"pattern": "istanbul", "ignore_case": true}))
+            .await
+            .unwrap();
+        assert_eq!(out["files_matched"], json!(0));
+
+        let out = grep(
+            &ctx,
+            &json!({"pattern": "\u{03BF}\u{03C2}", "ignore_case": true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out["files_matched"], json!(1));
+        assert_eq!(out["matches"][0]["file"], json!("sigma.txt"));
+
+        let out = grep(
+            &ctx,
+            &json!({"pattern": "\u{03BF}\u{03C3}", "ignore_case": true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out["files_matched"], json!(0));
+
+        // Unicode lowercase: ß stays ß, so "STRASSE" does not match it.
+        let out = grep(&ctx, &json!({"pattern": "STRASSE", "ignore_case": true}))
+            .await
+            .unwrap();
+        assert_eq!(out["files_matched"], json!(0));
+        let out = grep(&ctx, &json!({"pattern": "STRAẞE", "ignore_case": true}))
+            .await
+            .unwrap();
+        assert_eq!(out["files_matched"], json!(1));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn grep_ignore_case_matches_mixed_ascii_and_non_ascii_lines() {
+        let root = temp_workspace("grep-mixed");
+        let ws = root.join("workspace");
+        std::fs::write(ws.join("mixed.txt"), "Hello WORLD\nпривет world\nStraße\n").unwrap();
+        let ctx = ctx_with_workspace(&root);
+        let out = grep(&ctx, &json!({"pattern": "world", "ignore_case": true}))
+            .await
+            .unwrap();
+        let matches = out["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 2);
+        assert_eq!(matches[0]["line"], json!(1));
+        assert_eq!(matches[1]["line"], json!(2));
+
+        let out2 = grep(&ctx, &json!({"pattern": "straße", "ignore_case": true}))
+            .await
+            .unwrap();
+        assert_eq!(out2["matches"][0]["line"], json!(3));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn grep_case_sensitive_finds_multibyte_substrings() {
+        let root = temp_workspace("grep-mb");
+        let ws = root.join("workspace");
+        std::fs::write(ws.join("ru.txt"), "привет мир\nαβγδ\n").unwrap();
+        let ctx = ctx_with_workspace(&root);
+        let out = grep(&ctx, &json!({"pattern": "вет ми"})).await.unwrap();
+        assert_eq!(out["files_matched"], json!(1));
+        assert_eq!(out["matches"][0]["line"], json!(1));
+        let out2 = grep(&ctx, &json!({"pattern": "αβ"})).await.unwrap();
+        assert_eq!(out2["matches"][0]["line"], json!(2));
+        let out3 = grep(&ctx, &json!({"pattern": "βδ"})).await.unwrap();
+        assert_eq!(out3["files_matched"], json!(0));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn grep_nul_probe_covers_exactly_first_8k_bytes() {
+        let root = temp_workspace("grep-nul");
+        let ws = root.join("workspace");
+        // NUL at byte 8191 is inside the first 8 KiB -> binary, skipped.
+        let mut early = vec![b'a'; 8191];
+        early.push(0);
+        early.extend_from_slice(b"tokio\n");
+        std::fs::write(ws.join("early.dat"), early).unwrap();
+        // NUL at byte 8192 is outside the probe window -> scanned as text.
+        let mut late = vec![b'a'; 8192];
+        late.push(0);
+        late.extend_from_slice(b"tokio\n");
+        std::fs::write(ws.join("late.dat"), late).unwrap();
+        let ctx = ctx_with_workspace(&root);
+        let out = grep(&ctx, &json!({"pattern": "tokio"})).await.unwrap();
+        assert_eq!(out["files_scanned"], json!(1));
+        assert_eq!(out["files_matched"], json!(1));
+        assert_eq!(out["matches"][0]["file"], json!("late.dat"));
+        assert_eq!(out["matches"][0]["line"], json!(1));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn bench_percentile(sorted: &[f64], p: f64) -> f64 {
+        if sorted.is_empty() {
+            return 0.0;
+        }
+        let rank = ((p / 100.0) * sorted.len() as f64).ceil() as usize;
+        sorted[rank.saturating_sub(1).min(sorted.len() - 1)]
+    }
+
+    fn bench_fixture_bytes(ws: &Path) -> (usize, usize, usize) {
+        let mut files = 0usize;
+        let mut bytes = 0usize;
+        let mut rs_files = 0usize;
+        let mut stack = vec![ws.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    files += 1;
+                    bytes += std::fs::metadata(&path).unwrap().len() as usize;
+                    if path.extension().is_some_and(|e| e == "rs") {
+                        rs_files += 1;
+                    }
+                }
+            }
+        }
+        (files, bytes, rs_files)
+    }
+
+    /// Deterministic local benchmark for the literal grep and glob paths.
+    /// Ignored in normal `cargo test`; run with:
+    /// `cargo test --release --offline -- --ignored --nocapture bench_grep_and_glob_fixture`
+    #[test]
+    #[ignore = "release benchmark: cargo test --release -- --ignored --nocapture bench_grep_and_glob_fixture"]
+    fn bench_grep_and_glob_fixture() {
+        use std::time::Instant;
+
+        let root = std::env::temp_dir().join(format!("minisd-grep-bench-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let ws = root.join("workspace");
+        let dirs = 16usize;
+        let files_per_dir = 15usize;
+        let lines_per_file = 360usize;
+        for d in 0..dirs {
+            let dir = ws.join(format!("src/d{d:02}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            for f in 0..files_per_dir {
+                let ext = if (d + f) % 4 == 0 { "txt" } else { "rs" };
+                let mut body = String::with_capacity(lines_per_file * 120);
+                for l in 0..lines_per_file {
+                    if l % 12 == 11 {
+                        body.push_str("// заметка строки: Привет, мир! Данные для проверки.\n");
+                    } else {
+                        body.push_str(&format!(
+                            "fn payload_{d:02}_{f:02}_{l:03}() -> i32 {{ let ascii_token = \"The quick brown fox jumps over the lazy dog {l:03}\"; {l} }}\n"
+                        ));
+                    }
+                }
+                if d == dirs - 1 && f == files_per_dir - 1 {
+                    body.push_str("const RARE: &str = \"ZebraUnicorn\";\n");
+                    body.push_str("// редкое слово: уникальный маркер\n");
+                }
+                std::fs::write(dir.join(format!("f{f:02}.{ext}")), body.as_bytes()).unwrap();
+            }
+        }
+        let (files, fixture_bytes, rs_files) = bench_fixture_bytes(&ws);
+        let iterations = 9usize;
+        let warmups = 2usize;
+        let rare_path = ws.join(format!("src/d{:02}/f{:02}.rs", dirs - 1, files_per_dir - 1));
+
+        let run_grep = |name: &str, needle: &str, ignore_case: bool, expected: usize| {
+            for _ in 0..warmups {
+                let _ = grep_sync(&ws, &ws, needle, ignore_case);
+            }
+            let mut samples = Vec::with_capacity(iterations);
+            let mut result = String::new();
+            for _ in 0..iterations {
+                let started = Instant::now();
+                let out = grep_sync(&ws, &ws, needle, ignore_case);
+                let ms = started.elapsed().as_secs_f64() * 1000.0;
+                samples.push(ms);
+                assert_eq!(out.matches.len(), expected, "{name}: match count");
+                result = format!(
+                    "matches={} files_matched={} files_scanned={} truncated={}",
+                    out.matches.len(),
+                    out.files_matched,
+                    out.files_scanned,
+                    out.truncated
+                );
+            }
+            samples.sort_by(|a, b| a.total_cmp(b));
+            let min = samples[0];
+            let median = samples[samples.len() / 2];
+            let p90 = bench_percentile(&samples, 90.0);
+            let p95 = bench_percentile(&samples, 95.0);
+            let max = samples[samples.len() - 1];
+            let raw: Vec<String> = samples.iter().map(|v| format!("{v:.3}")).collect();
+            println!(
+                "BENCH scenario={name} files={files} fixture_bytes={fixture_bytes} needle={needle:?} ignore_case={ignore_case} samples_ms=[{}] min_ms={min:.3} median_ms={median:.3} p90_ms={p90:.3} p95_ms={p95:.3} max_ms={max:.3} {result}",
+                raw.join(",")
+            );
+        };
+
+        run_grep("grep_case_sensitive", "ZebraUnicorn", false, 1);
+        run_grep("grep_ignore_case_ascii", "zebraunicorn", true, 1);
+        run_grep("grep_ignore_case_unicode", "УНИКАЛЬНЫЙ", true, 1);
+
+        let run_glob = |name: &str, pattern: &str, expected: usize| {
+            for _ in 0..warmups {
+                let _ = glob_sync(&ws, &ws, pattern, usize::MAX);
+            }
+            let mut samples = Vec::with_capacity(iterations);
+            let mut result = String::new();
+            for _ in 0..iterations {
+                let started = Instant::now();
+                let out = glob_sync(&ws, &ws, pattern, usize::MAX);
+                let ms = started.elapsed().as_secs_f64() * 1000.0;
+                samples.push(ms);
+                assert_eq!(out.matches.len(), expected, "{name}: match count");
+                result = format!(
+                    "matches={} files_scanned={} truncated={}",
+                    out.matches.len(),
+                    out.files_scanned,
+                    out.truncated
+                );
+            }
+            samples.sort_by(|a, b| a.total_cmp(b));
+            let min = samples[0];
+            let median = samples[samples.len() / 2];
+            let p90 = bench_percentile(&samples, 90.0);
+            let p95 = bench_percentile(&samples, 95.0);
+            let max = samples[samples.len() - 1];
+            let raw: Vec<String> = samples.iter().map(|v| format!("{v:.3}")).collect();
+            println!(
+                "BENCH scenario={name} files={files} fixture_bytes={fixture_bytes} pattern={pattern:?} samples_ms=[{}] min_ms={min:.3} median_ms={median:.3} p90_ms={p90:.3} p95_ms={p95:.3} max_ms={max:.3} {result}",
+                raw.join(",")
+            );
+        };
+
+        run_glob("glob_recursive_rs", "**/*.rs", rs_files);
+        let rare_rel = rare_path
+            .strip_prefix(&ws)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        run_glob("glob_literal_path", &rare_rel, 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

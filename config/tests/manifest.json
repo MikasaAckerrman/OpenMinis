@@ -97,10 +97,10 @@
       "root": "src/native/minisd/src",
       "glob": "**/*.rs",
       "files": 24,
-      "tests": 119,
+      "tests": 126,
       "execution": "full",
       "ci_job": "Rust daemon tests (minisd)",
-      "status": "run (119 pass)",
+      "status": "run (125 pass + 1 ignored; ignored holds the release grep/glob benchmark)",
       "command": "cd src/native/minisd && cargo test"
     },
     {
@@ -279,7 +279,7 @@
         "src/native/minisd/src/telegram/tools/mod.rs"
       ],
       "status": "covered (cargo test)",
-      "note": "minisd cargo: 119 pass; own-source line coverage floor 67%."
+      "note": "minisd cargo: 125 pass + 1 ignored (release benchmark); own-source line coverage floor 67%."
     },
     {
       "scenario": "Gate scripts and CI policy regressions",
