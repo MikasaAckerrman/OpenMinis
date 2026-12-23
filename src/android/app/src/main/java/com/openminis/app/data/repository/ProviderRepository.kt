@@ -237,6 +237,19 @@ class ProviderRepository(private val context: Context) {
             kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1),
     )
 
+    // [P-43c] Coalesces saveConfig persistence (latest snapshot wins while a write is in flight).
+    private val persistenceQueue = ProviderPersistenceQueue(
+        scope = persistScope,
+        persist = { cfg -> persistToDbAndMirror(cfg) },
+        onError = { e ->
+            android.util.Log.e(
+                "ProviderRepo",
+                "[ProviderStore] saveConfig persistence failed; in-memory state kept: ${e.message}",
+                e,
+            )
+        },
+    )
+
     /**
      * Completes once the initial off-thread load has emitted (or determined
      * there's nothing persisted). Lets startup consumers that genuinely need
@@ -559,14 +572,11 @@ private fun saveConfig(config: ProviderConfig) {
         // caller thread (mutation APIs are read-modify-write over
         // _config.value — deferring the emit to the background worker would
         // make the NEXT mutation read a stale snapshot and silently drop
-        // this one). Only the expensive part — JSON serialization, the full
-        // Room replaceAll transaction and the synchronous prefs commit() —
-        // moves to the single-threaded persist worker: submission order ==
-        // write order, so a burst of taps ends with the last state durably
-        // stored, and the DB+mirror hash invariant is preserved (both
-        // writes run inside one worker task under configLock).
+        // this one).
+        // [P-43c] Queue order == revision order (submit under configLock); the
+        // coalescing worker skips superseded snapshots. DB+mirror stay atomic.
         synchronized(configLock) {
-            _config.value = config.copy(
+            val published = config.copy(
                 instances = config.instances.toMutableList(),
                 modelEntries = config.modelEntries.toMutableList(),
                 modelGroups = config.modelGroups.toMutableList(),
@@ -574,30 +584,13 @@ private fun saveConfig(config: ProviderConfig) {
                 agentLoopGroupIds = config.agentLoopGroupIds.toMutableList(),
                 revision = config.revision + 1,
             )
-        }
-        persistScope.launch {
-            // [T-perf-saveconfig-off-main] No `synchronized(configLock)` here:
-            // persistToDbAndMirror suspends (Room + prefs IO), and holding a
-            // Java monitor across a suspension point is a deadlock risk the
-            // compiler rightly rejects. Thread-safety instead: (a) the worker
-            // is single-threaded so persists are strictly ordered; (b) the
-            // config passed in is ALREADY list-isolated — the emit above
-            // installed fresh toMutableList() wrappers, and later mutators
-            // work on _config.value's new lists, never on this snapshot's
-            // lists (list-level changes can't race the serializer; an
-            // element-field write is at worst a slightly fresher value being
-            // serialized, which stays consistent JSON).
-            try {
-                persistToDbAndMirror(config)
-            } catch (e: Exception) {
-                android.util.Log.e(
-                    "ProviderRepo",
-                    "[ProviderStore] saveConfig persistence failed; in-memory state kept: ${e.message}",
-                    e,
-                )
-            }
+            _config.value = published
+            persistenceQueue.submit(published)
         }
     }
+
+    /** [P-43c] Test/diagnostic seam: wait until pending saves are persisted. */
+    internal suspend fun awaitPersistenceIdle() = persistenceQueue.awaitIdle()
 
     val instances: List<ProviderInstance> get() = _config.value.instances
 
@@ -797,6 +790,7 @@ private fun saveConfig(config: ProviderConfig) {
 
         saveConfig(config)
         deleteApiKey(instanceId)
+        summaryIndex.forget(instanceId)
     }
 
     /**
@@ -1928,57 +1922,62 @@ private fun saveConfig(config: ProviderConfig) {
     )
 
     private val summaryScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    private var summariesStamp = Pair<Long, Int>(-1L, -1)
     private val _displaySummaries = MutableStateFlow<Map<String, InstanceDisplaySummary>>(emptyMap())
+
+    // [P-43c] Non-secret credential metadata index (per-instance generation);
+    // key/OAuth reads run only in metadataFor(), called from Dispatchers.IO below.
+    private val summaryIndex = ProviderDisplaySummaryIndex(
+        readKey = { instanceId -> loadApiKey(instanceId) },
+        containsKey = { instanceId -> encryptedPrefs.contains("apikey_$instanceId") },
+        oauthConfigured = { inst ->
+            com.openminis.app.auth.OAuthManager.forInstance(context, inst)
+                ?.isAuthenticated() == true
+        },
+    )
 
     /** Maps instanceId → row summary. Empty while the first off-main pass runs. */
     val displaySummaries: StateFlow<Map<String, InstanceDisplaySummary>> =
         combine(config, credentialGeneration) { c, gen -> Pair(c.revision, gen) }
             .distinctUntilChanged()
-            .mapLatest { stamp -> computeDisplaySummaries(stamp) }
+            .mapLatest { computeDisplaySummaries() }
             .stateIn(summaryScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    private suspend fun computeDisplaySummaries(
-        stamp: Pair<Long, Int>,
-    ): Map<String, InstanceDisplaySummary> {
+    private suspend fun computeDisplaySummaries(): Map<String, InstanceDisplaySummary> {
         val cfg = config.value
         return withContext(Dispatchers.IO) {
+            // [P-43c] O(N+M): one entry pass → counts, one lookup per instance;
+            // cached metadata means config-only changes decrypt 0 keys.
+            val counts = HashMap<String, Int>(cfg.instances.size)
+            for (entry in cfg.modelEntries) {
+                if (!entry.isHidden) {
+                    counts[entry.providerInstanceId] =
+                        (counts[entry.providerInstanceId] ?: 0) + 1
+                }
+            }
             cfg.instances.associate { inst ->
-                val key = runCatching { loadApiKey(inst.id) }.getOrNull()
-                val configured = if (inst.credentialType ==
-                    com.openminis.app.data.model.ProviderCredential.oauth
-                ) {
-                    com.openminis.app.auth.OAuthManager.forInstance(context, inst)
-                        ?.isAuthenticated() == true
-                } else {
-                    !key.isNullOrBlank()
-                }
-                val count = cfg.modelEntries.count {
-                    it.providerInstanceId == inst.id && !it.isHidden
-                }
+                val meta = summaryIndex.metadataFor(inst)
                 inst.id to InstanceDisplaySummary(
-                    modelCount = count,
-                    maskedKey = key?.let { maskKeyForDisplay(it) },
-                    isConfigured = configured,
+                    modelCount = counts[inst.id] ?: 0,
+                    maskedKey = meta.maskedKey,
+                    isConfigured = meta.isConfigured,
                 )
             }
-        }.also {
-            summariesStamp = stamp
-            _displaySummaries.value = it
-        }
+        }.also { _displaySummaries.value = it }
     }
 
-    /** Same shape as the UI's maskKey (first 4 + … + last 4) — shared so the summary and the detail screen agree. */
-    private fun maskKeyForDisplay(key: String): String =
-        if (key.length <= 8) "••••" else key.take(4) + "…" + key.takeLast(4)
+    /** [P-43c] Test/diagnostic seam: run one summary pass synchronously. */
+    internal suspend fun computeDisplaySummariesForTest(): Map<String, InstanceDisplaySummary> =
+        computeDisplaySummaries()
 
     fun saveApiKey(instanceId: String, key: String) {
-        val previous = encryptedPrefs.getString("apikey_$instanceId", null)
+        val instance = _config.value.instances.firstOrNull { it.id == instanceId }
+        // [P-43c] Warm index detects a no-op rewrite without decrypting; cold fallback keeps the compare.
+        val changed = summaryIndex.recordSave(instance, instanceId, key)
         encryptedPrefs.edit().putString("apikey_$instanceId", key).apply()
         // Only signal on an actual change: OAuth refresh paths call this with
         // an identical token on every validity check, and rebuilding providers
         // on a no-op write would churn every open session for nothing.
-        if (previous != key) _credentialGeneration.value += 1
+        if (changed) _credentialGeneration.value += 1
     }
 
     fun loadApiKey(instanceId: String): String? {
@@ -1986,7 +1985,8 @@ private fun saveConfig(config: ProviderConfig) {
     }
 
     fun deleteApiKey(instanceId: String) {
-        val existed = encryptedPrefs.contains("apikey_$instanceId")
+        val instance = _config.value.instances.firstOrNull { it.id == instanceId }
+        val existed = summaryIndex.recordDelete(instance, instanceId)
         encryptedPrefs.edit().remove("apikey_$instanceId").apply()
         if (existed) _credentialGeneration.value += 1
     }
