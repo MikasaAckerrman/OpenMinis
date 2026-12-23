@@ -24,7 +24,7 @@
       "name": "OkHttp",
       "license": "Apache-2.0",
       "match": ["com.squareup.okhttp3:"],
-      "notice": "OkHttp + okhttp-sse"
+      "notice": "OkHttp"
     },
     {
       "id": "kotlinx-serialization-json",

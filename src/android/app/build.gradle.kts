@@ -417,7 +417,6 @@ dependencies {
     implementation("com.github.requery:sqlite-android:3.49.0")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     // [T-post-update-jank] Baseline-profile installer: compiles the
     // baseline-prof.txt classes AOT on first boot after an update instead
     // of leaving the whole app in the interpret-only window.
@@ -447,7 +446,6 @@ dependencies {
 
     // OkHttp
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
 
     // Kotlinx Serialization
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
