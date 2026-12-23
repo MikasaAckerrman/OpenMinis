@@ -84,8 +84,8 @@ Only `arm64-v8a` and `x86_64` ABIs are kept by the Android ABI splits
 ## 5. Dependencies (declared, static)
 
 `[ИЗМ]` the license inventory gate counts 41 direct Gradle coordinates,
-8 direct Cargo dependencies (`miniscore`: `jni`; `minisd`: `tokio`, `serde`,
-`serde_json`, 3× `grammers*`, `rusqlite`) and 4 direct Swift packages.
+9 direct Cargo dependencies (`miniscore`: `jni`; `minisd`: `tokio`, `serde`,
+`serde_json`, 3× `grammers*`, `rusqlite`, `memchr`) and 4 direct Swift packages.
 License mapping and NOTICE coverage live in
 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) and
 [config/licenses/inventory.json](../config/licenses/inventory.json); see

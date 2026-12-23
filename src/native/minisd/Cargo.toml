@@ -8,6 +8,10 @@ description = "OpenMinis native daemon (M-R1 skeleton): vault mode serves the co
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "time", "sync"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# [P-51] Direct SIMD byte/substring primitives for the native grep/glob
+# engine (memchr 2.8.3 was already transitive in Cargo.lock). Literal
+# search only — still no regex/chrono dependency.
+memchr = "2.8"
 # [M-R2] The MTProto stack (docs/M_R2_TOOL_MAPPING.md): grammers for the
 # Telegram client, rusqlite-bundled for tg_archive_chat (bundled = the
 # C SQLite compiled by the NDK toolchain — system libsqlite3 is not

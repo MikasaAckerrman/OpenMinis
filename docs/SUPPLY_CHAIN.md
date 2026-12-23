@@ -107,17 +107,18 @@ Any changed or new value is reported.
 ## 4. License/NOTICE inventory (ZC-DQ-031)
 
 `config/licenses/inventory.json` is the checked inventory:
-`[ИЗМ]` 38 components covering 41 direct Gradle coordinates, 8 direct Cargo
+`[ИЗМ]` 38 components covering 41 direct Gradle coordinates, 9 direct Cargo
 dependencies (`jni`, `tokio`, `serde`, `serde_json`, 3× `grammers*`,
-`rusqlite`), 4 Swift packages, 6 top-level Android asset roots, the tracked
+`rusqlite`, `memchr`), 4 Swift packages, 6 top-level Android asset roots, the tracked
 `librg.so` plus native deps/assets/resources. Local `cargo-audit 0.23.0`
 (20.12.2026) initially found 4 vulnerabilities in `minisd`: `serde_json
 1.0.154` (`RUSTSEC-2026-0649/0650/0659`) and `libsqlite3-sys 0.30.1` via
 `rusqlite 0.32.1` (`RUSTSEC-2026-0459`). They were fixed by updating the
 minisd lockfile/dependency to `serde_json 1.0.157`, `serde 1.0.230`,
 `rusqlite 0.44.0` / bundled `libsqlite3-sys 0.41.0` and
-`pin-project-lite 0.2.19`; `cargo test` in `minisd` is 119/119 and re-audit
-reports 0 vulnerabilities for both crates. One allowed warning remains:
+`pin-project-lite 0.2.19`; at that audit `cargo test` in `minisd` passed
+119/119 and re-audit reports 0 vulnerabilities for both crates. One allowed
+warning remains:
 `chrono 0.4.45` is unmaintained (transitive via `grammers-client 0.7.0`, no
 fixed upgrade; not a vulnerability). Every third-party entry must
 appear in `THIRD_PARTY_LICENSES.md`; first-party bundled assets are marked

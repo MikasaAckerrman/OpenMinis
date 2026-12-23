@@ -15,6 +15,7 @@
 //!    canonicalize-checked against the root (symlink escape refused).
 
 use crate::telegram::tools::{ToolCtx, ToolError};
+use memchr::{memchr, memchr2, memmem};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -177,9 +178,10 @@ pub async fn multi_file_read(ctx: &ToolCtx, params: &Value) -> Result<Value, Too
 // pipeline ran every stat/read 3.3x slower under the tracer (vc152 live
 // log, bg_check wall stretch). Plain std::fs walk — and deliberately NO
 // regex crate: Cargo.toml keeps the cross-compiled ELF lean ("No regex
-// chrono dep: link"), so grep is a substring matcher (+ ignore_case) and
-// glob is a hand-rolled backtracking matcher; a real regex engine is a
-// separate, explicitly-sanctioned dependency decision.
+// chrono dep: link"), so grep is a literal matcher (+ ignore_case) and
+// glob is a hand-rolled matcher; a real regex engine is a separate,
+// explicitly-sanctioned dependency decision. [P-51] literal paths use the
+// already-transitive memchr crate (SIMD memchr/memmem, no regex).
 
 pub const GREP_MAX_RESULTS: usize = 200;
 pub const GREP_MAX_FILE_BYTES: u64 = 2_097_152; // 2 MiB — archives/logs skip
@@ -252,11 +254,69 @@ struct GrepOutcome {
     truncated: bool,
 }
 
+/// ASCII-only case-insensitive literal search without per-line allocation.
+/// Callers guarantee `haystack` and `needle_lower` are ASCII; the first
+/// byte is located with SIMD `memchr`/`memchr2` and the remaining bytes are
+/// compared with `eq_ignore_ascii_case`. Semantics equal lowercasing an
+/// ASCII line and searching it, because ASCII lowercase is 1:1 per byte.
+fn ascii_contains_ignore_case(haystack: &[u8], needle_lower: &[u8]) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    let lower = needle_lower[0].to_ascii_lowercase();
+    let upper = needle_lower[0].to_ascii_uppercase();
+    let mut offset = 0usize;
+    while offset + needle_lower.len() <= haystack.len() {
+        let found = if lower == upper {
+            memchr(lower, &haystack[offset..])
+        } else {
+            memchr2(lower, upper, &haystack[offset..])
+        };
+        let Some(pos) = found else {
+            return false;
+        };
+        let start = offset + pos;
+        if start + needle_lower.len() > haystack.len() {
+            return false;
+        }
+        if haystack[start..start + needle_lower.len()].eq_ignore_ascii_case(needle_lower) {
+            return true;
+        }
+        offset = start + 1;
+    }
+    false
+}
+
+/// One line under the grep contract: case-sensitive literal bytes via
+/// `memmem`; ignore-case keeps the exact Unicode lowercase semantics. ASCII
+/// lines and ASCII-folded needles take the allocation-free ASCII path, while
+/// a line containing non-ASCII text falls back to `to_lowercase()` (ß, final
+/// sigma, İ and friends are unchanged from the pre-[P-51] contract).
+fn line_matches(line: &str, needle_lower: Option<&str>, finder: &memmem::Finder<'_>) -> bool {
+    match needle_lower {
+        None => finder.find(line.as_bytes()).is_some(),
+        Some(lower) => {
+            if line.is_ascii() {
+                // Lowercasing an ASCII line yields ASCII, so a non-ASCII
+                // folded needle can never match it.
+                lower.is_ascii() && ascii_contains_ignore_case(line.as_bytes(), lower.as_bytes())
+            } else {
+                line.to_lowercase().contains(lower)
+            }
+        }
+    }
+}
+
 fn grep_sync(ws_root: &Path, search_root: &Path, needle: &str, ignore_case: bool) -> GrepOutcome {
     // Walk the SEARCH root; report paths relative to the WORKSPACE root —
     // a scoped search ("path":"src") must still return "src/b.rs", or the
     // follow-up file_read("b.rs") would miss (reviewer, CI 42488108776).
-    let needle_lower = needle.to_lowercase();
+    let needle_lower = if ignore_case {
+        Some(needle.to_lowercase())
+    } else {
+        None
+    };
+    let finder = memmem::Finder::new(needle.as_bytes());
     let mut files = Vec::new();
     walk_files(search_root, &mut files);
     // Deterministic output: sort so the model sees a stable order across
@@ -281,19 +341,14 @@ fn grep_sync(ws_root: &Path, search_root: &Path, needle: &str, ignore_case: bool
             continue;
         };
         // Binary probe: a NUL byte in the first 8 KiB is not a text file.
-        if bytes[..bytes.len().min(8192)].contains(&0) {
+        if memchr(0, &bytes[..bytes.len().min(8192)]).is_some() {
             continue;
         }
         files_scanned += 1;
         let text = String::from_utf8_lossy(&bytes);
         let mut file_hit = false;
         for (idx, line) in text.lines().enumerate() {
-            let hit = if ignore_case {
-                line.to_lowercase().contains(&needle_lower)
-            } else {
-                line.contains(needle)
-            };
-            if !hit {
+            if !line_matches(line, needle_lower.as_deref(), &finder) {
                 continue;
             }
             file_hit = true;
@@ -424,6 +479,10 @@ fn glob_sync(ws_root: &Path, search_root: &Path, pattern: &str, limit: usize) ->
     // (same contract as grep_sync).
     let pat = pattern.trim_start_matches('/');
     let bytes = pat.as_bytes();
+    // A pattern with neither '*' nor '?' is an exact equality check; only
+    // wildcard patterns need the recursive matcher.
+    let literal = memchr2(b'*', b'?', bytes).is_none();
+    let match_rel_path = pat.contains('/');
     let mut files = Vec::new();
     walk_files(search_root, &mut files);
     files.sort();
@@ -441,14 +500,19 @@ fn glob_sync(ws_root: &Path, search_root: &Path, pattern: &str, limit: usize) ->
         // common "find me every Cargo.toml" expectation); a pattern with
         // '/' matches the path relative to the WORKSPACE root — reported
         // paths must stay file_read-addressable.
-        let target = if pat.contains('/') {
-            rel.to_string_lossy().to_string()
+        let target = if match_rel_path {
+            rel.to_string_lossy()
         } else {
             path.file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default()
+                .map(|n| n.to_string_lossy())
+                .unwrap_or(std::borrow::Cow::Borrowed(""))
         };
-        if glob_match(bytes, target.as_bytes()) {
+        let hit = if literal {
+            bytes == target.as_bytes()
+        } else {
+            glob_match(bytes, target.as_bytes())
+        };
+        if hit {
             matches.push(json!(rel.to_string_lossy()));
         }
     }

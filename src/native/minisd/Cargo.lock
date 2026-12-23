@@ -520,6 +520,7 @@ dependencies = [
  "grammers-client",
  "grammers-session",
  "grammers-tl-types",
+ "memchr",
  "rusqlite",
  "serde",
  "serde_json",

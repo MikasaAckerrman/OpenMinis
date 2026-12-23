@@ -163,6 +163,14 @@
       "notice": "rusqlite (crate)"
     },
     {
+      "id": "cargo-memchr",
+      "kind": "cargo",
+      "name": "memchr",
+      "license": "Unlicense OR MIT",
+      "match": ["memchr"],
+      "notice": "memchr (crate)"
+    },
+    {
       "id": "swift-anthropic",
       "kind": "swift",
       "name": "SwiftAnthropic",

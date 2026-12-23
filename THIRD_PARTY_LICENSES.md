@@ -57,6 +57,7 @@ Direct dependencies declared in `src/native/miniscore/Cargo.toml` and `src/nativ
 | serde_json (crate) | 1.0.157, `minisd` | **MIT OR Apache-2.0** |
 | grammers (crates) — `grammers-client`, `grammers-session`, `grammers-tl-types` | 0.7.0, `minisd` | **MIT OR Apache-2.0** |
 | rusqlite (crate) | 0.44.0 (bundled `libsqlite3-sys` 0.41.0 / SQLite), `minisd` | **MIT** (SQLite public domain) |
+| memchr (crate) | 2.8.3, `minisd` (direct `[P-51]`; already transitive in `Cargo.lock`) | **Unlicense OR MIT** |
 
 ## Bundled web/UI assets
 
