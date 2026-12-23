@@ -21,6 +21,7 @@
 | [docs/ROOM_SCHEMA.md](ROOM_SCHEMA.md) | Room schema export, миграции и additive ratchet |
 | [docs/RELEASE_BOUNDARY.md](RELEASE_BOUNDARY.md) | credentials fail-closed, release signing, cleartext, ABI splits |
 | [docs/STARTUP_TELEMETRY.md](STARTUP_TELEMETRY.md) | staged init, cold-start stages, release telemetry, dev-only gates (P-38) |
+| [docs/PERF_EVIDENCE_GATE.md](PERF_EVIDENCE_GATE.md) | performance baseline manifest, scenarios S1–S7, synthetic fixtures and Evidence Gate harness (P-42; G2/G3 gated) |
 | [docs/MODEL_DESCRIPTOR.md](MODEL_DESCRIPTOR.md) | immutable model descriptor/capabilities, frozen turn snapshot, pre-executor validation and `/v1/models` baseModel merge (P-20) |
 | [docs/PROVIDER_CONFIG_OPTIONS.md](PROVIDER_CONFIG_OPTIONS.md) | declarative dialect option maps, builtin→fetched→overrides layers, deterministic model selection and PP-005/PP-007 decisions (P-21) |
 | [docs/PROVIDER_USAGE_AND_PREFLIGHT.md](PROVIDER_USAGE_AND_PREFLIGHT.md) | usage/cache normalization, per-attempt ledger, context anchor and preflight max-output policy (P-22) |
