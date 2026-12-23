@@ -45,7 +45,7 @@
       "root": "scripts/tests",
       "glob": "test_*.py",
       "files": 14,
-      "tests": 111,
+      "tests": 120,
       "execution": "full",
       "ci_job": "Lint / dangerous-pattern / detekt gates (no APK)",
       "status": "run (CI + local)",
