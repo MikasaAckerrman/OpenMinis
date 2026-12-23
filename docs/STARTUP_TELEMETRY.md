@@ -233,7 +233,7 @@ Host JVM/static only; no device/APK work was done (G2/G3 not sanctioned):
   architecture `--baseline config/architecture/baseline.json
   --changed-from 456cdc7b9b2936d2199f57ea056a944a0797548b`: 0 new / 80
   legacy matched, changed_files=15, closure=208; docs links 62/82; secrets
-  2606 text files / 0 findings; test manifest 9 suites / 493 files / 3734
+  2613 text files / 0 findings; test manifest 9 suites / 493 files / 3734
   tests (`android-jvm` 412/3081); license 39/41/9/4/6/1; release boundary,
   room ratchet v19/v7, supply-chain 33/8.11.1/7/1, redaction 20, rootfs MCP
   13+13 ×2 and push guard OK (push guard after commit).
