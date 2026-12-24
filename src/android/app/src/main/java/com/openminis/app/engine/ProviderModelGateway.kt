@@ -89,6 +89,12 @@ class ProviderModelGateway(
 
     override val modelId: String get() = provider.name
 
+    /** [P-48] The request endpoint host for the network journal. */
+    override val diagnosticHost: String? get() = provider.throttleKey
+
+    /** [P-48] The real model id for the journal's fallback line. */
+    override val diagnosticModelId: String get() = provider.model.id
+
     /** [Pressure] The frozen snapshot carries the window (models.dev/override). */
     override val contextWindowTokens: Int get() = modelSnapshot.descriptor.contextWindowTokens
 

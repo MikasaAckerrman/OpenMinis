@@ -1,9 +1,14 @@
 package com.openminis.app.engine
 
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,15 +16,16 @@ import org.junit.Test
 
 /**
  * [B20-followup] The dynamic permit gate: the ceiling is re-read on every
- * acquire, DeviceGuard's shrink stops NEW admissions within one poll tick,
- * and permits already held are never revoked.
+ * acquire, DeviceGuard's shrink stops NEW admissions immediately, permits
+ * already held are never revoked, and waiters are woken by release/ceiling
+ * changes (no polling, no lost wakeup).
  */
 class DynamicGateTest {
 
     @Test
     fun `under ceiling tryAcquire passes and releases cleanly`() {
         var ceiling = 2
-        val gate = DynamicGate({ ceiling }, pollMs = 1)
+        val gate = DynamicGate({ ceiling })
         assertTrue(gate.tryAcquire())
         assertTrue(gate.tryAcquire())
         assertFalse(gate.tryAcquire())
@@ -33,7 +39,7 @@ class DynamicGateTest {
     @Test
     fun `shrinking the ceiling blocks new admissions but keeps holders`() {
         var ceiling = 2
-        val gate = DynamicGate({ ceiling }, pollMs = 1)
+        val gate = DynamicGate({ ceiling })
         assertTrue(gate.tryAcquire())
         assertTrue(gate.tryAcquire())
         // DeviceGuard clamps: the ceiling drops BELOW the active count.
@@ -52,7 +58,7 @@ class DynamicGateTest {
     @Test
     fun `withPermit waits for the ceiling to open`() = runTest {
         val ceiling = 1
-        val gate = DynamicGate({ ceiling }, pollMs = 1)
+        val gate = DynamicGate({ ceiling })
         val done = mutableListOf<Int>()
         val jobs = listOf(
             async { gate.withPermit { delay(10); done.add(1) } },
@@ -64,11 +70,59 @@ class DynamicGateTest {
     }
 
     @Test
+    fun `ceiling increase wakes blocked waiters without polling`() = runTest {
+        var ceiling = 1
+        val gate = DynamicGate({ ceiling })
+        assertTrue(gate.tryAcquire())
+        val done = AtomicInteger(0)
+        val releaseWaiters = CompletableDeferred<Unit>()
+        val waiters = List(3) {
+            launch {
+                gate.withPermit {
+                    done.incrementAndGet()
+                    releaseWaiters.await()
+                }
+            }
+        }
+        delay(10) // virtual time: no polling ticks, waiters stay parked
+        assertEquals("no waiter may pass the full ceiling", 0, done.get())
+
+        ceiling = 3
+        gate.notifyCeilingChanged()
+        delay(10)
+        assertEquals("two free slots admit two waiters immediately", 2, done.get())
+
+        gate.release()
+        delay(10)
+        assertEquals("releasing the holder admits the third waiter", 3, done.get())
+        releaseWaiters.complete(Unit)
+        waiters.joinAll()
+        assertEquals(0, gate.activeCount())
+    }
+
+    @Test
+    fun `concurrent acquire release has no lost wakeup`() = runTest {
+        val gate = DynamicGate({ 3 })
+        val done = AtomicInteger(0)
+        val workers = List(64) {
+            launch {
+                gate.withPermit {
+                    done.incrementAndGet()
+                    yield()
+                }
+            }
+        }
+        withTimeout(5_000) { workers.joinAll() }
+        assertEquals(64, done.get())
+        assertEquals(0, gate.activeCount())
+    }
+
+    @Test
     fun `over-ceiling waiter is cancellable`() = runTest {
-        val gate = DynamicGate({ 1 }, pollMs = 1)
+        val gate = DynamicGate({ 1 })
         assertTrue(gate.tryAcquire())
         val job = launch { gate.withPermit { } }
-        delay(20) // waiter polls past the ceiling at least once
+        delay(20) // waiter parked on the signal
         job.cancel()
         job.join()
         assertEquals(
@@ -81,7 +135,7 @@ class DynamicGateTest {
 
     @Test
     fun `withPermit returns the block result`() = runTest {
-        val gate = DynamicGate({ 2 }, pollMs = 1)
+        val gate = DynamicGate({ 2 })
         assertEquals("x", gate.withPermit { "x" })
     }
 }

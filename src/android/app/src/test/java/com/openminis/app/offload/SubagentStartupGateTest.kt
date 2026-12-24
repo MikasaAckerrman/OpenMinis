@@ -49,10 +49,14 @@ class SubagentStartupGateTest {
             "markProcessStart must run after the :acra early return",
             startup > gateReturn,
         )
-        val orphanSweep = text.indexOf("val orphanSweepJob")
+        val orphanSweep = text.indexOf("com.openminis.app.offload.AgentBoardOrphanWatch.start")
         assertTrue(
             "markProcessStart must run before the orphan sweep/agent startup",
             orphanSweep > startup,
+        )
+        assertFalse(
+            "the process-lifetime orphan poll must be gone",
+            "val orphanSweepJob" in text,
         )
         assertEquals(
             "only one markProcessStart call is allowed",

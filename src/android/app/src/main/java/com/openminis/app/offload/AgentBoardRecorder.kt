@@ -71,6 +71,9 @@ internal object AgentBoardRecorder {
             // for a moment is harmless - the sweep only takes rows that are
             // older than the stale threshold.
             AgentBoardLiveness.markLive(taskId)
+            // [P-48] Arm the bounded fallback tick while this run is active.
+            // No DB query here; the terminal event below is the primary sweep.
+            AgentBoardOrphanWatch.onTaskStarted()
             dao.insertMissionEvent(
                 MissionLogEntity(
                     eventType = "SPAWNED",
@@ -155,6 +158,10 @@ internal object AgentBoardRecorder {
         // it runs even when that write failed.
         AgentBoardLiveness.markDone(taskId)
         SubagentRunContext.unbind(taskId)
+        // [P-48] Event-driven sweep: a normal completion, failure or cancel
+        // lands here. It may also find another row whose executor disappeared
+        // without its own terminal event.
+        AgentBoardOrphanWatch.onTaskFinished()
     }
 
     /** Cross-turn team summary for the next spawn's result header. Null = no history. */

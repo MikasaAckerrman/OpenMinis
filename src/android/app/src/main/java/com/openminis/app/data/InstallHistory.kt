@@ -26,9 +26,10 @@ object InstallHistory {
     private fun file(context: Context): File = File(context.filesDir, FILE_NAME)
 
     /**
-     * Call from [com.openminis.app.MinisApp.onCreate]. If the current
-     * versionCode differs from the last entry (or the log is empty),
-     * append a new record. Cheap: one file read + at most one write.
+     * Call from the deferred startup stage (`AppDeferredStartup.stages`)
+     * after the first frame, never on the critical `MinisApp.onCreate` path.
+     * If the current versionCode differs from the last entry (or the log is
+     * empty), append a new record. Cheap: one file read + at most one write.
      */
     fun recordIfChanged(context: Context) {
         val entries = read(context)

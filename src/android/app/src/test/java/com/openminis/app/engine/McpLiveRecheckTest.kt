@@ -6,6 +6,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -162,5 +163,64 @@ class McpLiveRecheckTest {
             McpLiveRecheck.verifyCall("s2", "srv", "search", output(descriptor(readOnlyHint = true)), """{"q":"x"}""")
                 is McpRecheckDecision.Allowed,
         )
+    }
+
+    @Test
+    fun `clearSession removes only that session`() {
+        val snapshot = parse(output(descriptor()))
+        McpLiveRecheck.recordTools("s1", "srv", snapshot)
+        McpLiveRecheck.recordTools("s2", "srv", snapshot)
+        McpLiveRecheck.clearSession("s1")
+        assertNull(McpLiveRecheck.recordedDigest("s1", "srv"))
+        assertEquals(snapshot.digest, McpLiveRecheck.recordedDigest("s2", "srv"))
+    }
+
+    @Test
+    fun `baselines expire by ttl and lazily recreate on verify`() {
+        var now = 1_000L
+        McpLiveRecheck.clockForTest = { now }
+        val snapshot = parse(output(descriptor()))
+        McpLiveRecheck.recordTools("s1", "srv", snapshot)
+        assertEquals(snapshot.digest, McpLiveRecheck.recordedDigest("s1", "srv"))
+
+        now += McpLiveRecheck.TTL_MS + 1
+        assertNull(McpLiveRecheck.recordedDigest("s1", "srv"))
+        val decision = McpLiveRecheck.verifyCall(
+            "s1", "srv", "search", output(descriptor()), """{"q":"x"}""",
+        )
+        assertTrue(decision is McpRecheckDecision.Allowed)
+        assertTrue("expired baseline must be recreated", (decision as McpRecheckDecision.Allowed).baselineCreated)
+    }
+
+    @Test
+    fun `session map is bounded with lru eviction`() {
+        var now = 1_000L
+        McpLiveRecheck.clockForTest = { now }
+        val snapshot = parse(output(descriptor()))
+        for (i in 0 until McpLiveRecheck.MAX_SESSIONS) {
+            now += 10L
+            McpLiveRecheck.recordTools("s$i", "srv", snapshot)
+        }
+        // Touch s0 so s1 becomes the least-recently-used session.
+        assertEquals(snapshot.digest, McpLiveRecheck.recordedDigest("s0", "srv"))
+        now += 10L
+        McpLiveRecheck.recordTools("new", "srv", snapshot)
+        assertEquals(McpLiveRecheck.MAX_SESSIONS, McpLiveRecheck.sessionCountForTest())
+        assertNull("least-recently-used session must be evicted", McpLiveRecheck.recordedDigest("s1", "srv"))
+        assertEquals(snapshot.digest, McpLiveRecheck.recordedDigest("s0", "srv"))
+    }
+
+    @Test
+    fun `per-session server map is bounded with lru eviction`() {
+        val snapshot = parse(output(descriptor()))
+        for (i in 0..McpLiveRecheck.MAX_SERVERS_PER_SESSION) {
+            McpLiveRecheck.recordTools("s1", "srv$i", snapshot)
+        }
+        assertEquals(
+            McpLiveRecheck.MAX_SERVERS_PER_SESSION,
+            McpLiveRecheck.serverCountForTest("s1"),
+        )
+        assertNull(McpLiveRecheck.recordedDigest("s1", "srv0"))
+        assertEquals(snapshot.digest, McpLiveRecheck.recordedDigest("s1", "srv16"))
     }
 }

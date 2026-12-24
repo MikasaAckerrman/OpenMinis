@@ -54,6 +54,11 @@ object SessionPurge {
         // the persisted entry, or the next session with the same id inherits
         // a stranger's plan.
         runCatching { com.openminis.app.engine.TodoStore.shared.clear(sessionId) }
+        // [P-48] MCP live descriptor baselines and catalog cache are
+        // per-session; a deleted session must not leave them behind until
+        // TTL/LRU eviction.
+        bestEffort { com.openminis.app.engine.McpLiveRecheck.clearSession(sessionId) }
+        bestEffort { com.openminis.app.engine.McpToolCatalogCache.DEFAULT.clearSession(sessionId) }
         // [W2-15] Drop the session's canonical-base cache entry so the map
         // does not grow with every deleted session.
         runCatching { com.openminis.app.sandbox.PRootKernel.forgetSession(sessionId) }
@@ -67,6 +72,19 @@ object SessionPurge {
         runCatching { app?.skillRepository?.clearSessionOverrides(sessionId) }
         runCatching { app?.mcpRepository?.clearSessionOverrides(sessionId) }
         runCatching { com.openminis.app.data.storage.MediaStore(context).deleteSessionMedia(sessionId) }
+    }
+
+    /** Run one cleanup step; a failure is logged and never aborts the purge. */
+    @Suppress("TooGenericExceptionCaught")
+    private fun bestEffort(step: () -> Unit) {
+        try {
+            step()
+        } catch (e: Exception) {
+            com.openminis.app.logging.AppLogger.warning(
+                "SessionPurge",
+                "cleanup failed: ${e.message}",
+            )
+        }
     }
 
     /**

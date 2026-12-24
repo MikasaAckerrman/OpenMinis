@@ -59,9 +59,17 @@ class StartupSourceGuardTest {
             assertTrue("$call must be a deferred stage", call in deferred)
         }
         assertTrue("ghost alarm migration must be deferred", "runGhostAlarmMigration" in deferred)
+        assertTrue(
+            "install history must be recorded in a deferred stage",
+            "InstallHistory.recordIfChanged(app)" in deferred,
+        )
+        assertFalse(
+            "install history must not be recorded on the critical path",
+            "InstallHistory.recordIfChanged" in app,
+        )
         val stages = listOf(
-            "telemetry", "fts", "skillRepo", "soul", "sandbox", "mounts", "network",
-            "offloadServer", "telegramVault", "builtinGraphs", "ghostAlarms",
+            "telemetry", "installHistory", "fts", "skillRepo", "soul", "sandbox", "mounts",
+            "network", "offloadServer", "telegramVault", "builtinGraphs", "ghostAlarms",
         )
         for (stage in stages) {
             assertTrue("stage $stage must be named", deferred.contains("StartupStage(\"$stage\")"))

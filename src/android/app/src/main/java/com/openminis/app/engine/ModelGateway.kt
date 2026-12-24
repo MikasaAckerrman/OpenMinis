@@ -133,6 +133,16 @@ interface ModelGateway {
     val modelId: String
 
     /**
+     * [P-48] Endpoint/host label for the network journal. Production
+     * [ProviderModelGateway] reports the provider's throttle key (its
+     * request host); headless/fake gateways leave it null.
+     */
+    val diagnosticHost: String? get() = null
+
+    /** [P-48] Model-id label for diagnostics; production reports the real model id. */
+    val diagnosticModelId: String get() = modelId
+
+    /**
      * [Pressure] The target model's context window in tokens; 0 = unknown
      * (headless callers and fake gateways). The loop only reads it for the
      * `[Pressure]` log line — nothing gates on it.

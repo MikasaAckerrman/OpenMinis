@@ -33,4 +33,11 @@ data class EngineLoopOptions(
     },
     /** [P-22] Per-attempt usage/error fact sink (append-only; null = ignore). */
     val onAttemptUsage: (AttemptUsage) -> Unit = {},
+    /**
+     * [P-48] Network diagnostics sink for FAIL/RETRY/OK/GIVEUP/FALLBACK
+     * records. Production defaults to the app-side NetworkJournal recorder;
+     * headless tests inject a recording fake or [NetworkDiagnostics.NONE].
+     */
+    val networkDiagnostics: com.openminis.app.data.NetworkDiagnostics =
+        com.openminis.app.diagnostics.NetworkDiagnosticsRecorder,
 )

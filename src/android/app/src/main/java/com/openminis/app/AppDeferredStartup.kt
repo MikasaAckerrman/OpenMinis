@@ -25,6 +25,11 @@ object AppDeferredStartup {
             // critical path pays no telemetry I/O or extra thread setup.
             com.openminis.app.diagnostics.StartupTelemetry.start()
         },
+        StartupStage("installHistory") {
+            // [P-48] Append the install/update record off-main, after the
+            // first frame. The debug.installHistory RPC now reads real data.
+            com.openminis.app.data.InstallHistory.recordIfChanged(app)
+        },
         StartupStage("fts") {
             // [P-44] FTS5 open/schema/probe used to run synchronously on the
             // main thread; warm the lazy engine off-main (first use binds it

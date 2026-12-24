@@ -137,14 +137,21 @@ object DeviceGuard {
         // AgentConcurrency (SEVERE -> 1 worker, MODERATE -> 2, background
         // single-filed) — division alone left three workers on a throttling
         // chip in the vc162 incident.
+        val statusChanged = AgentConcurrency.thermalStatus != thermalStatus
+        val dividerChanged = divider != AgentConcurrency.thermalDivider
         AgentConcurrency.thermalStatus = thermalStatus
-        if (divider != AgentConcurrency.thermalDivider) {
+        if (dividerChanged) {
             AgentConcurrency.thermalDivider = divider
             Log.w(
                 TAG,
                 "thermal=$thermalStatus lowRam=$lowRam -> parallelism divider $divider " +
                     "(ceiling now ${AgentConcurrency.parallel})",
             )
+        }
+        // [P-48] Waiters park on a signal instead of polling; wake them when
+        // either ceiling input changes so an INCREASE admits new work at once.
+        if (statusChanged || dividerChanged) {
+            DynamicGate.notifyAllCeilingChanged()
         }
     }
 }

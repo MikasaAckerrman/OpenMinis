@@ -330,105 +330,16 @@ class MinisApp : Application(), ImageLoaderFactory {
         // [P-44] Only the cheap process-start stamp stays on the critical path;
         // the blocking prefs read/commit restore runs off-main after safe-mode.
         com.openminis.app.offload.SubagentStartup.markProcessStart()
-        // [W1-acra-gate] The orphan sweep launched BEFORE the :acra gate: the
-        // reporter process booted ProviderDatabase and polled it for process
-        // lifetime — in TWO processes. Gate placement now matches the
-        // T287-followup contract ("skip everything except ACRA.init in :acra").
-        // (Event-driven start/finish hooks instead of the 60s poll: deferred —
-        // needs the board start/finish seam; the poll is main-process-only now.)
-        val orphanSweepJob = kotlinx.coroutines.Job()
+        // [W1-acra-gate] The orphan sweep is started AFTER the :acra gate:
+        // the reporter process used to boot ProviderDatabase and poll it in
+        // TWO processes. [P-48] The process-lifetime 60s poll is gone:
+        // AgentBoardOrphanWatch runs one startup one-shot, sweeps on every
+        // task terminal event, and keeps a fallback tick only while active
+        // rows exist (zero queries in idle).
         val orphanSweepScope = kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.Dispatchers.IO + orphanSweepJob,
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
         )
-        orphanSweepScope.launch {
-            while (orphanSweepJob.isActive) {
-                kotlinx.coroutines.delay(
-                    com.openminis.app.offload.AgentBoardLogic.ORPHAN_SWEEP_INTERVAL_MS,
-                )
-                runCatching {
-                    val dao = com.openminis.app.data.db.ProviderDatabase
-                        .getInstance(this@MinisApp).agentBoardDao()
-                    // The registry is locked for the whole check and the
-                    // whole close. A task that becomes live while the
-                    // sweep runs must not be closed on a reading that is
-                    // already old, so a registration has to wait until the
-                    // close is done.
-                    com.openminis.app.offload.AgentBoardLiveness.withExclusive {
-                    val live = com.openminis.app.offload.AgentBoardLiveness.liveTaskIds()
-                    val now = System.currentTimeMillis()
-                    val orphans = dao.activeTasks().filter { row ->
-                        com.openminis.app.offload.AgentBoardLogic.isOrphan(
-                            status = row.status,
-                            updatedAt = row.updatedAt,
-                            taskId = row.id,
-                            liveTaskIds = live,
-                            nowMs = now,
-                        )
-                    }
-                    if (orphans.isNotEmpty()) {
-                        val closedNow = dao.cancelOrphans(
-                            rows = orphans,
-                            now = now,
-                            reason = "the executor of this run is gone",
-                            isStillOrphan = { row ->
-                                // The live set above is a reading from
-                                // before. Ask again with a fresh one, right
-                                // before the write: a task that became live
-                                // again in between must not be closed.
-                                com.openminis.app.offload.AgentBoardLogic.isOrphan(
-                                    status = row.status,
-                                    updatedAt = row.updatedAt,
-                                    taskId = row.id,
-                                    liveTaskIds = com.openminis.app.offload.AgentBoardLiveness.liveTaskIds(),
-                                    nowMs = System.currentTimeMillis(),
-                                )
-                            },
-                        )
-                        if (closedNow > 0) {
-                            com.openminis.app.logging.AppLogger.info(
-                                "AgentBoard",
-                                "orphan sweep closed $closedNow row(s) without an executor",
-                            )
-                        }
-                    }
-                    }
-                }.onFailure {
-                    // runCatching catches Throwable, and a cancelled
-                    // coroutine throws CancellationException. Swallowing it
-                    // here would keep the sweep running after the caller
-                    // asked it to stop, so it is passed on. Every other
-                    // failure is a warning and the next iteration runs.
-                    if (it is kotlinx.coroutines.CancellationException) throw it
-                    com.openminis.app.logging.AppLogger.warning(
-                        "AgentBoard",
-                        "orphan sweep failed: ${it.message}",
-                    )
-                }
-            }
-        }
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            runCatching {
-                val dao = com.openminis.app.data.db.ProviderDatabase
-                    .getInstance(this@MinisApp).agentBoardDao()
-                val closed = dao.cancelOrphansBefore(
-                    cutoff = com.openminis.app.offload.AgentBoardLogic.processStartMs,
-                    now = System.currentTimeMillis(),
-                )
-                if (closed > 0) {
-                    com.openminis.app.logging.AppLogger.info(
-                        "AgentBoard",
-                        "closed $closed task row(s) left behind by a dead process",
-                    )
-                }
-            }.onFailure {
-                // The same as the periodic sweep: a cancellation is not a
-                // failure of the sweep, it is the end of its work.
-                if (it is kotlinx.coroutines.CancellationException) throw it
-                com.openminis.app.logging.AppLogger.warning(
-                    "AgentBoard", "orphan sweep failed (non-fatal): ${it.message}",
-                )
-            }
-        }
+        com.openminis.app.offload.AgentBoardOrphanWatch.start(this, orphanSweepScope)
 
         // [T-codex-fast-mode] Capture the app context + warm the Fast Mode
         // flag cache so the provider layer (no Context) can read it at
@@ -580,6 +491,10 @@ class MinisApp : Application(), ImageLoaderFactory {
         // context (concurrent streams, screen state, connectivity) and the
         // retry outcome, so a diagnosis does not have to be a guess.
         com.openminis.app.data.NetworkJournal.init(this)
+        // [P-48] Engine retry/fallback events report through this sink; it
+        // reads the screen/streams/connectivity context only when a record
+        // is written (no I/O here beyond keeping the application context).
+        com.openminis.app.diagnostics.NetworkDiagnosticsRecorder.init(this)
 
         // Bug 2 (MIUI silent kill) diagnostic: write a launch-cycle beacon
         // so a subsequent launch can observe whether the previous run

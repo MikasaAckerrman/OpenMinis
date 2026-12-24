@@ -243,6 +243,7 @@ class EngineAgentLoop(
             var repetitionFinding: TextRepetitionFinding? = null
             var finishReason: String? = null
             var emptyRetryUsed = 0
+            val netJournal = RoundNetworkJournal(options, input.sessionId, gateway.diagnosticHost)
             // [F1-context-wire] Build the diet view ONCE per round and measure
             // exactly the list that will ride. [Context], [Wire] and
             // [Pressure] share ONE TurnWireStats pass over the OUTBOUND list.
@@ -540,8 +541,10 @@ class EngineAgentLoop(
                     options.onAttemptUsage(
                         attemptUsage.finish(UsageOutcome.SUCCESS, attempt + 1, createdAt = now),
                     )
+                    netJournal.onSuccess()
                     break@attemptLoop
                 }
+                val failureCode = TurnFailurePolicy.effectiveCode(sf)
                 val decision = TurnFailurePolicy.decide(
                     failure = sf,
                     context = TurnFailureContext(
@@ -555,6 +558,7 @@ class EngineAgentLoop(
                         random = options.retryRandom,
                     ),
                 )
+                val journalRecord = netJournal.onFailure(sf, failureCode, decision, gateway.diagnosticModelId)
                 if (decision.action == TurnFailureAction.RETRY) {
                     // [W2-39] A retry after a connection-level failure must
                     // not reuse the dead pooled socket; the gateway decides
@@ -563,7 +567,7 @@ class EngineAgentLoop(
                     if (decision.usageFailed) {
                         send(AgentEvent.Usage(0, 0, failed = true))
                     }
-                    val code = TurnFailurePolicy.effectiveCode(sf)
+                    val code = failureCode
                     options.onAttemptUsage(
                         attemptUsage.finish(
                             UsageOutcome.RETRY, attempt + 1, createdAt = options.clock(),
@@ -604,10 +608,11 @@ class EngineAgentLoop(
                     deferredCalls.clear()
                     deferredStarted = false
                     dispatcher.resetForRetry()
-                    if (decision.waitMs > 0L) kotlinx.coroutines.delay(decision.waitMs)
+                    netJournal.afterRetryWait(journalRecord, sf.message) {
+                        if (decision.waitMs > 0L) kotlinx.coroutines.delay(decision.waitMs)
+                    }
                     continue@attemptLoop
                 }
-                val failureCode = TurnFailurePolicy.effectiveCode(sf)
                 if (decision.usageFailed) {
                     send(AgentEvent.Usage(0, 0, failed = true))
                 }

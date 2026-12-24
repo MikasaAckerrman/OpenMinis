@@ -81,7 +81,7 @@ class DeviceGuardStartupTest {
         }
         DeviceGuard.start(context)
         assertTrue(entered.await(2, TimeUnit.SECONDS))
-        val gate = DynamicGate({ AgentConcurrency.parallel }, pollMs = 1L)
+        val gate = DynamicGate({ AgentConcurrency.parallel })
         val acquired = CountDownLatch(1)
         val ok = AtomicBoolean(false)
         Thread {

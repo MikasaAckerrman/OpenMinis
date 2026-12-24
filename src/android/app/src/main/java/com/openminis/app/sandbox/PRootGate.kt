@@ -22,9 +22,9 @@ import com.openminis.app.engine.DynamicGate
  * Slot lifecycle = the batch member's lifetime: acquired before the member
  * starts, released in its finally (complement to [AgentGraphRunner]'s D1
  * cleanup, which kills the shells themselves on ANY exit path). The wait is
- * cancellable (a DynamicGate poll): the member's own 180s ceiling bounds it,
- * and a timeout produces the usual honest Timeout section instead of an
- * unbounded stall.
+ * cancellable and signal-driven ([DynamicGate.acquire]): the member's own
+ * 180s ceiling bounds it, and a timeout produces the usual honest Timeout
+ * section instead of an unbounded stall.
  */
 object PRootGate {
 
@@ -41,15 +41,13 @@ object PRootGate {
         if (thermalStatus >= 4) 1 else 2
 
     /**
-     * Acquire one worker slot, suspending (cancellable 50ms poll) until the
-     * current ceiling admits. MUST be paired with exactly one [endWorkerSlot]
-     * in a finally — the pair brackets the member's whole lifetime, so a
-     * cancelled member releases through its own unwinding.
+     * Acquire one worker slot, suspending until the current ceiling admits.
+     * MUST be paired with exactly one [endWorkerSlot] in a finally — the pair
+     * brackets the member's whole lifetime, so a cancelled member releases
+     * through its own unwinding.
      */
     suspend fun beginWorkerSlot() {
-        while (!gate.tryAcquire()) {
-            kotlinx.coroutines.delay(50)
-        }
+        gate.acquire()
     }
 
     /** Release one slot taken by [beginWorkerSlot]. */
