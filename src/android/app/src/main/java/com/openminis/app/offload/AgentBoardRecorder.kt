@@ -156,12 +156,19 @@ internal object AgentBoardRecorder {
         // failed leaves the row unfinished on purpose - the executor is
         // gone either way. This line is outside the runCatching block, so
         // it runs even when that write failed.
-        AgentBoardLiveness.markDone(taskId)
-        SubagentRunContext.unbind(taskId)
-        // [P-48] Event-driven sweep: a normal completion, failure or cancel
-        // lands here. It may also find another row whose executor disappeared
-        // without its own terminal event.
-        AgentBoardOrphanWatch.onTaskFinished()
+        // The outer withContext already carries NonCancellable; keep the
+        // terminal tail explicitly non-cancellable as well so a future
+        // refactor of the write block above cannot cancel the sweep when
+        // taskFinished is called from the CancellationException catch in
+        // SubagentExecutor.
+        withContext(NonCancellable) {
+            AgentBoardLiveness.markDone(taskId)
+            SubagentRunContext.unbind(taskId)
+            // [P-48] Event-driven sweep: a normal completion, failure or
+            // cancel lands here. It may also find another row whose executor
+            // disappeared without its own terminal event.
+            AgentBoardOrphanWatch.onTaskFinished()
+        }
     }
 
     /** Cross-turn team summary for the next spawn's result header. Null = no history. */

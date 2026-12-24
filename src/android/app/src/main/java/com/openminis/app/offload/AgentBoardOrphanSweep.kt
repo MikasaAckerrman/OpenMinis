@@ -9,8 +9,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * [P-48] Event-driven orphan sweep for the agent task board.
@@ -53,6 +55,7 @@ internal class AgentBoardOrphanSweeper(
     private val lock = Any()
     private var scope: CoroutineScope? = null
     private var fallbackJob: Job? = null
+    private var startupRetryJob: Job? = null
 
     /** Bumped by every [onTaskStarted]; orders a task start against a running sweep. */
     private var startGeneration = 0L
@@ -63,7 +66,11 @@ internal class AgentBoardOrphanSweeper(
      * dead-process rows are exactly what [cancelOrphansBefore] closes.
      */
     fun start(scope: CoroutineScope) {
-        synchronized(lock) { this.scope = scope }
+        synchronized(lock) {
+            this.scope = scope
+            startupRetryJob?.cancel()
+            startupRetryJob = null
+        }
         scope.launch { runStartupSweep() }
     }
 
@@ -81,15 +88,16 @@ internal class AgentBoardOrphanSweeper(
      * immediately, then arms or disarms the fallback timer from the board's
      * observed active-row count.
      */
-    suspend fun onTaskFinished() {
+    suspend fun onTaskFinished() = withContext(NonCancellable) {
         val startedBefore = synchronized(lock) { startGeneration }
         val remaining = sweepActive()
-        if (remaining == null) return
         synchronized(lock) {
             // A task that started after the sweep's snapshot was read must
             // not lose its fallback tick to this sweep's stale "0 rows"
-            // count; its own start already armed one.
-            if (remaining > 0 || startGeneration != startedBefore) {
+            // count; its own start already armed one. A failed sweep leaves
+            // the board's state unknown, so it must not disarm the fallback
+            // either: the next tick is the retry.
+            if (remaining == null || remaining > 0 || startGeneration != startedBefore) {
                 armFallbackLocked()
             } else {
                 disarmFallbackLocked()
@@ -110,7 +118,27 @@ internal class AgentBoardOrphanSweeper(
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             logWarning("orphan sweep failed (non-fatal): ${t.message}")
+            scheduleStartupRetry()
         }
+    }
+
+    /** Retry a failed startup one-shot after the normal sweep interval. */
+    private fun scheduleStartupRetry() {
+        val job = synchronized(lock) {
+            if (startupRetryJob?.isActive == true) return
+            val scheduler = scope ?: return
+            val created = scheduler.launch(start = CoroutineStart.LAZY) {
+                val self = coroutineContext[Job]
+                delay(intervalMs)
+                synchronized(lock) {
+                    if (startupRetryJob === self) startupRetryJob = null
+                }
+                runStartupSweep()
+            }
+            startupRetryJob = created
+            created
+        }
+        job.start()
     }
 
     /** Returns active rows left after the check, or null when the check failed. */
@@ -169,13 +197,18 @@ internal class AgentBoardOrphanSweeper(
         val job = scheduler.launch(start = CoroutineStart.LAZY) {
             val self = coroutineContext[Job]
             delay(intervalMs)
+            val startedBefore = synchronized(lock) { startGeneration }
             val remaining = sweepActive()
             synchronized(lock) {
                 val wasCurrent = fallbackJob === self
                 if (wasCurrent) fallbackJob = null
                 // Only the live tick may schedule its successor; a tick
                 // cancelled by a terminal event must not re-arm itself.
-                if (wasCurrent && remaining != null && remaining > 0) {
+                // A failed sweep (null) or a task that started while this
+                // tick was reading (generation changed) keeps the fallback
+                // armed, otherwise an error or a start race would silently
+                // retire the only timer watching the board.
+                if (wasCurrent && shouldKeepFallbackLocked(remaining, startedBefore)) {
                     armFallbackLocked()
                 }
             }
@@ -183,6 +216,9 @@ internal class AgentBoardOrphanSweeper(
         fallbackJob = job
         job.start()
     }
+
+    private fun shouldKeepFallbackLocked(remaining: Int?, startedBefore: Long): Boolean =
+        remaining == null || remaining > 0 || startGeneration != startedBefore
 
     private fun disarmFallbackLocked() {
         fallbackJob?.cancel()
@@ -224,6 +260,10 @@ object AgentBoardOrphanWatch {
 
     suspend fun onTaskFinished() {
         sweeper?.onTaskFinished()
+    }
+
+    internal fun setForTest(instance: AgentBoardOrphanSweeper?) {
+        sweeper = instance
     }
 
     internal fun resetForTest() {

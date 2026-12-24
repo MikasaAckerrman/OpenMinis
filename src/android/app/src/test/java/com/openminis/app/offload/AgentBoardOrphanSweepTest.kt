@@ -1,10 +1,13 @@
 package com.openminis.app.offload
 
 import com.openminis.app.data.db.AgentTaskEntity
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -250,5 +253,133 @@ class AgentBoardOrphanSweepTest {
         runCurrent()
         assertFalse("the tick stops once the board is empty", sweeper.isFallbackArmedForTest())
         assertEquals(2, activeCalls)
+    }
+
+    @Test
+    fun `terminal sweep still runs when the caller coroutine is cancelled`() = runTest {
+        var activeCalls = 0
+        val sweeper = AgentBoardOrphanSweeper(
+            activeTasks = { activeCalls++; emptyList() },
+            cancelOrphans = { _, _, _, _ -> 0 },
+            cancelOrphansBefore = { _, _ -> 0 },
+            processStartMs = { 1_000L },
+            clock = { 100_000L },
+        )
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            cancel()
+            sweeper.onTaskFinished()
+        }
+        job.join()
+        assertEquals("a cancelled caller must not skip the terminal sweep", 1, activeCalls)
+    }
+
+    @Test
+    fun `failed fallback sweep keeps the timer armed and retries`() = runTest {
+        var activeCalls = 0
+        var failSweep = true
+        val logs = mutableListOf<String>()
+        val sweeper = AgentBoardOrphanSweeper(
+            activeTasks = {
+                activeCalls++
+                if (failSweep) error("database busy")
+                emptyList()
+            },
+            cancelOrphans = { _, _, _, _ -> 0 },
+            cancelOrphansBefore = { _, _ -> 0 },
+            processStartMs = { 1_000L },
+            clock = { 100_000L },
+            intervalMs = 60_000L,
+            logWarning = { logs += it },
+        )
+        sweeper.start(this)
+        runCurrent()
+        sweeper.onTaskStarted()
+        assertTrue(sweeper.isFallbackArmedForTest())
+
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(1, activeCalls)
+        assertTrue("a failed sweep must not disarm the fallback", sweeper.isFallbackArmedForTest())
+        assertTrue(logs.any { it.contains("orphan sweep failed") })
+
+        failSweep = false
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals("the next tick retries the sweep", 2, activeCalls)
+        assertFalse("a successful empty sweep disarms the fallback", sweeper.isFallbackArmedForTest())
+
+        advanceTimeBy(600_000L)
+        runCurrent()
+        assertEquals(2, activeCalls)
+    }
+
+    @Test
+    fun `failed startup sweep retries after the interval`() = runTest {
+        var startupCalls = 0
+        var activeCalls = 0
+        val logs = mutableListOf<String>()
+        val sweeper = AgentBoardOrphanSweeper(
+            activeTasks = { activeCalls++; emptyList() },
+            cancelOrphans = { _, _, _, _ -> 0 },
+            cancelOrphansBefore = { _, _ ->
+                startupCalls++
+                if (startupCalls == 1) error("database busy")
+                0
+            },
+            processStartMs = { 1_000L },
+            clock = { 100_000L },
+            intervalMs = 60_000L,
+            logWarning = { logs += it },
+        )
+        sweeper.start(this)
+        runCurrent()
+        assertEquals(1, startupCalls)
+        assertTrue(logs.any { it.contains("orphan sweep failed") })
+
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals("startup one-shot retries its own sweep", 2, startupCalls)
+        assertEquals("startup retry must not use activeTasks", 0, activeCalls)
+
+        advanceTimeBy(600_000L)
+        runCurrent()
+        assertEquals(2, startupCalls)
+    }
+
+    @Test
+    fun `fallback tick keeps armed when a task starts during its sweep`() = runTest {
+        var activeCalls = 0
+        var sweeperRef: AgentBoardOrphanSweeper? = null
+        val sweeper = AgentBoardOrphanSweeper(
+            activeTasks = {
+                activeCalls++
+                // The tick already read an empty snapshot; a task starts
+                // while sweepActive is still deciding.
+                if (activeCalls == 1) sweeperRef?.onTaskStarted()
+                emptyList()
+            },
+            cancelOrphans = { _, _, _, _ -> 0 },
+            cancelOrphansBefore = { _, _ -> 0 },
+            processStartMs = { 1_000L },
+            clock = { 100_000L },
+            intervalMs = 60_000L,
+        )
+        sweeperRef = sweeper
+        sweeper.start(this)
+        runCurrent()
+        sweeper.onTaskStarted()
+
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(1, activeCalls)
+        assertTrue(
+            "a task that started during the tick must keep the fallback armed",
+            sweeper.isFallbackArmedForTest(),
+        )
+
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(2, activeCalls)
+        assertFalse("the board is empty, so the next tick disarms", sweeper.isFallbackArmedForTest())
     }
 }

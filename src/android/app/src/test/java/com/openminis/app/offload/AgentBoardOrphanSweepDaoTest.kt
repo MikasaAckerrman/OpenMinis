@@ -7,6 +7,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.openminis.app.data.db.AgentBoardDao
 import com.openminis.app.data.db.AgentTaskEntity
 import com.openminis.app.data.db.ProviderDatabase
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -103,5 +106,47 @@ class AgentBoardOrphanSweepDaoTest {
         val history = dao.historyForTask("orphan")
         assertEquals(AgentBoardLogic.STATUS_CANCELLED, history.single().toStatus)
         assertEquals("the executor of this run is gone", history.single().reason)
+    }
+
+    @Test
+    fun `taskFinished in a cancelled coroutine still runs the event sweep`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AgentBoardLogic.markProcessStart(1_000L)
+        dao.upsertTask(task("orphan", AgentBoardLogic.STATUS_RUNNING, 1L))
+        val sweeper = AgentBoardOrphanSweeper(
+            activeTasks = { dao.activeTasks() },
+            cancelOrphans = { rows, now, reason, isStillOrphan ->
+                dao.cancelOrphans(rows, now, reason, isStillOrphan)
+            },
+            cancelOrphansBefore = { cutoff, now -> dao.cancelOrphansBefore(cutoff, now) },
+            processStartMs = { 1_000L },
+            clock = { 100_000L },
+        )
+        AgentBoardOrphanWatch.setForTest(sweeper)
+        try {
+            val job = launch(start = CoroutineStart.UNDISPATCHED) {
+                cancel()
+                AgentBoardRecorder.taskFinished(
+                    context = context,
+                    taskId = "cancelled-run",
+                    teamId = "team-1",
+                    assignedAgentId = null,
+                    succeeded = false,
+                    result = "run cancelled",
+                    cancelled = true,
+                )
+            }
+            job.join()
+
+            val history = dao.historyForTask("orphan")
+            assertEquals(
+                "the terminal event must close the orphan even from a cancelled coroutine",
+                AgentBoardLogic.STATUS_CANCELLED,
+                history.single().toStatus,
+            )
+            assertEquals("the executor of this run is gone", history.single().reason)
+        } finally {
+            AgentBoardOrphanWatch.resetForTest()
+        }
     }
 }
