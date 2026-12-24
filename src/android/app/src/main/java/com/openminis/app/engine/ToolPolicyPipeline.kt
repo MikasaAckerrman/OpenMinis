@@ -126,10 +126,13 @@ class ToolPolicyPipeline(
     private val hooks: ToolHookEvaluator = ToolHookEvaluator.NONE,
     /** [P-26] Optional full-text store for over-cap hook feedback (P-29 wiring). */
     private val hookArtifactStore: ((String) -> String?)? = null,
+    /** [P-52] Executable PermissionRequest hooks evaluated on GateDecision.Ask. */
+    private val executableHooks: HookRuntime = HookRuntime.NONE,
 ) {
     suspend fun run(
         toolName: String,
         rawArgsJson: String,
+        hookContext: HookContext? = null,
         execute: suspend (NormalizedToolCall) -> ToolExecutionResult,
     ): ToolPolicyOutcome {
         val call = gate.normalize(toolName, rawArgsJson)
@@ -147,10 +150,7 @@ class ToolPolicyPipeline(
                     is GateDecision.Deny ->
                         ToolPolicyOutcome.Denied(call, decision.reason)
                     is GateDecision.Ask ->
-                        ToolPolicyOutcome.ApprovalRequired(
-                            call,
-                            "Approval required for '${call.toolName}'.",
-                        )
+                        askOutcome(call, hookContext, execute)
                     GateDecision.Allow -> {
                         val hook = hooks.evaluate(call)
                         if (hook?.blocked == true) {
@@ -172,6 +172,67 @@ class ToolPolicyPipeline(
                 }
             }
         }
+    }
+
+    @Suppress("ReturnCount")
+    private suspend fun askOutcome(
+        call: NormalizedToolCall,
+        hookContext: HookContext?,
+        execute: suspend (NormalizedToolCall) -> ToolExecutionResult,
+    ): ToolPolicyOutcome {
+        val permission = if (hookContext == null) {
+            HookEventOutcome.NONE
+        } else {
+            executableHooks.permissionRequest(
+                context = hookContext,
+                reason = "Approval required for '${call.toolName}'.",
+                requestId = "perm:${call.toolName}:${call.argsJson.hashCode()}",
+                toolName = call.toolName,
+                argsJson = call.argsJson,
+            )
+        }
+        if (permission.denied) {
+            return ToolPolicyOutcome.Denied(
+                call,
+                permission.reason ?: "Blocked by PermissionRequest hook",
+                ToolErrorCode.POLICY_DENIED,
+            )
+        }
+        val updated = permission.updatedInput
+        val effectiveCall = if (updated == null) {
+            call
+        } else {
+            val normalized = gate.normalize(call.toolName, updated)
+            if (!normalized.valid) {
+                return ToolPolicyOutcome.Denied(
+                    call,
+                    normalized.error ?: "Invalid PermissionRequest updatedInput",
+                    ToolErrorCode.INVALID_ARGUMENTS,
+                )
+            }
+            normalized
+        }
+        if (updated != null || permission.permissionDecision == HookPermissionDecision.ALLOW) {
+            val result = execute(effectiveCall)
+            return ToolPolicyOutcome.Allowed(
+                call = effectiveCall,
+                result = result,
+                hookMessage = permission.systemMessage,
+                hookFeedback = permissionFeedback(permission),
+            )
+        }
+        return ToolPolicyOutcome.ApprovalRequired(
+            call,
+            "Approval required for '${call.toolName}'.",
+        )
+    }
+
+    private fun permissionFeedback(outcome: HookEventOutcome): List<HookFeedbackAttachment> {
+        if (outcome.additionalContext.isEmpty()) return emptyList()
+        val items = outcome.additionalContext.map {
+            HookFeedbackCap.single(it, HookFeedbackPhase.PRE, HookEngine.Action.WARN)
+        }
+        return HookFeedbackCap.all(items, hookArtifactStore)
     }
 
     private fun feedbackOf(hook: ToolHookResult?): List<HookFeedbackAttachment> {

@@ -3,8 +3,6 @@ package com.openminis.app.engine
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import org.json.JSONException
-import org.json.JSONObject
 
 /**
  * [P-26] Hook trust policy for the ruleset file. Hooks can block tools, so
@@ -13,6 +11,8 @@ import org.json.JSONObject
  *  - [TrustOnFirstLoad] pins the first readable digest in this engine and
  *    rejects any later content change until [HookEngine.trustCurrentRuleset]
  *    explicitly re-admits it (the P-29 UI surfaces that confirmation).
+ *    [P-52] Executable hooks are stricter: they also require an explicit
+ *    admission (this call or a digest persisted in [HookEngineOptions.trustStorePath]).
  *  - [Pinned] accepts only the supplied digests (plus an explicit re-admission).
  *  - [AllowAny] disables trust pinning (tests / trusted development setups).
  */
@@ -28,6 +28,12 @@ sealed interface HookTrustPolicy {
 data class HookEngineOptions(
     val ignoreBrokenRules: Boolean = false,
     val trustPolicy: HookTrustPolicy = HookTrustPolicy.TrustOnFirstLoad,
+    /**
+     * [P-52] Optional path of the SHA-256 trust store for executable hooks.
+     * A digest recorded here by [HookEngine.trustCurrentRuleset] stays
+     * admitted across process restarts; absent means in-memory admission.
+     */
+    val trustStorePath: String? = null,
 )
 
 /** Explicit lifecycle of the hook ruleset, exposed for diagnostics/UI. */
@@ -63,17 +69,26 @@ sealed interface HookRulesetStatus {
  *    feedback (the ZCode hook-feedback loop). A "block" action in post phase
  *    cannot un-run the call and degrades to "warn".
  *
- * Safety contract [P-26]:
+ * [P-52] The same trusted file may also declare executable hooks
+ * (`enabled`, `events`, `timeoutMs`, `maxOutputBytes`); this class owns the
+ * single trusted parse/reload snapshot and exposes it through
+ * [executableSnapshot]. See [HookConfigParser] and [HookRuntime].
+ *
+ * Safety contract [P-26] + [P-52]:
  *  - Fail-closed: a present but malformed/invalid ruleset blocks PRE calls
  *    (a POST verdict is a warning). An explicit [HookEngineOptions.ignoreBrokenRules]
  *    flag degrades the failure to a warning — never silently to an empty list.
  *  - Digest/trust: reload re-hashes the file content on every interval
  *    (SHA-256, not mtime:length), so a same-mtime/same-length substitution
  *    is still detected; a changed digest is rejected unless trusted.
+ *  - Executable hooks need explicit trust: trust-on-first-load admits legacy
+ *    rules (P-26 compatibility) but leaves executable hooks pending until
+ *    [trustCurrentRuleset] records the digest (persistently when a trust store
+ *    path is configured).
  *  - A missing ruleset is [HookRulesetStatus.Absent] and means "no hooks",
  *    not "broken".
  */
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "ReturnCount")
 class HookEngine(
     private val rulesetPath: String,
     private val logger: EngineLogger = EngineLogger.NONE,
@@ -88,20 +103,31 @@ class HookEngine(
 
     class Verdict(val action: Action, val message: String)
 
-    private data class Snapshot(val rules: List<HookRule>, val status: HookRulesetStatus)
+    private data class Snapshot(
+        val rules: List<HookRule>,
+        val executable: ExecutableHooksConfig,
+        val status: HookRulesetStatus,
+    )
 
     private val lock = Any()
     private val pinnedDigests: Set<String> = when (val policy = options.trustPolicy) {
         is HookTrustPolicy.Pinned -> policy.digests.map { it.trim().lowercase() }.toSet()
         else -> emptySet()
     }
+    private val persistedTrusted: MutableSet<String> = LinkedHashSet()
 
     @Volatile private var rules: List<HookRule> = emptyList()
+    @Volatile private var executable: ExecutableHooksConfig = ExecutableHooksConfig.empty()
     @Volatile private var currentStatus: HookRulesetStatus = HookRulesetStatus.Absent
     @Volatile private var trustedDigest: String? = null
+    @Volatile private var explicitTrustedDigest: String? = null
     @Volatile private var seenDigest: String? = null
     private var hasLoaded = false
     private var loadedAtMs = 0L
+
+    init {
+        loadPersistedTrust()
+    }
 
     /** Current ruleset lifecycle state (for diagnostics and the P-29 UI). */
     val status: HookRulesetStatus get() = currentStatus
@@ -126,9 +152,63 @@ class HookEngine(
         evaluate(Phase.STOP, "", contextText)
 
     /**
+     * [P-52] Trusted executable-hooks snapshot for [HookRuntime]. `config` is
+     * null when the ruleset is absent/broken/untrusted/disabled; a non-null
+     * [ExecutableHookSnapshot.boundaryMessage] means controlling events must
+     * fail closed (malformed or untrusted ruleset, or pending explicit trust).
+     */
+    fun executableSnapshot(): ExecutableHookSnapshot {
+        val snapshot = synchronized(lock) { loadSnapshotLocked() }
+        return when (val state = snapshot.status) {
+            HookRulesetStatus.Absent ->
+                ExecutableHookSnapshot(state, null)
+            is HookRulesetStatus.Untrusted ->
+                ExecutableHookSnapshot(
+                    state,
+                    null,
+                    boundaryMessage = "Hook ruleset changed and is not trusted (digest " +
+                        "${state.digest.take(HOOK_DIGEST_PREFIX_CHARS)}…): " +
+                        "re-admit it before tools run.",
+                )
+            is HookRulesetStatus.Broken ->
+                ExecutableHookSnapshot(
+                    state,
+                    null,
+                    boundaryMessage = if (state.ignoredByFlag) {
+                        null
+                    } else {
+                        "Hook ruleset invalid — blocked (fail-closed): ${state.reason}"
+                    },
+                )
+            is HookRulesetStatus.Active -> executableActiveSnapshot(state, snapshot.executable)
+        }
+    }
+
+    private fun executableActiveSnapshot(
+        status: HookRulesetStatus.Active,
+        config: ExecutableHooksConfig,
+    ): ExecutableHookSnapshot {
+        if (!config.enabled || !config.hasHooks) {
+            return ExecutableHookSnapshot(status, config)
+        }
+        if (!isExecutableDigestTrusted(status.digest)) {
+            return ExecutableHookSnapshot(
+                status = status,
+                config = null,
+                boundaryMessage = "Executable hooks are not trusted yet (digest " +
+                    "${status.digest.take(HOOK_DIGEST_PREFIX_CHARS)}…): " +
+                    "re-admit the ruleset before tools run.",
+                pendingTrust = true,
+            )
+        }
+        return ExecutableHookSnapshot(status, config)
+    }
+
+    /**
      * Explicit user re-admission of the current ruleset content. Pins its
-     * digest, forces a reload, and returns true when the file was readable
-     * (a malformed file is still reported as Broken/fail-closed).
+     * digest, forces a reload, persists it when a trust store is configured,
+     * and returns true when the file was readable (a malformed file is still
+     * reported as Broken/fail-closed).
      */
     fun trustCurrentRuleset(): Boolean {
         val digest = when (val read = readHookRuleset(rulesetPath)) {
@@ -137,6 +217,8 @@ class HookEngine(
         }
         synchronized(lock) {
             trustedDigest = digest
+            explicitTrustedDigest = digest
+            persistTrusted(digest)
             seenDigest = digest
             hasLoaded = false
             loadSnapshotLocked()
@@ -177,18 +259,19 @@ class HookEngine(
     private fun loadSnapshotLocked(): Snapshot {
         val now = clock()
         if (hasLoaded && now >= loadedAtMs && now - loadedAtMs <= reloadIntervalMs) {
-            return Snapshot(rules, currentStatus)
+            return Snapshot(rules, executable, currentStatus)
         }
         hasLoaded = true
         loadedAtMs = now
         reloadLocked()
-        return Snapshot(rules, currentStatus)
+        return Snapshot(rules, executable, currentStatus)
     }
 
     private fun reloadLocked() {
         when (val read = readHookRuleset(rulesetPath)) {
             HookReadResult.Absent -> {
                 rules = emptyList()
+                executable = ExecutableHooksConfig.empty()
                 seenDigest = null
                 currentStatus = HookRulesetStatus.Absent
             }
@@ -202,6 +285,7 @@ class HookEngine(
         seenDigest = digest
         if (!isTrusted(digest)) {
             rules = emptyList()
+            executable = ExecutableHooksConfig.empty()
             currentStatus = HookRulesetStatus.Untrusted(digest, trustedDigest)
             logger.log(
                 EngineLogger.Level.ERROR,
@@ -210,17 +294,22 @@ class HookEngine(
             )
             return
         }
-        val parsed = HookRulesetParser.parse(bytes.toString(Charsets.UTF_8))
+        val parsed = HookConfigParser.parse(bytes.toString(Charsets.UTF_8))
         if (parsed.error != null) {
             applyBroken(parsed.error)
             return
         }
         rules = parsed.rules
-        currentStatus = HookRulesetStatus.Active(digest, parsed.rules.size)
+        executable = parsed.executable
+        currentStatus = HookRulesetStatus.Active(
+            digest,
+            parsed.rules.size + parsed.executable.hookCount,
+        )
     }
 
     private fun applyBroken(reason: String) {
         rules = emptyList()
+        executable = ExecutableHooksConfig.empty()
         val ignore = options.ignoreBrokenRules
         currentStatus = HookRulesetStatus.Broken(reason, ignore)
         val level = if (ignore) EngineLogger.Level.WARNING else EngineLogger.Level.ERROR
@@ -244,102 +333,87 @@ class HookEngine(
             }
         }
     }
+
+    private fun isExecutableDigestTrusted(digest: String): Boolean {
+        val normalized = digest.trim().lowercase()
+        if (options.trustPolicy is HookTrustPolicy.AllowAny) return true
+        if (normalized == explicitTrustedDigest) return true
+        if (normalized in pinnedDigests) return true
+        synchronized(persistedTrusted) {
+            if (normalized in persistedTrusted) return true
+        }
+        return false
+    }
+
+    private fun loadPersistedTrust() {
+        val path = options.trustStorePath ?: return
+        val file = File(path)
+        try {
+            if (!file.isFile) return
+            val lines = file.readLines(Charsets.UTF_8)
+            synchronized(persistedTrusted) {
+                for (line in lines.takeLast(MAX_TRUST_STORE_ENTRIES)) {
+                    val candidate = line.trim().lowercase()
+                    if (HOOK_DIGEST_PATTERN.matches(candidate)) {
+                        persistedTrusted.add(candidate)
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            logger.log(
+                EngineLogger.Level.WARNING,
+                "HookEngine",
+                "cannot read hook trust store: ${e.message}",
+            )
+        } catch (e: SecurityException) {
+            logger.log(
+                EngineLogger.Level.WARNING,
+                "HookEngine",
+                "cannot read hook trust store: ${e.message}",
+            )
+        }
+    }
+
+    private fun persistTrusted(digest: String) {
+        val path = options.trustStorePath ?: return
+        val snapshot: List<String>
+        synchronized(persistedTrusted) {
+            persistedTrusted.remove(digest)
+            persistedTrusted.add(digest)
+            while (persistedTrusted.size > MAX_TRUST_STORE_ENTRIES) {
+                val oldest = persistedTrusted.firstOrNull() ?: break
+                persistedTrusted.remove(oldest)
+            }
+            snapshot = persistedTrusted.toList()
+        }
+        val file = File(path)
+        try {
+            file.parentFile?.mkdirs()
+            file.writeText(snapshot.joinToString("\n") + "\n", Charsets.UTF_8)
+        } catch (e: IOException) {
+            logger.log(
+                EngineLogger.Level.WARNING,
+                "HookEngine",
+                "cannot write hook trust store: ${e.message}",
+            )
+        } catch (e: SecurityException) {
+            logger.log(
+                EngineLogger.Level.WARNING,
+                "HookEngine",
+                "cannot write hook trust store: ${e.message}",
+            )
+        }
+    }
 }
 
 private const val HOOK_DIGEST_PREFIX_CHARS = 12
-private const val HOOK_DEFAULT_MESSAGE = "hook engaged"
-
-private data class HookRule(
-    val tool: String?,
-    val regex: Regex?,
-    val action: HookEngine.Action,
-    val phase: HookEngine.Phase,
-    val message: String,
-)
+private const val MAX_TRUST_STORE_ENTRIES = 32
+private val HOOK_DIGEST_PATTERN = Regex("^[0-9a-f]{64}$")
 
 private sealed interface HookReadResult {
     data object Absent : HookReadResult
     data class Bytes(val value: ByteArray) : HookReadResult
     data class Error(val reason: String) : HookReadResult
-}
-
-private data class HookParseOutcome(val rules: List<HookRule>, val error: String?)
-
-private class HookRulesetError(message: String) : RuntimeException(message)
-
-private object HookRulesetParser {
-
-    fun parse(text: String): HookParseOutcome {
-        var parsed: List<HookRule>? = null
-        var error: String? = null
-        try {
-            parsed = parseRulesOrThrow(text)
-        } catch (e: JSONException) {
-            error = "invalid JSON: ${e.message}"
-        } catch (e: HookRulesetError) {
-            error = e.message ?: "invalid ruleset"
-        }
-        return HookParseOutcome(parsed ?: emptyList(), error)
-    }
-
-    private fun parseRulesOrThrow(text: String): List<HookRule> {
-        val root = JSONObject(text)
-        val arr = root.optJSONArray("rules")
-            ?: failRules("ruleset must contain a 'rules' array")
-        val out = ArrayList<HookRule>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: failRules("rule[$i] must be an object")
-            out.add(parseRule(o, i))
-        }
-        return out
-    }
-
-    private fun parseRule(o: JSONObject, index: Int): HookRule {
-        val tool = optionalString(o, "tool", index)?.trim()?.lowercase()?.ifEmpty { null }
-        val pattern = optionalString(o, "match", index)?.trim().orEmpty()
-        val regex = if (pattern.isEmpty()) {
-            null
-        } else {
-            runCatching { Regex(pattern.lowercase()) }.getOrElse {
-                failRules("rule[$index] has invalid regex '$pattern': ${it.message}")
-            }
-        }
-        val phase = parsePhase(optionalString(o, "phase", index), index)
-        val action = parseAction(optionalString(o, "action", index), phase, index)
-        val message = optionalString(o, "message", index)?.ifBlank { HOOK_DEFAULT_MESSAGE }
-            ?: HOOK_DEFAULT_MESSAGE
-        return HookRule(tool, regex, action, phase, message)
-    }
-
-    private fun parsePhase(raw: String?, index: Int): HookEngine.Phase =
-        when (raw?.trim()?.lowercase()) {
-            null, "", "pre" -> HookEngine.Phase.PRE
-            "post" -> HookEngine.Phase.POST
-            "stop" -> HookEngine.Phase.STOP
-            else -> failRules("rule[$index] has unknown phase '$raw'")
-        }
-
-    private fun parseAction(
-        raw: String?,
-        phase: HookEngine.Phase,
-        index: Int,
-    ): HookEngine.Action = when (raw?.trim()?.lowercase()) {
-        null, "", "warn" -> HookEngine.Action.WARN
-        "block" -> if (phase == HookEngine.Phase.POST) HookEngine.Action.WARN else HookEngine.Action.BLOCK
-        else -> failRules("rule[$index] has unknown action '$raw'")
-    }
-
-    private fun optionalString(o: JSONObject, key: String, index: Int): String? {
-        if (!o.has(key) || o.isNull(key)) return null
-        val value = o.opt(key)
-        return if (value is String) {
-            value
-        } else {
-            failRules("rule[$index] field '$key' must be a string")
-        }
-    }
-
-    private fun failRules(message: String): Nothing = throw HookRulesetError(message)
 }
 
 private fun hookBoundaryVerdict(phase: HookEngine.Phase, message: String): HookEngine.Verdict =

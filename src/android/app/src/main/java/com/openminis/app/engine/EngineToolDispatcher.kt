@@ -23,12 +23,16 @@ private val PREFLIGHT_FIELD_REGEX = Regex(
  * and the unified result budget. Streaming pre-execution eligibility comes
  * from [ToolCapabilities.streamingPreExecSafe] (P-25 metadata).
  */
+@Suppress("TooManyFunctions", "LongParameterList", "ReturnCount")
 internal class EngineToolDispatcher(
     private val schema: List<AgentToolDefinition>,
     private val toolScheduler: ToolScheduler,
     private val runtime: DurableTurnRuntime,
     private val resultBudget: ToolResultBudget,
     private val toolExecutor: suspend (toolName: String, argsJson: String) -> EngineAgentLoop.ToolOutcome,
+    /** [P-52] Executable hooks (Pre/Post/PostFailure) and their turn context. */
+    private val hooks: HookRuntime = HookRuntime.NONE,
+    private val hookContext: HookContext? = null,
     private val settle: suspend (EngineToolCall, EngineAgentLoop.ToolOutcome) -> Unit,
 ) {
     private val cpuGate = Semaphore(toolScheduler.cap())
@@ -90,15 +94,117 @@ internal class EngineToolDispatcher(
         deferreds[effective.id] = scope.async(Dispatchers.Default) {
             node.dependsOn.forEach { depId -> deferreds.getValue(depId).await() }
             val outcome = gate.withPermit {
-                runtime.recordIntent(preparedIntent(effective, sideEffect))
-                val raw = runExecutor(toolExecutor, effective)
-                val budgeted = applyResultBudget(raw, resultBudget)
-                runtime.recordResult(resultIntent(effective, sideEffect, budgeted))
-                budgeted
+                val pre = runPreToolUse(effective)
+                if (pre.blockedReason != null) {
+                    blockedOutcome(pre.blockedReason, ToolErrorCode.POLICY_DENIED)
+                } else {
+                    val hooked = pre.call
+                    runtime.recordIntent(preparedIntent(hooked, sideEffect))
+                    val raw = runExecutor(toolExecutor, hooked)
+                    val budgeted = applyResultBudget(raw, resultBudget)
+                    val withPost = runPostToolUse(hooked, budgeted)
+                    val decorated = prependHookContext(withPost, pre.contexts)
+                    runtime.recordResult(resultIntent(hooked, sideEffect, decorated))
+                    decorated
+                }
             }
             settle(effective, outcome)
             outcome
         }
+    }
+
+    private data class PreHook(
+        val call: EngineToolCall,
+        val blockedReason: String? = null,
+        val contexts: List<String> = emptyList(),
+    )
+
+    private suspend fun runPreToolUse(call: EngineToolCall): PreHook {
+        val ctx = hookContext ?: return PreHook(call)
+        val outcome = hooks.preToolUse(ctx, call.name, call.id, call.argsJson)
+        if (outcome.denied) {
+            return PreHook(
+                call,
+                blockedReason = outcome.reason ?: "Blocked by PreToolUse hook",
+            )
+        }
+        var effective = call
+        val updated = outcome.updatedInput
+        if (updated != null) {
+            val checked = checkCall(call.copy(argsJson = updated), schema)
+            val checkedCall = checked.call
+            if (checkedCall == null) {
+                return PreHook(
+                    call,
+                    blockedReason = checked.outcome?.output
+                        ?: "PreToolUse hook updatedInput is invalid",
+                )
+            }
+            effective = checkedCall
+        }
+        val contexts = ArrayList<String>()
+        outcome.systemMessage?.let { contexts.add(it) }
+        contexts.addAll(outcome.additionalContext)
+        return PreHook(effective, contexts = contexts)
+    }
+
+    private suspend fun runPostToolUse(
+        call: EngineToolCall,
+        outcome: EngineAgentLoop.ToolOutcome,
+    ): EngineAgentLoop.ToolOutcome {
+        val ctx = hookContext ?: return outcome
+        val hookOutcome = if (outcome.success) {
+            hooks.postToolUse(
+                ctx,
+                call.name,
+                call.id,
+                call.argsJson,
+                outcome.output,
+                listOfNotNull(outcome.artifactPath),
+            )
+        } else {
+            hooks.postToolUseFailure(
+                ctx,
+                call.name,
+                call.id,
+                call.argsJson,
+                outcome.output,
+                outcome.errorCode?.name ?: ToolErrorCode.EXECUTION_FAILED.name,
+                outcome.errorCode == ToolErrorCode.INTERRUPTED,
+            )
+        }
+        val suffix = postHookSuffix(hookOutcome, outcome.success)
+        if (suffix.isEmpty()) return outcome
+        return outcome.copy(
+            output = outcome.output + suffix,
+            originalChars = outcome.originalChars + suffix.length,
+        )
+    }
+
+    private fun postHookSuffix(outcome: HookEventOutcome, success: Boolean): String {
+        val notes = ArrayList<String>()
+        notes.addAll(outcome.additionalContext)
+        outcome.systemMessage?.let { notes.add(it) }
+        if (outcome.blocked) {
+            outcome.reason?.let { notes.add("hook blocked: $it") }
+        }
+        if (notes.isEmpty()) return ""
+        val tag = if (success) "PostToolUse" else "PostToolUseFailure"
+        return notes.joinToString(separator = "\n", prefix = "\n") { "[hook:$tag] $it" }
+    }
+
+    private fun prependHookContext(
+        outcome: EngineAgentLoop.ToolOutcome,
+        contexts: List<String>,
+    ): EngineAgentLoop.ToolOutcome {
+        if (contexts.isEmpty()) return outcome
+        val prefix = contexts.joinToString(separator = "\n", postfix = "\n") {
+            "[hook:PreToolUse] $it"
+        }
+        return outcome.copy(
+            output = prefix + outcome.output,
+            originalChars = outcome.originalChars + prefix.length,
+        )
     }
 
     /** Drop accepted-but-undispatched calls before a stream retry. */

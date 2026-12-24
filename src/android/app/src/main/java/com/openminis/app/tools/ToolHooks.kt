@@ -1,12 +1,19 @@
 package com.openminis.app.tools
 
+import android.content.Context
 import android.util.Log
 import com.openminis.app.engine.EngineLogger
+import com.openminis.app.engine.ExecutableHookSnapshot
 import com.openminis.app.engine.HookEngine
+import com.openminis.app.engine.HookEngineOptions
 import com.openminis.app.engine.HookFeedbackAttachment
 import com.openminis.app.engine.HookFeedbackCap
 import com.openminis.app.engine.HookFeedbackPhase
 import com.openminis.app.engine.HookRulesetStatus
+import com.openminis.app.engine.HookRuntime
+import com.openminis.app.sandbox.PRootHookProcessRunner
+import com.openminis.app.sandbox.RootfsManager
+import java.io.File
 
 /**
  * [T-tool-hooks] Tool hooks — user-side extensibility without forking the
@@ -36,13 +43,21 @@ import com.openminis.app.engine.HookRulesetStatus
  * ([HookFeedbackAttachment]) — never concatenated into the tool output; the
  * legacy [evaluatePost] string remains only for the pre-P-29 UI.
  *
+ * [P-52] The same file can declare executable hooks (`enabled`, `events`,
+ * `timeoutMs`, `maxOutputBytes`); [hookRuntime] returns the runtime consumed
+ * by the engine loop and tool dispatcher. [configure] resolves the Android
+ * guest path inside the PRoot rootfs and the app-private trust store once the
+ * deferred startup runs (no main-thread I/O).
+ *
  * The policy itself lives in the engine ([HookEngine]); this object is the
  * Android-facing adapter preserving the original evaluate() contract.
  */
+@Suppress("TooManyFunctions")
 object ToolHooks {
 
     private const val HOOKS_PATH = "/var/minis/.config/hooks.json"
     private const val TAG = "ToolHooks"
+    private const val TRUST_STORE_FILE = "hooks-trust-v1.txt"
 
     class Verdict(
         val blocked: Boolean,
@@ -56,18 +71,64 @@ object ToolHooks {
         },
     )
 
-    private val engine = HookEngine(
-        rulesetPath = HOOKS_PATH,
-        logger = EngineLogger { level, _, message ->
-            when (level) {
-                EngineLogger.Level.WARNING -> Log.w(TAG, message)
-                EngineLogger.Level.ERROR -> Log.e(TAG, message)
-                else -> Log.d(TAG, message)
-            }
-        },
+    @Volatile private var configured = false
+    @Volatile private var currentHooksPath: String = HOOKS_PATH
+    @Volatile private var engine: HookEngine = createEngine(HOOKS_PATH, trustStorePath = null)
+    @Volatile private var runtime: HookRuntime = createRuntime(
+        engine = engine,
+        prootTmpDir = null,
     )
 
-    fun hooksPath(): String = HOOKS_PATH
+    private fun logger(): EngineLogger = EngineLogger { level, _, message ->
+        when (level) {
+            EngineLogger.Level.WARNING -> Log.w(TAG, message)
+            EngineLogger.Level.ERROR -> Log.e(TAG, message)
+            else -> Log.d(TAG, message)
+        }
+    }
+
+    private fun createEngine(path: String, trustStorePath: String?): HookEngine =
+        HookEngine(
+            rulesetPath = path,
+            logger = logger(),
+            options = HookEngineOptions(trustStorePath = trustStorePath),
+        )
+
+    private fun createRuntime(engine: HookEngine, prootTmpDir: String?): HookRuntime =
+        HookRuntime(
+            configSource = { engine.executableSnapshot() },
+            processRunner = PRootHookProcessRunner(prootTmpDir = prootTmpDir),
+            logWarning = { message -> Log.w(TAG, message) },
+        )
+
+    /**
+     * [P-52] Resolve the real Android config path (PRoot guest rootfs) and
+     * the app-private trust store. Idempotent; called from deferred startup.
+     */
+    fun configure(context: Context) {
+        if (configured) return
+        synchronized(this) {
+            if (configured) return
+            val app = context.applicationContext
+            val rootfs = RootfsManager.getInstance(app).rootfsDir
+            val configPath = File(rootfs, "var/minis/.config/hooks.json").absolutePath
+            val trustPath = File(app.filesDir, TRUST_STORE_FILE).absolutePath
+            val tmpDir = File(app.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            val configuredEngine = createEngine(configPath, trustPath)
+            engine = configuredEngine
+            currentHooksPath = configPath
+            runtime = createRuntime(configuredEngine, tmpDir)
+            configured = true
+        }
+    }
+
+    fun hooksPath(): String = currentHooksPath
+
+    /** [P-52] Executable-hook runtime wired into EngineAgentLoop/dispatcher. */
+    fun hookRuntime(): HookRuntime = runtime
+
+    /** [P-52] Trusted config snapshot used by [hookRuntime]. */
+    fun executableSnapshot(): ExecutableHookSnapshot = engine.executableSnapshot()
 
     /** Hot-path entry: returns null when no PRE rule engages (the common case). */
     fun evaluate(toolName: String, argsJson: String): Verdict? {
@@ -118,4 +179,16 @@ object ToolHooks {
 
     /** Explicit user re-admission of changed hook content (P-29 trust UI). */
     fun trustCurrentRuleset(): Boolean = engine.trustCurrentRuleset()
+
+    /** [P-52] Drop session-scoped SessionStart bookkeeping on session delete. */
+    fun forgetSession(sessionId: String) {
+        runtime.forgetSession(sessionId)
+    }
+
+    internal fun resetForTest() {
+        configured = false
+        currentHooksPath = HOOKS_PATH
+        engine = createEngine(HOOKS_PATH, trustStorePath = null)
+        runtime = createRuntime(engine, prootTmpDir = null)
+    }
 }

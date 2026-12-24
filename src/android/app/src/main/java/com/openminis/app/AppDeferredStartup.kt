@@ -57,6 +57,11 @@ object AppDeferredStartup {
                 SupermemoryAutostart.bootIfNeeded()
             }
         },
+        StartupStage("hookConfig") {
+            // [P-52] Resolve the PRoot guest hooks.json path and the
+            // app-private executable-hooks trust store off the main path.
+            com.openminis.app.tools.ToolHooks.configure(app)
+        },
         StartupStage("mounts") {
             // [P-44] registerGlobalBindMounts only fills the path map; the
             // mkdirs for the global bind dirs happens here, before any shell

@@ -110,6 +110,18 @@ class EngineAgentLoop(
             clock = options.clock,
         )
         runtime.start()
+        val hookError = applyEngineTurnStartHooks(
+            options.executableHooks,
+            input,
+            workingHistory,
+            gateway.diagnosticModelId,
+            turnId,
+        )
+        if (hookError != null) {
+            runtime.fail()
+            send(hookError)
+            return@channelFlow
+        }
         var round = 0
         // [P-28] Output-limit continuations spent on this turn (max 3).
         var outputExtensionCount = 0
@@ -205,6 +217,14 @@ class EngineAgentLoop(
                 runtime = runtime,
                 resultBudget = options.resultBudget,
                 toolExecutor = toolExecutor,
+                hooks = options.executableHooks,
+                hookContext = HookContext(
+                    sessionId = input.sessionId,
+                    mode = input.mode,
+                    turnId = turnId,
+                    traceId = turnId,
+                    model = gateway.diagnosticModelId,
+                ),
             ) { call, outcome ->
                 send(
                     AgentEvent.ToolCallFinished(
@@ -670,43 +690,25 @@ class EngineAgentLoop(
                     send(AgentEvent.TurnFinished("length"))
                     return@channelFlow
                 }
-                // [P-32 / ZC-RT-029] Stop hook: a blocking verdict refuses
-                // the natural stop and feeds the message back as a USER
-                // continuation inside the SAME turn, capped at 3 so a broken
-                // or hostile ruleset can never loop forever.
-                val stopVerdict = runCatching {
-                    options.stopHook.evaluate(
-                        StopHookPolicy.context(input.sessionId, turnText.toString()),
-                    )
-                }.getOrNull()
-                val stopDecision = StopHookPolicy.decide(stopVerdict, stopContinuationCount)
-                if (stopDecision.continueTurn) {
-                    stopContinuationCount++
-                    workingHistory.add(
-                        EngineMessage(
-                            role = EngineRole.ASSISTANT,
-                            text = turnText.toString(),
-                            reasoningContent = turnReasoning.toString().ifEmpty { null },
-                            reasoningBlocks = turnReasoningBlocks.toList(),
-                        ),
-                    )
-                    workingHistory.add(
-                        EngineMessage(
-                            role = EngineRole.USER,
-                            text = StopHookPolicy.continuationPrompt(
-                                stopDecision.feedback ?: "resolve the hook condition",
-                                stopContinuationCount,
-                            ),
-                        ),
-                    )
-                    onEngineEvent(
-                        "[StopHook] continuation=$stopContinuationCount/" +
-                            "${StopHookPolicy.MAX_STOP_CONTINUATIONS} " +
-                            "reason=${(stopDecision.feedback ?: "").take(StopHookPolicy.MAX_LOG_REASON_CHARS)}",
-                    )
+                // [P-32 / ZC-RT-029] Stop hook: legacy rules + [P-52]
+                // executable Stop hooks merge under the same 3× cap.
+                val stopOutcome = applyEngineStopHooks(
+                    options = options,
+                    input = input,
+                    workingHistory = workingHistory,
+                    turnText = turnText.toString(),
+                    turnReasoning = turnReasoning.toString(),
+                    turnReasoningBlocks = turnReasoningBlocks.toList(),
+                    stopContinuationCount = stopContinuationCount,
+                    turnId = turnId,
+                    model = gateway.diagnosticModelId,
+                )
+                stopContinuationCount = stopOutcome.continuationCount
+                if (stopOutcome.continueTurn) {
+                    onEngineEvent("[StopHook] ${stopOutcome.note}")
                     continue
                 }
-                stopDecision.note?.let { onEngineEvent("[StopHook] $it") }
+                stopOutcome.note?.let { onEngineEvent("[StopHook] $it") }
                 runtime.complete()
                 send(AgentEvent.TurnFinished("stop"))
                 return@channelFlow

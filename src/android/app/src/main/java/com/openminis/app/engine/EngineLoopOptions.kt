@@ -31,6 +31,12 @@ data class EngineLoopOptions(
     val stopHook: StopHookEvaluator = StopHookEvaluator { ctx ->
         com.openminis.app.tools.ToolHooks.evaluateStop(ctx)
     },
+    /**
+     * [P-52] Executable hook runtime for all seven events. Production wires
+     * the shared ToolHooks engine (same hooks.json + digest trust); tests
+     * inject a runtime with a temp config and fake process runner.
+     */
+    val executableHooks: HookRuntime = com.openminis.app.tools.ToolHooks.hookRuntime(),
     /** [P-22] Per-attempt usage/error fact sink (append-only; null = ignore). */
     val onAttemptUsage: (AttemptUsage) -> Unit = {},
     /**

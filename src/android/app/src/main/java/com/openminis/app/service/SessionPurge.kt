@@ -59,6 +59,9 @@ object SessionPurge {
         // TTL/LRU eviction.
         bestEffort { com.openminis.app.engine.McpLiveRecheck.clearSession(sessionId) }
         bestEffort { com.openminis.app.engine.McpToolCatalogCache.DEFAULT.clearSession(sessionId) }
+        // [P-52] SessionStart fires once per session per runtime; a deleted
+        // session id must start fresh if it is ever reused.
+        bestEffort { com.openminis.app.tools.ToolHooks.forgetSession(sessionId) }
         // [W2-15] Drop the session's canonical-base cache entry so the map
         // does not grow with every deleted session.
         runCatching { com.openminis.app.sandbox.PRootKernel.forgetSession(sessionId) }

@@ -67,9 +67,18 @@ class StartupSourceGuardTest {
             "install history must not be recorded on the critical path",
             "InstallHistory.recordIfChanged" in app,
         )
+        assertTrue(
+            "hook config resolution must be a deferred stage",
+            "ToolHooks.configure(app)" in deferred,
+        )
+        assertFalse(
+            "hook config resolution must not run on the critical path",
+            "ToolHooks.configure" in app,
+        )
         val stages = listOf(
-            "telemetry", "installHistory", "fts", "skillRepo", "soul", "sandbox", "mounts",
-            "network", "offloadServer", "telegramVault", "builtinGraphs", "ghostAlarms",
+            "telemetry", "installHistory", "fts", "skillRepo", "soul", "sandbox",
+            "hookConfig", "mounts", "network", "offloadServer", "telegramVault",
+            "builtinGraphs", "ghostAlarms",
         )
         for (stage in stages) {
             assertTrue("stage $stage must be named", deferred.contains("StartupStage(\"$stage\")"))
