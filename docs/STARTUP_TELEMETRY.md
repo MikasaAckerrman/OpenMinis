@@ -71,6 +71,7 @@ Deferred stages (named for trace attribution):
 | `skillRepo` | `SkillRepository.ensureLoaded()` (awaits background catalog load) |
 | `soul` | `SoulStore.ensureExists` + `refreshCache` off-main |
 | `sandbox` | `RootfsManager.getInstance`, supermemory boot when FTS is off |
+| `hookConfig` | [P-52] `ToolHooks.configure(app)`: resolve the rootfs `hooks.json` path, app-private executable trust store and PRoot tmp dir off-main |
 | `mounts` | `PRootKernel.ensureGlobalBindMountDirs`, `applyMountedFoldersSnapshot`, live mount `onChange` wiring |
 | `network` | `NetworkMonitor.start` (DNS write + ConnectivityManager callback) |
 | `offloadServer` | `NativeOffloadServer.start` (bounded socket bind), `ShizukuManager.init` |

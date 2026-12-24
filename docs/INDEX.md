@@ -26,6 +26,7 @@
 | [docs/PROVIDER_SUMMARY_PERSISTENCE.md](PROVIDER_SUMMARY_PERSISTENCE.md) | provider summary metadata index, per-instance generation, O(N+M) scan and coalesced saveConfig persistence (P-43c) |
 | [docs/PROVIDER_SESSION_RESOLUTION.md](PROVIDER_SESSION_RESOLUTION.md) | suspend/IO provider resolution contract for session open, staleness checks and bounded image-token cache (P-45c) |
 | [docs/BACKGROUND_WORK.md](BACKGROUND_WORK.md) | event-driven orphan sweep, signal-based `DynamicGate`, bounded MCP live baselines, network journal wiring, deferred install history and P-48 `[НП]` boundaries |
+| [docs/HOOKS.md](HOOKS.md) | executable hooks 2.0: seven events, process/command sandbox via PRoot, JSON stdin/stdout, exit 0/2, trust/digest, redaction, engine wiring and P-52 boundaries |
 | [docs/MODEL_DESCRIPTOR.md](MODEL_DESCRIPTOR.md) | immutable model descriptor/capabilities, frozen turn snapshot, pre-executor validation and `/v1/models` baseModel merge (P-20) |
 | [docs/PROVIDER_CONFIG_OPTIONS.md](PROVIDER_CONFIG_OPTIONS.md) | declarative dialect option maps, builtin→fetched→overrides layers, deterministic model selection and PP-005/PP-007 decisions (P-21) |
 | [docs/PROVIDER_USAGE_AND_PREFLIGHT.md](PROVIDER_USAGE_AND_PREFLIGHT.md) | usage/cache normalization, per-attempt ledger, context anchor and preflight max-output policy (P-22) |
