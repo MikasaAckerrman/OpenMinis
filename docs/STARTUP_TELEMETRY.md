@@ -66,6 +66,7 @@ Deferred stages (named for trace attribution):
 | Stage | Work |
 |---|---|
 | `telemetry` | start `StartupTelemetry` (initial sample + 60 s daemon sampler) |
+| `installHistory` | `InstallHistory.recordIfChanged(app)` off-main; appends one record per installed `versionCode` (P-48) |
 | `fts` | `FtsMemoryIndex.warmUp()` (lazy engine first-use cascade) |
 | `skillRepo` | `SkillRepository.ensureLoaded()` (awaits background catalog load) |
 | `soul` | `SoulStore.ensureExists` + `refreshCache` off-main |
