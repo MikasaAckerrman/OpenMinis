@@ -80,6 +80,12 @@ class EngineAgentLoop(
         val artifactPath: String? = null,
         val truncated: Boolean = false,
         val originalChars: Int = output.length,
+        /**
+         * [P-52] Hook additionalContext/systemMessage for this tool call. It
+         * travels on a separate channel (a `[hook_context]` message after the
+         * tool results) and is never concatenated into [output].
+         */
+        val hookContexts: List<String> = emptyList(),
     )
 
     override fun runTurn(input: TurnInput): Flow<AgentEvent> = channelFlow {
@@ -752,19 +758,7 @@ class EngineAgentLoop(
                     reasoningBlocks = turnReasoningBlocks.toList(),
                 ),
             )
-            for ((call, outcome) in results) {
-                workingHistory.add(
-                    EngineMessage(
-                        role = EngineRole.TOOL,
-                        text = outcome.output,
-                        toolCallId = call.id,
-                        toolName = call.name,
-                        // [P1-context-live-diet] A failed body must never be
-                        // cleared by the in-turn microcompact.
-                        toolFailed = !outcome.success,
-                    ),
-                )
-            }
+            appendRoundToolResults(workingHistory, results)
             // [T-engine-queue-interrupt] iOS d14174d3 parity — the engine
             // edition. User report (vc114/115): on the legacy path a queued
             // message starts working the MOMENT a tool closes (the loop

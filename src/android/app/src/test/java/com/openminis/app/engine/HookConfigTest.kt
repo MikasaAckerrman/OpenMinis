@@ -194,19 +194,19 @@ class HookConfigTest {
     }
 
     @Test
-    fun `onError defaults to deny and accepts allow`() {
+    fun `onError defaults to allow and accepts deny`() {
         val defaulted = HookConfigParser.parse(
             """{"enabled":true,"events":{"PreToolUse":[{"hooks":[{"type":"command","command":"x"}]}]}}""",
         )
         val defaultHook = defaulted.executable.matchersFor(HookEvent.PRE_TOOL_USE).single().hooks.single()
-        assertEquals(HookOnError.DENY, defaultHook.onError)
-        val allowed = HookConfigParser.parse(
+        assertEquals(HookOnError.ALLOW, defaultHook.onError)
+        val denied = HookConfigParser.parse(
             """{"enabled":true,"events":{"PreToolUse":[{"hooks":[
-                {"type":"command","command":"x","onError":"allow"}
+                {"type":"command","command":"x","onError":"deny"}
             ]}]}}""",
         )
-        val allowedHook = allowed.executable.matchersFor(HookEvent.PRE_TOOL_USE).single().hooks.single()
-        assertEquals(HookOnError.ALLOW, allowedHook.onError)
+        val deniedHook = denied.executable.matchersFor(HookEvent.PRE_TOOL_USE).single().hooks.single()
+        assertEquals(HookOnError.DENY, deniedHook.onError)
     }
 
     @Test

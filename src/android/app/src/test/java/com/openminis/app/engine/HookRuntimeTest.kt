@@ -237,9 +237,11 @@ class HookRuntimeTest {
     }
 
     @Test
-    fun `pre tool use failure uses onError deny or allow`() = runTest {
+    fun `pre tool use failure respects explicit deny and defaults to allow`() = runTest {
         val (denyRuntime, _) = setup(
-            """ "PreToolUse": [{"hooks":[{"type":"command","command":"slow"}]}] """,
+            """ "PreToolUse": [{"hooks":[
+                {"type":"command","command":"slow","onError":"deny"}
+            ]}] """,
         ) { _, _ -> HookProcessResult(-1, "", "", timedOut = true) }
         val denied = denyRuntime.preToolUse(ctx(), "file_write", "c1", """{"path":"x"}""")
         assertTrue(denied.blocked)
@@ -248,7 +250,7 @@ class HookRuntimeTest {
 
         val (allowRuntime, _) = setup(
             """ "PreToolUse": [{"hooks":[
-                {"type":"command","command":"slow","onError":"allow"}
+                {"type":"command","command":"slow"}
             ]}] """,
         ) { _, _ -> HookProcessResult(-1, "", "", timedOut = true) }
         val allowed = allowRuntime.preToolUse(ctx(), "file_write", "c1", """{"path":"x"}""")
@@ -259,7 +261,9 @@ class HookRuntimeTest {
     @Test
     fun `nonzero exit other than 2 applies onError`() = runTest {
         val (runtime, _) = setup(
-            """ "PreToolUse": [{"hooks":[{"type":"command","command":"fail"}]}] """,
+            """ "PreToolUse": [{"hooks":[
+                {"type":"command","command":"fail","onError":"deny"}
+            ]}] """,
         ) { _, _ -> HookProcessResult(3, "", "boom stderr") }
         val outcome = runtime.preToolUse(ctx(), "file_write", "c1", "{}")
         assertTrue(outcome.blocked)
@@ -270,7 +274,9 @@ class HookRuntimeTest {
     @Test
     fun `pre tool use invalid output applies onError and plain stdout is diagnostic`() = runTest {
         val (badJson, _) = setup(
-            """ "PreToolUse": [{"hooks":[{"type":"command","command":"bad"}]}] """,
+            """ "PreToolUse": [{"hooks":[
+                {"type":"command","command":"bad","onError":"deny"}
+            ]}] """,
         ) { _, _ -> HookProcessResult(0, "{not json", "") }
         val denied = badJson.preToolUse(ctx(), "file_write", "c1", """{"path":"x"}""")
         assertTrue(denied.blocked)
@@ -521,6 +527,37 @@ class HookRuntimeTest {
         assertFalse(sanitized.reason.orEmpty().contains(secret))
         assertFalse(sanitized.additionalContext.joinToString().contains("abcdefghijklmnop12345"))
         assertFalse(sanitized.diagnostics.joinToString().contains(secret))
+    }
+
+    @Test
+    fun `hook stdin redacts credentials before dispatch`() = runTest {
+        val secret = "sk-" + "proj-0123456789abcdefghijklmnopqrstuv"
+        val bearer = "Bearer abcdefghijklmnop12345"
+        val (runtime, runner) = setup(
+            """ "PreToolUse": [{"hooks":[{"type":"command","command":"guard"}]}] """,
+        ) { _, _ -> HookProcessResult(0, "{}", "") }
+        val outcome = runtime.preToolUse(
+            ctx(),
+            "file_write",
+            "c1",
+            """{"path":"/x","content":"key $secret and $bearer"}""",
+        )
+        assertFalse(outcome.blocked)
+        val request = runner.requests.single()
+        assertFalse(request.stdin.contains(secret))
+        assertFalse(request.stdin.contains("abcdefghijklmnop12345"))
+        assertTrue(request.stdin.contains("***"))
+        val parsed = JSONObject(request.stdin)
+        assertEquals("file_write", parsed.getString("toolName"))
+        assertTrue(parsed.getJSONObject("toolInput").getString("content").contains("***"))
+
+        val (promptRuntime, promptRunner) = setup(
+            """ "UserPromptSubmit": [{"hooks":[{"type":"command","command":"guard"}]}] """,
+        ) { _, _ -> HookProcessResult(0, "{}", "") }
+        promptRuntime.userPromptSubmit(ctx(), "use key $secret")
+        val promptStdin = promptRunner.requests.single().stdin
+        assertFalse(promptStdin.contains(secret))
+        assertTrue(JSONObject(promptStdin).getString("prompt").contains("***"))
     }
 
     @Test

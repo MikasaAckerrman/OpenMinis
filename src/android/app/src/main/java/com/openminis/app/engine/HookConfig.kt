@@ -39,7 +39,8 @@ data class ExecutableHook(
     val timeoutMs: Long,
     val enabled: Boolean = true,
     val statusMessage: String? = null,
-    val onError: HookOnError = HookOnError.DENY,
+    /** ZCode default is `allow`; only an explicit `deny` blocks PreToolUse. */
+    val onError: HookOnError = HookOnError.ALLOW,
 )
 
 /** [P-52] Matcher rule: wildcard, exact `a|b` alternatives, or regex. */
@@ -363,8 +364,8 @@ internal object HookConfigParser {
 
     private fun parseOnError(raw: String?, where: String): HookOnError =
         when (raw?.trim()?.lowercase()) {
-            null, "", "deny" -> HookOnError.DENY
-            "allow" -> HookOnError.ALLOW
+            null, "", "allow" -> HookOnError.ALLOW
+            "deny" -> HookOnError.DENY
             else -> fail("$where field 'onError' must be allow or deny")
         }
 

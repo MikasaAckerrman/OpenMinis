@@ -12,7 +12,7 @@ import org.json.JSONObject
  * Fail-closed boundaries:
  *  - untrusted/broken ruleset or executable hooks pending explicit trust
  *    blocks PreToolUse / PermissionRequest / UserPromptSubmit;
- *  - PreToolUse hook failures apply `onError` (default deny);
+ *  - PreToolUse hook failures apply `onError` (default allow, ZCode contract);
  *  - every hook-originated text is redacted before it reaches context/logs.
  */
 @Suppress(
@@ -194,7 +194,10 @@ class HookRuntime(
             }
         }
         if (hooks.isEmpty()) return HookEventOutcome.NONE
-        val stdin = payload.toString() + "\n"
+        // The hook process is still untrusted input: mask credentials in the
+        // serialized payload before writing it to stdin. SecretRedaction masks
+        // only secret spans with `***`, which keeps the JSON valid.
+        val stdin = HookRedaction.redact(payload.toString()) + "\n"
         val outcomes = ArrayList<HookEventOutcome>(hooks.size)
         val diagnostics = ArrayList<String>()
         for (hook in hooks) {

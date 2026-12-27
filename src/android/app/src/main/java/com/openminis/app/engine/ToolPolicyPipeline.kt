@@ -198,7 +198,8 @@ class ToolPolicyPipeline(
                 ToolErrorCode.POLICY_DENIED,
             )
         }
-        val updated = permission.updatedInput
+        val allowed = permission.permissionDecision == HookPermissionDecision.ALLOW
+        val updated = if (allowed) permission.updatedInput else null
         val effectiveCall = if (updated == null) {
             call
         } else {
@@ -212,7 +213,7 @@ class ToolPolicyPipeline(
             }
             normalized
         }
-        if (updated != null || permission.permissionDecision == HookPermissionDecision.ALLOW) {
+        if (allowed) {
             val result = execute(effectiveCall)
             return ToolPolicyOutcome.Allowed(
                 call = effectiveCall,

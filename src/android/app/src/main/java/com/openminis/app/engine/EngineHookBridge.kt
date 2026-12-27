@@ -123,6 +123,39 @@ internal suspend fun applyEngineStopHooks(
     )
 }
 
+/**
+ * [P-52] Append one round's tool results and their hook context. Hook text
+ * rides ToolOutcome.hookContexts and becomes its own [hook_context] USER
+ * message after the TOOL messages; it is never glued into tool output.
+ */
+internal fun appendRoundToolResults(
+    workingHistory: MutableList<EngineMessage>,
+    results: List<Pair<EngineToolCall, EngineAgentLoop.ToolOutcome>>,
+) {
+    for ((call, outcome) in results) {
+        workingHistory.add(
+            EngineMessage(
+                role = EngineRole.TOOL,
+                text = outcome.output,
+                toolCallId = call.id,
+                toolName = call.name,
+                // [P1-context-live-diet] A failed body must never be cleared
+                // by the in-turn microcompact.
+                toolFailed = !outcome.success,
+            ),
+        )
+    }
+    val hookContexts = results.flatMap { it.second.hookContexts }
+    if (hookContexts.isNotEmpty()) {
+        workingHistory.add(
+            EngineMessage(
+                role = EngineRole.USER,
+                text = "[hook_context] " + hookContexts.joinToString("\n"),
+            ),
+        )
+    }
+}
+
 @Suppress("ReturnCount")
 private fun mergeStopVerdict(
     legacy: HookEngine.Verdict?,

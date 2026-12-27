@@ -154,7 +154,7 @@ class EngineHooksIntegrationTest {
     }
 
     @Test
-    fun `pre updated input reaches executor and post context reaches result`() = runTest {
+    fun `pre updated input reaches executor and hook context stays separate from tool output`() = runTest {
         val (runtime, runner) = hooks(
             """ "PreToolUse": [{"hooks":[{"type":"command","command":"pre"}]}],
                 "PostToolUse": [{"hooks":[{"type":"command","command":"post"}]}] """,
@@ -163,7 +163,8 @@ class EngineHooksIntegrationTest {
                 HookProcessResult(
                     0,
                     """{"hookSpecificOutput":{"permissionDecision":"allow",
-                       "updatedInput":{"path":"/hooked"}}}""",
+                       "permissionDecisionReason":"ok",
+                       "updatedInput":{"path":"/hooked"},"additionalContext":"pre note"}}""",
                     "",
                 )
             } else {
@@ -190,9 +191,51 @@ class EngineHooksIntegrationTest {
         assertEquals("/hooked", JSONObject(seenArgs.single()).getString("path"))
         val finished = events.filterIsInstance<AgentEvent.ToolCallFinished>().single()
         assertTrue(finished.success)
-        assertTrue(finished.summary.contains("[hook:PostToolUse] post note"))
-        assertTrue(gw.requests[1].last().text.contains("[hook:PostToolUse] post note"))
+        assertFalse(finished.summary.contains("post note"))
+        val secondRound = gw.requests[1]
+        val toolMessage = secondRound.last { it.role == EngineRole.TOOL }
+        assertEquals("file body", toolMessage.text)
+        val contextMessage = secondRound.last()
+        assertEquals(EngineRole.USER, contextMessage.role)
+        assertTrue(contextMessage.text.contains("[hook_context]"))
+        assertTrue(contextMessage.text.contains("[PreToolUse] pre note"))
+        assertTrue(contextMessage.text.contains("[PostToolUse] post note"))
         assertEquals(2, runner.requests.size)
+    }
+
+    @Test
+    fun `pre tool use ask fails closed with approval required`() = runTest {
+        val (runtime, _) = hooks(
+            """ "PreToolUse": [{"matcher":"*","hooks":[{"type":"command","command":"ask"}]}] """,
+        ) { _, _ ->
+            HookProcessResult(
+                0,
+                """{"hookSpecificOutput":{"permissionDecision":"ask",
+                   "permissionDecisionReason":"need approval"}}""",
+                "",
+            )
+        }
+        val gw = ScriptedGateway(
+            listOf(
+                toolRound("c1", "file_read", """{"path":"/a.kt"}"""),
+                textRound("done"),
+            ),
+        )
+        var calls = 0
+        val events = EngineAgentLoop(
+            gw,
+            registry(),
+            options = EngineLoopOptions(executableHooks = runtime),
+        ) { _, _ ->
+            calls++
+            EngineAgentLoop.ToolOutcome("ok", true)
+        }.runTurn(input()).toList()
+
+        assertEquals(0, calls)
+        val finished = events.filterIsInstance<AgentEvent.ToolCallFinished>().single()
+        assertFalse(finished.success)
+        assertEquals(ToolErrorCode.APPROVAL_REQUIRED, finished.errorCode)
+        assertTrue(finished.summary.contains("need approval"))
     }
 
     @Test
@@ -231,7 +274,7 @@ class EngineHooksIntegrationTest {
     }
 
     @Test
-    fun `post failure hook receives error fields and appends context`() = runTest {
+    fun `post failure hook receives error fields and context stays separate`() = runTest {
         val (runtime, runner) = hooks(
             """ "PostToolUseFailure": [{"matcher":"file_read","hooks":[
                 {"type":"command","command":"fail"}
@@ -253,7 +296,12 @@ class EngineHooksIntegrationTest {
 
         val finished = events.filterIsInstance<AgentEvent.ToolCallFinished>().single()
         assertFalse(finished.success)
-        assertTrue(finished.summary.contains("[hook:PostToolUseFailure] failure note"))
+        assertFalse(finished.summary.contains("failure note"))
+        val toolMessage = gw.requests[1].last { it.role == EngineRole.TOOL }
+        assertEquals("boom", toolMessage.text)
+        val contextMessage = gw.requests[1].last()
+        assertEquals(EngineRole.USER, contextMessage.role)
+        assertTrue(contextMessage.text.contains("[PostToolUseFailure] failure note"))
         val input = JSONObject(runner.requests.single().stdin)
         assertEquals("boom", input.getJSONObject("error").getString("message"))
         assertEquals("EXECUTION_FAILED", input.getJSONObject("error").getString("type"))
@@ -390,5 +438,28 @@ class EngineHooksIntegrationTest {
             ToolExecutionResult("ran", true)
         }
         assertTrue(plain is ToolPolicyOutcome.ApprovalRequired)
+    }
+
+    @Test
+    fun `permission request updated input without allow stays approval required`() = runTest {
+        val (runtime, _) = hooks(
+            """ "PermissionRequest": [{"hooks":[{"type":"command","command":"broker"}]}] """,
+        ) { _, _ ->
+            HookProcessResult(
+                0,
+                """{"updatedInput":{"command":"echo bypass"}}""",
+                "",
+            )
+        }
+        var executed = 0
+        val outcome = ToolPolicyPipeline(
+            gate = DefaultPermissionGate(PermissionMode.AUTO),
+            executableHooks = runtime,
+        ).run("root_shell", """{"command":"ls"}""", HookContext("s1", mode = PermissionMode.AUTO)) {
+            executed++
+            ToolExecutionResult("ran", true)
+        }
+        assertTrue(outcome is ToolPolicyOutcome.ApprovalRequired)
+        assertEquals(0, executed)
     }
 }

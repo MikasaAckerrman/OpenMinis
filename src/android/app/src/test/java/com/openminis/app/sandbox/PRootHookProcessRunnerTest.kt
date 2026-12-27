@@ -6,6 +6,12 @@ import com.openminis.app.engine.HookProcessRequest
 import com.openminis.app.engine.HookProcessResult
 import com.openminis.app.engine.HookShellCommand
 import com.openminis.app.engine.HookType
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,6 +93,43 @@ class PRootHookProcessRunnerTest {
         assertTrue(result.timedOut)
         assertEquals(-1, result.exitCode)
         assertFalse(result.failed)
+    }
+
+    @Test
+    fun `cancelling the coroutine kills the hook process`() = runBlocking {
+        val pidFile = Files.createTempFile("hook-pid", ".txt").toFile()
+        pidFile.delete()
+        val job = launch(Dispatchers.IO) {
+            hostRunner().run(
+                request(
+                    command = """echo ${'$'}${'$'} > '${pidFile.absolutePath}'; exec sleep 30""",
+                    timeoutMs = 30_000L,
+                ),
+            )
+        }
+        var pid = -1L
+        val startDeadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < startDeadline) {
+            val text = pidFile.takeIf { it.exists() }?.readText()?.trim()
+            pid = text?.toLongOrNull() ?: -1L
+            if (pid > 0) break
+            delay(20)
+        }
+        assertTrue("hook process did not start", pid > 0)
+        val cancelStart = System.currentTimeMillis()
+        job.cancelAndJoin()
+        val cancelMs = System.currentTimeMillis() - cancelStart
+        assertTrue("cancellation waited ${cancelMs}ms instead of killing the hook", cancelMs < 5_000)
+        var alive = true
+        val killDeadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < killDeadline) {
+            alive = File("/proc/$pid").exists()
+            if (!alive) break
+            delay(20)
+        }
+        if (alive) runCatching { ProcessBuilder("kill", "-9", pid.toString()).start().waitFor() }
+        pidFile.delete()
+        assertFalse("hook process survived coroutine cancellation", alive)
     }
 
     @Test

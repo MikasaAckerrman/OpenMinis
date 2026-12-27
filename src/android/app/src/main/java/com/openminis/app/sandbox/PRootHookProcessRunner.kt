@@ -9,6 +9,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /**
@@ -45,11 +46,7 @@ class PRootHookProcessRunner(
         }
         val builder = ProcessBuilder(argv)
         builder.redirectErrorStream(false)
-        val environment = builder.environment()
-        environment.clear()
-        environment.putAll(baseEnvProvider())
-        environment.putAll(request.env)
-        if (prootTmpDir != null) environment["PROOT_TMP_DIR"] = prootTmpDir
+        configureEnvironment(builder, request)
         val process = try {
             builder.start()
         } catch (e: IOException) {
@@ -61,11 +58,22 @@ class PRootHookProcessRunner(
                 "cannot start hook process: ${e.message ?: "security error"}",
             )
         }
+        // A cancelled turn must not leave a hook process running until its
+        // timeout: runInterruptible interrupts the blocking wait, execute
+        // kills the process on InterruptedException, and finally reaps it.
         try {
-            execute(process, request)
+            runInterruptible { execute(process, request) }
         } finally {
             if (process.isAlive) process.destroyForcibly()
         }
+    }
+
+    private fun configureEnvironment(builder: ProcessBuilder, request: HookProcessRequest) {
+        val environment = builder.environment()
+        environment.clear()
+        environment.putAll(baseEnvProvider())
+        environment.putAll(request.env)
+        if (prootTmpDir != null) environment["PROOT_TMP_DIR"] = prootTmpDir
     }
 
     private fun execute(process: Process, request: HookProcessRequest): HookProcessResult {
@@ -94,6 +102,7 @@ class PRootHookProcessRunner(
             waitQuietly(process, FORCE_KILL_WAIT_MS)
             joinQuietly(outThread, STREAM_JOIN_MS)
             joinQuietly(errThread, STREAM_JOIN_MS)
+            joinQuietly(inThread, STDIN_JOIN_MS)
             return HookProcessResult(
                 exitCode = -1,
                 stdout = stdout.text(),

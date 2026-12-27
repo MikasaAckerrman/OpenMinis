@@ -1,5 +1,6 @@
 package com.openminis.app.engine
 
+import com.openminis.app.logging.SecretRedaction
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -311,10 +312,11 @@ class HookEngine(
         rules = emptyList()
         executable = ExecutableHooksConfig.empty()
         val ignore = options.ignoreBrokenRules
-        currentStatus = HookRulesetStatus.Broken(reason, ignore)
+        val clean = SecretRedaction.mask(reason)
+        currentStatus = HookRulesetStatus.Broken(clean, ignore)
         val level = if (ignore) EngineLogger.Level.WARNING else EngineLogger.Level.ERROR
         val mode = if (ignore) "ignored by explicit flag" else "fail-closed"
-        logger.log(level, "HookEngine", "ruleset invalid ($mode): $reason")
+        logger.log(level, "HookEngine", "ruleset invalid ($mode): $clean")
     }
 
     private fun isTrusted(digest: String): Boolean {
