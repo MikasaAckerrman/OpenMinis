@@ -595,4 +595,38 @@ class HookRuntimeTest {
         assertEquals("/bin/sh", shellRequest.shell)
         assertEquals("sh check.sh", shellRequest.command)
     }
+
+    @Test
+    fun `system message is parsed for pre tool use and permission request`() = runTest {
+        val (runtime, _) = setup(
+            """ "PreToolUse": [{"hooks":[{"type":"command","command":"pre"}]}],
+                "PermissionRequest": [{"hooks":[{"type":"command","command":"broker"}]}] """,
+        ) { _, call ->
+            if (call == 1) {
+                HookProcessResult(
+                    0,
+                    """{"systemMessage":"pre system","hookSpecificOutput":{
+                       "permissionDecision":"allow"}}""",
+                    "",
+                )
+            } else {
+                HookProcessResult(
+                    0,
+                    """{"systemMessage":"broker system","hookSpecificOutput":{
+                       "decision":{"behavior":"allow"}}}""",
+                    "",
+                )
+            }
+        }
+        val pre = runtime.preToolUse(ctx(), "file_read", "c1", """{"path":"/a"}""")
+        assertEquals("pre system", pre.systemMessage)
+        val permission = runtime.permissionRequest(
+            ctx(),
+            "approval required",
+            "req-1",
+            "root_shell",
+            """{"command":"ls"}""",
+        )
+        assertEquals("broker system", permission.systemMessage)
+    }
 }

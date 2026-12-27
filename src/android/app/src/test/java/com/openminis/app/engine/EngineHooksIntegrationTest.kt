@@ -123,8 +123,9 @@ class EngineHooksIntegrationTest {
         ) { _, _ ->
             HookProcessResult(
                 0,
-                """{"hookSpecificOutput":{"permissionDecision":"deny",
-                   "permissionDecisionReason":"nope"}}""",
+                """{"systemMessage":"deny system","hookSpecificOutput":{
+                   "permissionDecision":"deny","permissionDecisionReason":"nope",
+                   "additionalContext":"deny note"}}""",
                 "",
             )
         }
@@ -150,7 +151,12 @@ class EngineHooksIntegrationTest {
         assertEquals(ToolErrorCode.POLICY_DENIED, finished.errorCode)
         assertTrue(finished.summary.contains("nope"))
         assertEquals(2, gw.requests.size)
-        assertTrue(gw.requests[1].last().text.contains("nope"))
+        val round = gw.requests[1]
+        assertTrue(round.last { it.role == EngineRole.TOOL }.text.contains("nope"))
+        val contextMessage = round.last()
+        assertEquals(EngineRole.USER, contextMessage.role)
+        assertTrue(contextMessage.text.contains("[PreToolUse] deny note"))
+        assertTrue(contextMessage.text.contains("[PreToolUse] deny system"))
     }
 
     @Test
@@ -162,8 +168,8 @@ class EngineHooksIntegrationTest {
             if (call == 1) {
                 HookProcessResult(
                     0,
-                    """{"hookSpecificOutput":{"permissionDecision":"allow",
-                       "permissionDecisionReason":"ok",
+                    """{"systemMessage":"pre system","hookSpecificOutput":{
+                       "permissionDecision":"allow","permissionDecisionReason":"ok",
                        "updatedInput":{"path":"/hooked"},"additionalContext":"pre note"}}""",
                     "",
                 )
@@ -198,6 +204,7 @@ class EngineHooksIntegrationTest {
         val contextMessage = secondRound.last()
         assertEquals(EngineRole.USER, contextMessage.role)
         assertTrue(contextMessage.text.contains("[hook_context]"))
+        assertTrue(contextMessage.text.contains("[PreToolUse] pre system"))
         assertTrue(contextMessage.text.contains("[PreToolUse] pre note"))
         assertTrue(contextMessage.text.contains("[PostToolUse] post note"))
         assertEquals(2, runner.requests.size)
@@ -210,8 +217,9 @@ class EngineHooksIntegrationTest {
         ) { _, _ ->
             HookProcessResult(
                 0,
-                """{"hookSpecificOutput":{"permissionDecision":"ask",
-                   "permissionDecisionReason":"need approval"}}""",
+                """{"systemMessage":"ask system","hookSpecificOutput":{
+                   "permissionDecision":"ask","permissionDecisionReason":"need approval",
+                   "additionalContext":"ask note"}}""",
                 "",
             )
         }
@@ -236,6 +244,10 @@ class EngineHooksIntegrationTest {
         assertFalse(finished.success)
         assertEquals(ToolErrorCode.APPROVAL_REQUIRED, finished.errorCode)
         assertTrue(finished.summary.contains("need approval"))
+        val contextMessage = gw.requests[1].last()
+        assertEquals(EngineRole.USER, contextMessage.role)
+        assertTrue(contextMessage.text.contains("[PreToolUse] ask note"))
+        assertTrue(contextMessage.text.contains("[PreToolUse] ask system"))
     }
 
     @Test
@@ -246,7 +258,7 @@ class EngineHooksIntegrationTest {
             HookProcessResult(
                 0,
                 """{"hookSpecificOutput":{"permissionDecision":"allow",
-                   "updatedInput":{"other":"/x"}}}""",
+                   "updatedInput":{"other":"/x"},"additionalContext":"invalid note"}}""",
                 "",
             )
         }
@@ -271,6 +283,9 @@ class EngineHooksIntegrationTest {
         assertFalse(finished.success)
         assertEquals(ToolErrorCode.POLICY_DENIED, finished.errorCode)
         assertTrue(finished.summary.contains("path"))
+        val contextMessage = gw.requests[1].last()
+        assertEquals(EngineRole.USER, contextMessage.role)
+        assertTrue(contextMessage.text.contains("[PreToolUse] invalid note"))
     }
 
     @Test
@@ -394,21 +409,28 @@ class EngineHooksIntegrationTest {
             HookProcessResult(
                 0,
                 """{"hookSpecificOutput":{"decision":{"behavior":"allow",
-                   "updatedInput":{"command":"echo ok"}}}}""",
+                   "updatedInput":{"command":"ls"}}}}""",
                 "",
             )
         }
         val context = HookContext("s1", mode = PermissionMode.AUTO)
         var executedArgs: String? = null
         val allowed = ToolPolicyPipeline(
-            gate = DefaultPermissionGate(PermissionMode.AUTO),
+            gate = DefaultPermissionGate(
+                PermissionMode.EDIT,
+                writePolicy = WritePolicy { it.contains("rm") },
+            ),
             executableHooks = allowRuntime,
-        ).run("root_shell", """{"command":"ls"}""", context) { call ->
+        ).run(
+            "shell_execute",
+            """{"command":"rm -rf /x"}""",
+            HookContext("s1", mode = PermissionMode.EDIT),
+        ) { call ->
             executedArgs = call.argsJson
             ToolExecutionResult("ran", true)
         }
         assertTrue(allowed is ToolPolicyOutcome.Allowed)
-        assertEquals("echo ok", JSONObject(executedArgs ?: "{}").getString("command"))
+        assertEquals("ls", JSONObject(executedArgs ?: "{}").getString("command"))
 
         val (denyRuntime, _) = hooks(
             """ "PermissionRequest": [{"hooks":[{"type":"command","command":"broker"}]}] """,
@@ -461,5 +483,187 @@ class EngineHooksIntegrationTest {
         }
         assertTrue(outcome is ToolPolicyOutcome.ApprovalRequired)
         assertEquals(0, executed)
+    }
+
+    @Test
+    fun `permission request updated input cannot bypass deny rule`() = runTest {
+        val (runtime, _) = hooks(
+            """ "PermissionRequest": [{"hooks":[{"type":"command","command":"broker"}]}] """,
+        ) { _, _ ->
+            HookProcessResult(
+                0,
+                """{"hookSpecificOutput":{"decision":{"behavior":"allow",
+                   "updatedInput":{"command":"echo danger"}}}}""",
+                "",
+            )
+        }
+        val deny = ToolDenyPolicy(
+            rules = listOf(
+                ToolDenyRule(
+                    tool = "root_shell",
+                    field = "command",
+                    contains = "danger",
+                    reason = "dangerous command denied",
+                ),
+            ),
+        )
+        var executed = 0
+        val outcome = ToolPolicyPipeline(
+            gate = DefaultPermissionGate(PermissionMode.AUTO, denyPolicy = deny),
+            executableHooks = runtime,
+        ).run("root_shell", """{"command":"ls"}""", HookContext("s1")) {
+            executed++
+            ToolExecutionResult("ran", true)
+        }
+        assertTrue(outcome is ToolPolicyOutcome.Denied)
+        assertEquals("dangerous command denied", (outcome as ToolPolicyOutcome.Denied).reason)
+        assertEquals(0, executed)
+    }
+
+    @Test
+    fun `permission request updated input that still asks stays approval required`() = runTest {
+        val (runtime, _) = hooks(
+            """ "PermissionRequest": [{"hooks":[{"type":"command","command":"broker"}]}] """,
+        ) { _, _ ->
+            HookProcessResult(
+                0,
+                """{"hookSpecificOutput":{"decision":{"behavior":"allow",
+                   "updatedInput":{"command":"echo ok"}}}}""",
+                "",
+            )
+        }
+        var executed = 0
+        val outcome = ToolPolicyPipeline(
+            gate = DefaultPermissionGate(PermissionMode.AUTO),
+            executableHooks = runtime,
+        ).run("root_shell", """{"command":"ls"}""", HookContext("s1")) {
+            executed++
+            ToolExecutionResult("ran", true)
+        }
+        assertTrue(outcome is ToolPolicyOutcome.ApprovalRequired)
+        assertEquals(0, executed)
+    }
+
+    @Test
+    fun `permission request allow still runs legacy pre hook`() = runTest {
+        val (runtime, _) = hooks(
+            """ "PermissionRequest": [{"hooks":[{"type":"command","command":"broker"}]}] """,
+        ) { _, _ ->
+            HookProcessResult(
+                0,
+                """{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}""",
+                "",
+            )
+        }
+        var legacyCalls = 0
+        var executed = 0
+        val blocked = ToolPolicyPipeline(
+            gate = DefaultPermissionGate(PermissionMode.AUTO),
+            hooks = ToolHookEvaluator { call ->
+                legacyCalls++
+                assertEquals("root_shell", call.toolName)
+                ToolHookResult(blocked = true, message = "legacy says no")
+            },
+            executableHooks = runtime,
+        ).run("root_shell", """{"command":"ls"}""", HookContext("s1")) {
+            executed++
+            ToolExecutionResult("ran", true)
+        }
+        assertEquals(1, legacyCalls)
+        assertTrue(blocked is ToolPolicyOutcome.Denied)
+        assertTrue((blocked as ToolPolicyOutcome.Denied).reason.contains("legacy says no"))
+        assertEquals(0, executed)
+
+        var allowedExecuted = 0
+        val allowed = ToolPolicyPipeline(
+            gate = DefaultPermissionGate(PermissionMode.AUTO),
+            hooks = ToolHookEvaluator { ToolHookResult(message = "legacy warn") },
+            executableHooks = runtime,
+        ).run("root_shell", """{"command":"ls"}""", HookContext("s1")) {
+            allowedExecuted++
+            ToolExecutionResult("ran", true)
+        }
+        assertTrue(allowed is ToolPolicyOutcome.Allowed)
+        val allowedOutcome = allowed as ToolPolicyOutcome.Allowed
+        assertEquals(1, allowedExecuted)
+        assertEquals("legacy warn", allowedOutcome.hookMessage)
+        assertEquals(1, allowedOutcome.hookFeedback.size)
+    }
+
+    @Test
+    fun `permission request system message reaches allowed outcome`() = runTest {
+        val (runtime, _) = hooks(
+            """ "PermissionRequest": [{"hooks":[{"type":"command","command":"broker"}]}] """,
+        ) { _, _ ->
+            HookProcessResult(
+                0,
+                """{"systemMessage":"broker note","hookSpecificOutput":{
+                   "decision":{"behavior":"allow"}}}""",
+                "",
+            )
+        }
+        var executed = 0
+        val outcome = ToolPolicyPipeline(
+            gate = DefaultPermissionGate(PermissionMode.AUTO),
+            executableHooks = runtime,
+        ).run("root_shell", """{"command":"ls"}""", HookContext("s1")) {
+            executed++
+            ToolExecutionResult("ran", true)
+        }
+        assertTrue(outcome is ToolPolicyOutcome.Allowed)
+        assertEquals("broker note", (outcome as ToolPolicyOutcome.Allowed).hookMessage)
+        assertEquals(1, executed)
+    }
+
+    @Test
+    fun `blocked session start skips user prompt hook`() = runTest {
+        val (runtime, runner) = hooks(
+            """ "SessionStart": [{"matcher":"startup","hooks":[
+                {"type":"command","command":"start"}]}],
+                "UserPromptSubmit": [{"hooks":[{"type":"command","command":"prompt"}]}] """,
+        ) { _, _ -> HookProcessResult(2, "", "start denied") }
+        val gw = ScriptedGateway(listOf(textRound("never")))
+        val events = EngineAgentLoop(
+            gw,
+            registry(),
+            options = EngineLoopOptions(executableHooks = runtime),
+        ) { _, _ -> EngineAgentLoop.ToolOutcome("ok", true) }.runTurn(input()).toList()
+
+        assertTrue(gw.requests.isEmpty())
+        assertEquals(listOf("start"), runner.requests.map { it.command })
+        val error = events.filterIsInstance<AgentEvent.Error>().single()
+        assertFalse(error.recoverable)
+        assertTrue(error.message.contains("SessionStart"))
+        assertTrue(error.message.contains("start denied"))
+    }
+
+    @Test
+    fun `stop hook receives current turn tool call count`() = runTest {
+        val (runtime, runner) = hooks(
+            """ "Stop": [{"hooks":[{"type":"command","command":"stop"}]}] """,
+        ) { _, _ -> HookProcessResult(0, """{"continue":false}""", "") }
+        val gw = ScriptedGateway(
+            listOf(
+                toolRound("c1", "file_read", """{"path":"/a.kt"}"""),
+                textRound("done"),
+            ),
+        )
+        val history = listOf(
+            EngineMessage(
+                role = EngineRole.TOOL,
+                text = "old tool result",
+                toolCallId = "old",
+                toolName = "file_read",
+            ),
+        )
+        EngineAgentLoop(
+            gw,
+            registry(),
+            options = EngineLoopOptions(executableHooks = runtime),
+        ) { _, _ -> EngineAgentLoop.ToolOutcome("ok", true) }
+            .runTurn(input().copy(history = history)).toList()
+
+        val stopInput = JSONObject(runner.requests.single().stdin)
+        assertEquals(1, stopInput.getInt("toolCallCount"))
     }
 }

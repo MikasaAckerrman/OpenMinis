@@ -95,18 +95,18 @@ snake_case aliases (`hookEventName`/`hook_event_name`, `sessionId`/
 
 | Event | Event-specific input | Where wired / effect |
 |---|---|---|
-| `SessionStart` | `source` (`startup`/`resume`; matcher value), `model` | `EngineAgentLoop.runTurn` via `EngineHookBridge`: fires once per session per runtime (source `startup` for empty history, else `resume`); `additionalContext` becomes a `[hook_context]` USER message before the first model request; `continue:false`/exit 2 blocks the turn |
+| `SessionStart` | `source` (`startup`/`resume`; matcher value), `model` | `EngineAgentLoop.runTurn` via `EngineHookBridge`: fires once per session per runtime (source `startup` for empty history, else `resume`); `additionalContext` becomes a `[hook_context]` USER message before the first model request; `continue:false`/exit 2 blocks the turn **before** `UserPromptSubmit` runs |
 | `UserPromptSubmit` | `prompt`, `attachmentsSummary?` | `EngineAgentLoop.runTurn` before the first model request; `additionalContext` joins the `[hook_context]` message; `continue:false`/`decision:block`/exit 2 aborts the turn with `AgentEvent.Error(recoverable=false)` and no model request |
-| `PreToolUse` | `toolName`, `toolCallId`, `toolInput`, `riskLevel`, `sideEffectScope` | `EngineToolDispatcher` inside the tool gate before `toolExecutor`; `permissionDecision` `allow`/`ask`/`deny`, `updatedInput` re-normalized + re-preflighted, `additionalContext` sent separately; deny/exit 2/failure-`deny` blocks with `POLICY_DENIED` without executing; `ask` fails closed with `APPROVAL_REQUIRED` because the engine has no approval broker and must not execute silently |
-| `PermissionRequest` | `reason`, `requestId`, `toolName`, `toolInput`, `riskLevel`, `sideEffectScope`, `permissionSuggestions` | `ToolPolicyPipeline.run` on `GateDecision.Ask`: `decision:{behavior:allow|deny}` / `continue:false` / exit 2 → allow (execute, with `updatedInput`) or deny; an `updatedInput` without an `allow` decision stays `ApprovalRequired`; `HookRuntime.permissionRequest` is the public API for the parked UI broker |
+| `PreToolUse` | `toolName`, `toolCallId`, `toolInput`, `riskLevel`, `sideEffectScope` | `EngineToolDispatcher` inside the tool gate before `toolExecutor`; `permissionDecision` `allow`/`ask`/`deny`, `updatedInput` re-normalized + re-preflighted, `additionalContext`/`systemMessage` sent separately; deny/exit 2/failure-`deny` blocks with `POLICY_DENIED` without executing; `ask` fails closed with `APPROVAL_REQUIRED` because the engine has no approval broker and must not execute silently |
+| `PermissionRequest` | `reason`, `requestId`, `toolName`, `toolInput`, `riskLevel`, `sideEffectScope`, `permissionSuggestions` | `ToolPolicyPipeline.run` on `GateDecision.Ask`: `decision:{behavior:allow|deny}` / `continue:false` / exit 2 → deny or allow; an `updatedInput` without an `allow` decision stays `ApprovalRequired`. An allowed `updatedInput` is re-normalized and re-checked through deny rules and `checkMode`: deny → `POLICY_DENIED`, still-ask → `ApprovalRequired`, allow → executes; the legacy `ToolHookEvaluator` still runs before execution and can block/carry feedback. `systemMessage`/`additionalContext` reach `Allowed.hookMessage`/`hookFeedback` |
 | `PostToolUse` | `toolName`, `toolCallId`, `toolInput`, `toolResponse`, `toolResultPreview`, `artifactRefs` | `EngineToolDispatcher` after a successful executor outcome; `additionalContext`/`systemMessage` go to the separate `[hook_context]` message after tool results; exit 2/`continue:false` adds a `hook blocked:` warning there (cannot un-run the tool); tool output is never modified |
 | `PostToolUseFailure` | same tool fields + `error:{message,type}`, `isInterrupt` | `EngineToolDispatcher` after a failed outcome; `additionalContext` goes to the separate `[hook_context]` message; `isInterrupt=true` for `INTERRUPTED` |
-| `Stop` | `responsePreview`, `responseText`, `stopHookActive`, `toolCallCount` | `EngineHookBridge` at natural finish, merged with legacy STOP rules under `MAX_STOP_CONTINUATIONS=3`; `continue:true` or `decision:block` or exit 2 requests continuation (feedback required: `additionalContext` → `systemMessage` → `reason`; empty feedback is ignored with a diagnostic); `stopHookActive` is true on continuations |
+| `Stop` | `responsePreview`, `responseText`, `stopHookActive`, `toolCallCount` | `EngineHookBridge` at natural finish, merged with legacy STOP rules under `MAX_STOP_CONTINUATIONS=3`; `toolCallCount` counts tool calls executed in the current turn only; `continue:true` or `decision:block` or exit 2 requests continuation (feedback required: `additionalContext` → `systemMessage` → `reason`; empty feedback is ignored with a diagnostic); `stopHookActive` is true on continuations |
 
 `SessionStart`/`UserPromptSubmit` `additionalContext` is capped at 10 000
-chars per item. A `PermissionRequest` allow/modify from the hook means the
-engine pipeline executes; on the current production UI path `ChatViewModel`
-still owns the actual approval dialog (see §7).
+chars per item. A `PermissionRequest` allow/`updatedInput` executes only
+when the re-evaluated call passes deny/mode checks; on the current production
+UI path `ChatViewModel` still owns the actual approval dialog (see §7).
 
 ## 3. Stdout, exit codes, merging
 
@@ -121,7 +121,11 @@ still owns the actual approval dialog (see §7).
     to allow/deny,
   - `PermissionRequest`: `hookSpecificOutput.decision` (or top-level
     `decision`) = `{"behavior":"allow"|"deny","updatedInput?":…,
-    "message?":…}`,
+    "message?":…}`; only `behavior`, `message` and `updatedInput` are
+    interpreted (`permissionUpdates`/`updatedPermissions`/`interrupt` are
+    accepted and ignored — see §7),
+  - `systemMessage` is forwarded for `PreToolUse`/`PermissionRequest` too
+    (via `HookEventOutcome.systemMessage`), not only blocking/Stop events,
   - `Stop`: `continue:true`, `decision:"block"`, or exit 2 asks for
     continuation; feedback comes from `additionalContext`/`systemMessage`/
     `reason`,
@@ -212,7 +216,7 @@ still owns the actual approval dialog (see §7).
   timeout/async/shell/args fail-closed, `onError` default allow/explicit deny,
   disabled config needs no trust, explicit trust + fail-closed change,
   persistent trust store across engines, pinned digest, allow-any.
-- `engine/HookRuntimeTest` (18): SessionStart protocol/once-per-runtime/
+- `engine/HookRuntimeTest` (19): SessionStart protocol/once-per-runtime/
   forgetSession, UserPromptSubmit exit 2 and `continue:false`, PreToolUse
   allow/ask/deny/updatedInput/additionalContext/exit 2/onError/timeout/
   invalid JSON/plain stdout/nonzero-exit/matcher alternatives+regex/merge
@@ -220,17 +224,23 @@ still owns the actual approval dialog (see §7).
   PostToolUseFailure event fields, Stop continuation/empty-feedback/decision
   block/exit 2, disabled/untrusted/pending/broken fail-closed, redaction of
   stdin/stderr/output/diagnostics, timeout/maxOutput/env/cwd/stdin/command-
-  shell request shape.
-- `engine/EngineHooksIntegrationTest` (10): PreToolUse deny prevents executor
-  and reports `POLICY_DENIED`; updatedInput reaches the executor and Pre/Post
-  hook context travels in a separate `[hook_context]` message (never in tool
-  output); PreToolUse `ask` fails closed with `APPROVAL_REQUIRED`; invalid
-  updatedInput is rejected before the executor; PostToolUseFailure receives
-  error fields and separate context; UserPromptSubmit block fails before any
-  model request; SessionStart context appears once; Stop hook continues with
-  feedback and sets `stopHookActive`; ToolPolicyPipeline PermissionRequest
-  allow/modify, deny and no-hook `ApprovalRequired`; updatedInput without an
-  allow decision stays `ApprovalRequired`.
+  shell request shape, `systemMessage` parsing for PreToolUse and
+  PermissionRequest.
+- `engine/EngineHooksIntegrationTest` (16): PreToolUse deny (with separate
+  context) prevents executor and reports `POLICY_DENIED`; updatedInput reaches
+  the executor and Pre/Post hook context (including `systemMessage`) travels
+  in a separate `[hook_context]` message (never in tool output); PreToolUse
+  `ask` fails closed with `APPROVAL_REQUIRED` and keeps context; invalid
+  updatedInput is rejected before the executor and keeps context;
+  PostToolUseFailure receives error fields and separate context;
+  UserPromptSubmit block fails before any model request; SessionStart context
+  appears once; a blocking SessionStart skips UserPromptSubmit; Stop hook
+  continues with feedback, sets `stopHookActive` and receives the current
+  turn's `toolCallCount` only; ToolPolicyPipeline PermissionRequest allow,
+  deny, no-hook `ApprovalRequired`, allow+modified execution, updatedInput
+  re-check (deny rule and still-ask fail closed), legacy hook block/feedback
+  after allow, `systemMessage` reaching `Allowed.hookMessage`, and
+  updatedInput without an allow decision staying `ApprovalRequired`.
 - `sandbox/PRootHookProcessRunnerTest` (11): stdin/stdout round-trip, process
   argv quoting with embedded quotes, session env, timeout kill, coroutine
   cancellation kill, `maxOutputBytes` cap, not-ready fail-closed, build
@@ -255,6 +265,11 @@ still owns the actual approval dialog (see §7).
   `[НП]`.
 - `transcript_path` is not emitted (Minis has no JSONL transcript); hooks
   receive the event payload and `responseText` instead.
+- `PermissionRequest` `permissionUpdates`/`updatedPermissions` (project rule
+  persistence) and deny `interrupt` are not implemented/propagated in P-52:
+  the parser accepts them without failing but ignores them; there is no
+  permission-rules persistence or interrupt channel in the parked UI broker
+  (`[НП]`).
 - `async` hooks, plugin hooks and project-level config discovery beyond the
   single rootfs `hooks.json` are not implemented.
 - `WORKER-ERRORS.md` №9/№10 (and P-48 observations №13–№16) are outside

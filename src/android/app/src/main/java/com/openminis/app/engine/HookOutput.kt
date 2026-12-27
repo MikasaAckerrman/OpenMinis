@@ -57,10 +57,12 @@ internal object HookOutputParser {
         val systemMessage = redact(optionalString(root, "systemMessage", "output"))
         val decision = root.opt("decision").takeIf { it != JSONObject.NULL }
         return when (event) {
-            HookEvent.PRE_TOOL_USE ->
-                parsePreToolUse(root, specific, keepGoing, decision, reason, context, diagnostics)
-            HookEvent.PERMISSION_REQUEST ->
-                parsePermissionRequest(root, specific, keepGoing, decision, reason, context, diagnostics)
+            HookEvent.PRE_TOOL_USE -> parsePreToolUse(
+                root, specific, keepGoing, decision, reason, systemMessage, context, diagnostics,
+            )
+            HookEvent.PERMISSION_REQUEST -> parsePermissionRequest(
+                root, specific, keepGoing, decision, reason, systemMessage, context, diagnostics,
+            )
             HookEvent.USER_PROMPT_SUBMIT ->
                 parseBlockingEvent(keepGoing, decision, reason, context, systemMessage, diagnostics)
             HookEvent.STOP ->
@@ -79,6 +81,7 @@ internal object HookOutputParser {
         keepGoing: Boolean?,
         decision: Any?,
         reason: String?,
+        systemMessage: String?,
         context: List<String>,
         diagnostics: MutableList<String>,
     ): ParsedHookOutput {
@@ -121,6 +124,7 @@ internal object HookOutputParser {
             permissionDecision = permission,
             updatedInput = updated,
             additionalContext = context,
+            systemMessage = systemMessage,
             diagnostics = diagnostics.toList(),
         )
         return ParsedHookOutput(outcome, null, diagnostics)
@@ -132,6 +136,7 @@ internal object HookOutputParser {
         keepGoing: Boolean?,
         decision: Any?,
         reason: String?,
+        systemMessage: String?,
         context: List<String>,
         diagnostics: MutableList<String>,
     ): ParsedHookOutput {
@@ -151,6 +156,7 @@ internal object HookOutputParser {
             permissionDecision = permission,
             updatedInput = updated,
             additionalContext = context,
+            systemMessage = systemMessage,
             diagnostics = diagnostics.toList(),
         )
         return ParsedHookOutput(outcome, null, diagnostics)

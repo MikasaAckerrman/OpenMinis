@@ -133,6 +133,8 @@ class EngineAgentLoop(
         var outputExtensionCount = 0
         // [P-32] Stop-hook continuations spent on this turn (max 3).
         var stopContinuationCount = 0
+        // [P-52 R6] Tool calls executed in this turn (Stop hook input).
+        var turnToolCallCount = 0
         // [Pressure] Context fullness per round: the provider's last measured
         // input tokens + an estimate of what the turn appended since. Log-only
         // (TurnPressure), nothing here reads it.
@@ -706,6 +708,7 @@ class EngineAgentLoop(
                     turnReasoning = turnReasoning.toString(),
                     turnReasoningBlocks = turnReasoningBlocks.toList(),
                     stopContinuationCount = stopContinuationCount,
+                    toolCallCount = turnToolCallCount,
                     turnId = turnId,
                     model = gateway.diagnosticModelId,
                 )
@@ -759,6 +762,7 @@ class EngineAgentLoop(
                 ),
             )
             appendRoundToolResults(workingHistory, results)
+            turnToolCallCount += pendingCalls.size
             // [T-engine-queue-interrupt] iOS d14174d3 parity — the engine
             // edition. User report (vc114/115): on the legacy path a queued
             // message starts working the MOMENT a tool closes (the loop

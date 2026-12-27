@@ -10,6 +10,7 @@ import com.openminis.app.data.model.ReasoningBlock
  *    STOP rules with executable Stop hooks under the shared 3× cap.
  */
 
+@Suppress("ReturnCount")
 internal suspend fun applyEngineTurnStartHooks(
     hooks: HookRuntime,
     input: TurnInput,
@@ -26,6 +27,8 @@ internal suspend fun applyEngineTurnStartHooks(
     )
     val source = if (input.history.isEmpty()) "startup" else "resume"
     val start = hooks.sessionStart(context, source = source)
+    // [P-52 R5] A blocking SessionStart aborts before UserPromptSubmit runs.
+    if (start.blocked) return blockedTurn("SessionStart", start)
     val submit = hooks.userPromptSubmit(context, input.userText)
     val contexts = ArrayList<String>()
     contexts.addAll(start.additionalContext)
@@ -40,17 +43,15 @@ internal suspend fun applyEngineTurnStartHooks(
             ),
         )
     }
-    val blocked = when {
-        submit.blocked -> "UserPromptSubmit" to submit
-        start.blocked -> "SessionStart" to start
-        else -> null
-    } ?: return null
-    val reason = blocked.second.reason ?: "blocked by hook"
-    return AgentEvent.Error(
-        message = "${blocked.first} hook blocked this turn: $reason",
+    if (submit.blocked) return blockedTurn("UserPromptSubmit", submit)
+    return null
+}
+
+private fun blockedTurn(event: String, outcome: HookEventOutcome): AgentEvent.Error =
+    AgentEvent.Error(
+        message = "$event hook blocked this turn: ${outcome.reason ?: "blocked by hook"}",
         recoverable = false,
     )
-}
 
 internal data class StopHookOutcome(
     val continueTurn: Boolean,
@@ -67,6 +68,8 @@ internal suspend fun applyEngineStopHooks(
     turnReasoning: String,
     turnReasoningBlocks: List<ReasoningBlock>,
     stopContinuationCount: Int,
+    /** [P-52 R6] Tool calls executed in the current turn only. */
+    toolCallCount: Int,
     turnId: String,
     model: String?,
 ): StopHookOutcome {
@@ -86,7 +89,7 @@ internal suspend fun applyEngineStopHooks(
         context = context,
         responseText = turnText,
         stopHookActive = stopContinuationCount > 0,
-        toolCallCount = workingHistory.count { it.role == EngineRole.TOOL },
+        toolCallCount = toolCallCount,
     )
     val verdict = mergeStopVerdict(legacy, executable)
     val decision = StopHookPolicy.decide(verdict, stopContinuationCount)

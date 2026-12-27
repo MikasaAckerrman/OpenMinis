@@ -199,34 +199,83 @@ class ToolPolicyPipeline(
             )
         }
         val allowed = permission.permissionDecision == HookPermissionDecision.ALLOW
-        val updated = if (allowed) permission.updatedInput else null
-        val effectiveCall = if (updated == null) {
-            call
-        } else {
-            val normalized = gate.normalize(call.toolName, updated)
-            if (!normalized.valid) {
-                return ToolPolicyOutcome.Denied(
+        if (!allowed) {
+            return ToolPolicyOutcome.ApprovalRequired(
+                call,
+                "Approval required for '${call.toolName}'.",
+            )
+        }
+        val effectiveCall = when (val updated = permission.updatedInput) {
+            null -> call
+            else -> when (val checked = recheckUpdated(call, updated)) {
+                is UpdatedCheck.Rejected -> return checked.outcome
+                is UpdatedCheck.Allowed -> checked.call
+            }
+        }
+        // [P-52 R2] The legacy hooks still gate an approved call before it runs.
+        val hook = hooks.evaluate(effectiveCall)
+        if (hook?.blocked == true) {
+            return ToolPolicyOutcome.Denied(
+                effectiveCall,
+                "Blocked by user hook: ${hook.message ?: "no reason given"}",
+                ToolErrorCode.POLICY_DENIED,
+            )
+        }
+        val result = execute(effectiveCall)
+        return ToolPolicyOutcome.Allowed(
+            call = effectiveCall,
+            result = result,
+            hookMessage = hookMessages(permission.systemMessage, hook?.message),
+            hookFeedback = permissionFeedback(permission) + feedbackOf(hook),
+        )
+    }
+
+    private sealed interface UpdatedCheck {
+        data class Allowed(val call: NormalizedToolCall) : UpdatedCheck
+        data class Rejected(val outcome: ToolPolicyOutcome) : UpdatedCheck
+    }
+
+    /**
+     * [P-52 R1] A PermissionRequest hook may rewrite the input; the rewrite
+     * is re-evaluated through deny and mode/approval so it cannot bypass a
+     * deny rule or silently turn a still-required approval into execution.
+     */
+    @Suppress("ReturnCount")
+    private fun recheckUpdated(call: NormalizedToolCall, updated: String): UpdatedCheck {
+        val normalized = gate.normalize(call.toolName, updated)
+        if (!normalized.valid) {
+            return UpdatedCheck.Rejected(
+                ToolPolicyOutcome.Denied(
                     call,
                     normalized.error ?: "Invalid PermissionRequest updatedInput",
                     ToolErrorCode.INVALID_ARGUMENTS,
-                )
-            }
-            normalized
-        }
-        if (allowed) {
-            val result = execute(effectiveCall)
-            return ToolPolicyOutcome.Allowed(
-                call = effectiveCall,
-                result = result,
-                hookMessage = permission.systemMessage,
-                hookFeedback = permissionFeedback(permission),
+                ),
             )
         }
-        return ToolPolicyOutcome.ApprovalRequired(
-            call,
-            "Approval required for '${call.toolName}'.",
-        )
+        gate.denyReason(normalized)?.let { reason ->
+            return UpdatedCheck.Rejected(
+                ToolPolicyOutcome.Denied(normalized, reason, ToolErrorCode.POLICY_DENIED),
+            )
+        }
+        return when (val recheck = gate.checkMode(normalized)) {
+            is GateDecision.Deny -> UpdatedCheck.Rejected(
+                ToolPolicyOutcome.Denied(normalized, recheck.reason, ToolErrorCode.POLICY_DENIED),
+            )
+            GateDecision.Ask -> UpdatedCheck.Rejected(
+                ToolPolicyOutcome.ApprovalRequired(
+                    normalized,
+                    "Approval required for '${normalized.toolName}' after updatedInput.",
+                ),
+            )
+            GateDecision.Allow -> UpdatedCheck.Allowed(normalized)
+        }
     }
+
+    private fun hookMessages(permission: String?, legacy: String?): String? =
+        listOfNotNull(
+            permission?.takeIf { it.isNotBlank() },
+            legacy?.takeIf { it.isNotBlank() },
+        ).joinToString("\n").ifEmpty { null }
 
     private fun permissionFeedback(outcome: HookEventOutcome): List<HookFeedbackAttachment> {
         if (outcome.additionalContext.isEmpty()) return emptyList()

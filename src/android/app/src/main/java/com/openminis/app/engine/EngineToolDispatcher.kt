@@ -96,7 +96,8 @@ internal class EngineToolDispatcher(
             val outcome = gate.withPermit {
                 val pre = runPreToolUse(effective)
                 if (pre.blockedReason != null) {
-                    blockedOutcome(pre.blockedReason, pre.errorCode)
+                    val blocked = blockedOutcome(pre.blockedReason, pre.errorCode)
+                    if (pre.contexts.isEmpty()) blocked else blocked.copy(hookContexts = pre.contexts)
                 } else {
                     val hooked = pre.call
                     runtime.recordIntent(preparedIntent(hooked, sideEffect))
@@ -131,10 +132,16 @@ internal class EngineToolDispatcher(
     private suspend fun runPreToolUse(call: EngineToolCall): PreHook {
         val ctx = hookContext ?: return PreHook(call)
         val outcome = hooks.preToolUse(ctx, call.name, call.id, call.argsJson)
+        // [P-52 R4] Hook context is kept on every exit path: deny, ask and
+        // invalid updatedInput still surface additionalContext/systemMessage.
+        val contexts = ArrayList<String>()
+        outcome.systemMessage?.let { contexts.add("[PreToolUse] $it") }
+        outcome.additionalContext.forEach { contexts.add("[PreToolUse] $it") }
         if (outcome.denied) {
             return PreHook(
                 call,
                 blockedReason = outcome.reason ?: "Blocked by PreToolUse hook",
+                contexts = contexts,
             )
         }
         if (outcome.permissionDecision == HookPermissionDecision.ASK) {
@@ -145,6 +152,7 @@ internal class EngineToolDispatcher(
                 blockedReason = "Approval required by PreToolUse hook: " +
                     (outcome.reason ?: "hook requested approval"),
                 errorCode = ToolErrorCode.APPROVAL_REQUIRED,
+                contexts = contexts,
             )
         }
         var effective = call
@@ -157,13 +165,11 @@ internal class EngineToolDispatcher(
                     call,
                     blockedReason = checked.outcome?.output
                         ?: "PreToolUse hook updatedInput is invalid",
+                    contexts = contexts,
                 )
             }
             effective = checkedCall
         }
-        val contexts = ArrayList<String>()
-        outcome.systemMessage?.let { contexts.add("[PreToolUse] $it") }
-        outcome.additionalContext.forEach { contexts.add("[PreToolUse] $it") }
         return PreHook(effective, contexts = contexts)
     }
 
