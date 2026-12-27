@@ -118,7 +118,7 @@ agent command roots listed in
 | `goose` | `.config/goose/commands` | `.goose/commands` |
 | `qwenCode` | `.qwen/commands` | `.qwen/commands` |
 | `qode` | `.qoder/commands` | `.qoder/commands` |
-| `qodeCn` | `.qoder-cn/commands` | `.qoder/commands` |
+| `qodeCn` | `.qoder-cn/commands` | `.qoder/commands` (deduplicated, see below) |
 | `windsurf` | `.codeium/windsurf/commands` | `.windsurf/commands` |
 | `trae` | `.trae/commands` | `.trae/commands` |
 | `kiroCli` | `.kiro/commands` | `.kiro/commands` |
@@ -128,15 +128,24 @@ agent command roots listed in
 - Targets: Global (user) imports go to `<rootfs>/root/.zcode/commands`;
   Project imports go to `<workspace>/.zcode/commands` (unavailable when the
   project workspace is missing).
+- Source roots are deduplicated by normalized path, keeping the first agent in
+  the order above (matching ZCode `settings-sync` `seenSourcePaths`): the
+  shared project path `.qoder/commands` is scanned once for `qode`, and the
+  duplicate `qodeCn` project root is skipped. `importAll` defensively applies
+  the same deduplication to manually supplied roots.
 - Only `.md` files are imported; hidden files/directories are skipped; the
   relative hierarchy is preserved (`review/code.md` -> `review/code.md`).
-- `COPY` copies bytes; `SYMLINK` creates a **relative** symbolic link to the
+- `COPY` copies bytes. `SYMLINK` creates a **relative** symbolic link to the
   source file so the link resolves both on the host and inside the PRoot
-  rootfs bind. No overwrite: an existing target path is skipped with
-  `targetExists`; an existing target command name (same canonical relative
-  name, e.g. `review/code.md` vs an existing `review:code.md`) is skipped with
-  `sameNameExists`. Later agents in the same import lose name collisions to
-  the first imported file.
+  rootfs bind. Symlinks are only created when the source root has the same
+  scope as the target and the canonical source path stays inside the target
+  boundary (`<rootfs>/root` for Global, `<workspace>` for Project); otherwise
+  the item is skipped with `crossScopeSymlink` or `outsideTargetBoundary` and
+  no target is created. Use `COPY` for cross-scope imports. No overwrite: an
+  existing target path is skipped with `targetExists`; an existing target
+  command name (same canonical relative name, e.g. `review/code.md` vs an
+  existing `review:code.md`) is skipped with `sameNameExists`. Later agents in
+  the same import lose name collisions to the first imported file.
 - Missing/empty source roots produce no items; skills, MCP servers, plugins
   and plugin marketplaces are never scanned or imported.
 
@@ -148,12 +157,12 @@ agent command roots listed in
 - `engine.CustomCommandExpander`: `parseInvocation`, `splitArguments`,
   `handOffShellBlocks`, `expand`.
 - `engine.ExternalCommandImporter`: `sourceRoots`, `scanMarkdownFiles`,
-  `importAll`.
+  `importAll(sourceRoots, targetRoot, targetScope, targetBoundary, mode)`.
 - `tools.CustomCommands` (Android/PRoot adapter): `rootsFor`, `sourceRootsFor`,
-  `targetRootFor`, `workspaceDirectoryFor`, plus context/session-scoped
-  `roots`, `discover`, `load`, `resolve`, `sourceRoots`, `targetRoot`,
-  `importExternal`. Session ids are validated (no separators/`..`/control
-  chars) before building a workspace path.
+  `targetRootFor`, `targetBoundaryFor`, `workspaceDirectoryFor`, plus
+  context/session-scoped `roots`, `discover`, `load`, `resolve`, `sourceRoots`,
+  `targetRoot`, `importExternal`. Session ids are validated (no
+  separators/`..`/control chars) before building a workspace path.
 
 ## UI handoff (parked) and boundaries
 
@@ -173,8 +182,9 @@ variables and plugin/marketplace import are not implemented.
 - `CustomCommandExpansionTest` — golden header/skills preamble/arguments,
   positional fallback, quoting, shell-block hand-off and held-back variables,
   invocation parsing and reserved-name resolve.
-- `ExternalCommandImportTest` — agent source table, hierarchy, hidden/non-md
-  skip, copy/symlink (relative link), target/name skips, cross-agent conflict,
+- `ExternalCommandImportTest` — agent source table, source-path deduplication,
+  hierarchy, hidden/non-md skip, copy/symlink (relative link), target/name
+  skips, cross-agent conflict, cross-scope/outside-boundary symlink skips,
   missing roots.
 - `CustomCommandsPathTest` — Android/PRoot host-path mapping and session-id
   validation.

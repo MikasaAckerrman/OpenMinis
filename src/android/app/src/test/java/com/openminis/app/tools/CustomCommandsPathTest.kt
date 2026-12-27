@@ -82,6 +82,19 @@ class CustomCommandsPathTest {
         assertEquals(normalized(File(rootfs, "root/.zcode/commands")), normalized(userTarget))
         assertEquals(normalized(File(workspace, ".zcode/commands")), normalized(projectTarget))
         assertNull(CustomCommands.targetRootFor(rootfs, null, CustomCommandScope.PROJECT))
+        val userBoundary = CustomCommands.targetBoundaryFor(
+            rootfs,
+            workspace,
+            CustomCommandScope.USER,
+        ) ?: error("no user boundary")
+        val projectBoundary = CustomCommands.targetBoundaryFor(
+            rootfs,
+            workspace,
+            CustomCommandScope.PROJECT,
+        ) ?: error("no project boundary")
+        assertEquals(normalized(File(rootfs, "root")), normalized(userBoundary))
+        assertEquals(normalized(workspace), normalized(projectBoundary))
+        assertNull(CustomCommands.targetBoundaryFor(rootfs, null, CustomCommandScope.PROJECT))
     }
 
     @Test

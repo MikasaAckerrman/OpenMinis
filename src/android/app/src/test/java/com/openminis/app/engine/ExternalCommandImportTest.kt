@@ -4,6 +4,7 @@ package com.openminis.app.engine
 
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -78,14 +79,15 @@ class ExternalCommandImportTest {
     }
 
     @Test
-    fun `agent project roots map documented paths and need workspace`() {
+    fun `agent project roots map documented paths, need workspace and dedupe shared paths`() {
         assertEquals(15, ExternalCommandAgent.entries.size)
         val projectRoots = ExternalCommandImporter.sourceRoots(
             home,
             workspace,
             CustomCommandScope.PROJECT,
         )
-        assertEquals(15, projectRoots.size)
+        assertEquals(14, projectRoots.size)
+        assertEquals(14, projectRoots.map { it.path }.toSet().size)
         assertEquals(
             normalized(File(workspace, ".claude/commands")),
             projectRoots.first { it.agent == ExternalCommandAgent.CLAUDE_CODE }.path,
@@ -99,15 +101,16 @@ class ExternalCommandImportTest {
             projectRoots.first { it.agent == ExternalCommandAgent.OPEN_CLAW }.path,
         )
         assertEquals(
-            normalized(File(workspace, ".qoder/commands")),
-            projectRoots.first { it.agent == ExternalCommandAgent.QODER_CN }.path,
+            ExternalCommandAgent.QODER,
+            projectRoots.first { it.path == normalized(File(workspace, ".qoder/commands")) }.agent,
         )
+        assertTrue(projectRoots.none { it.agent == ExternalCommandAgent.QODER_CN })
         assertEquals(
             normalized(File(workspace, ".windsurf/commands")),
             projectRoots.first { it.agent == ExternalCommandAgent.WINDSURF }.path,
         )
         assertEquals(0, ExternalCommandImporter.sourceRoots(home, null, CustomCommandScope.PROJECT).size)
-        assertEquals(30, ExternalCommandImporter.sourceRoots(home, workspace, null).size)
+        assertEquals(29, ExternalCommandImporter.sourceRoots(home, workspace, null).size)
     }
 
     @Test
@@ -129,6 +132,8 @@ class ExternalCommandImportTest {
         val outcome = ExternalCommandImporter.importAll(
             roots,
             target,
+            CustomCommandScope.PROJECT,
+            workspace,
             ExternalCommandImportMode.COPY,
         )
         assertEquals(4, outcome.importedCount)
@@ -164,6 +169,8 @@ class ExternalCommandImportTest {
         val outcome = ExternalCommandImporter.importAll(
             roots,
             target,
+            CustomCommandScope.PROJECT,
+            workspace,
             ExternalCommandImportMode.SYMLINK,
         )
         assertEquals(1, outcome.importedCount)
@@ -196,6 +203,8 @@ class ExternalCommandImportTest {
         val outcome = ExternalCommandImporter.importAll(
             roots,
             target,
+            CustomCommandScope.PROJECT,
+            workspace,
             ExternalCommandImportMode.COPY,
         )
         assertEquals(1, outcome.importedCount)
@@ -230,6 +239,8 @@ class ExternalCommandImportTest {
         val outcome = ExternalCommandImporter.importAll(
             roots,
             target,
+            CustomCommandScope.USER,
+            home,
             ExternalCommandImportMode.COPY,
         )
         assertEquals(2, outcome.items.size)
@@ -259,6 +270,8 @@ class ExternalCommandImportTest {
         val outcome = ExternalCommandImporter.importAll(
             roots,
             target,
+            CustomCommandScope.USER,
+            home,
             ExternalCommandImportMode.COPY,
         )
         assertTrue(outcome.items.isEmpty())
@@ -266,5 +279,167 @@ class ExternalCommandImportTest {
         assertEquals(0, outcome.skippedCount)
         assertEquals(0, outcome.failedCount)
         assertFalse(target.exists())
+    }
+
+    @Test
+    fun `cross scope symlink is skipped while copy import is discoverable`() {
+        write(home, ".claude/commands/cross.md", "cross")
+        val userRoots = ExternalCommandImporter.sourceRoots(
+            home,
+            workspace,
+            CustomCommandScope.USER,
+            listOf(ExternalCommandAgent.CLAUDE_CODE),
+        )
+        val projectTarget = File(workspace, ".zcode/commands")
+        val symlinkOutcome = ExternalCommandImporter.importAll(
+            userRoots,
+            projectTarget,
+            CustomCommandScope.PROJECT,
+            workspace,
+            ExternalCommandImportMode.SYMLINK,
+        )
+        assertEquals(0, symlinkOutcome.importedCount)
+        assertEquals(1, symlinkOutcome.skippedCount)
+        assertEquals(0, symlinkOutcome.failedCount)
+        assertEquals(
+            ExternalCommandImportSkipReason.CROSS_SCOPE_SYMLINK,
+            symlinkOutcome.items.single().skipReason,
+        )
+        assertFalse(
+            Files.exists(
+                File(projectTarget, "cross.md").toPath(),
+                LinkOption.NOFOLLOW_LINKS,
+            ),
+        )
+        val copyOutcome = ExternalCommandImporter.importAll(
+            userRoots,
+            projectTarget,
+            CustomCommandScope.PROJECT,
+            workspace,
+            ExternalCommandImportMode.COPY,
+        )
+        assertEquals(1, copyOutcome.importedCount)
+        val projectRoot = CustomCommandRoot(
+            path = normalized(projectTarget),
+            scope = CustomCommandScope.PROJECT,
+            source = CustomCommandSource.ZCODE,
+            priority = CustomCommandContract.PROJECT_ZCODE_PRIORITY,
+            boundaryPath = normalized(workspace),
+        )
+        val discovered = CustomCommandCatalog.discover(listOf(projectRoot))
+        assertEquals(listOf("cross"), discovered.commands.map { it.name })
+    }
+
+    @Test
+    fun `reverse cross scope symlink is skipped`() {
+        write(workspace, ".claude/commands/project-only.md", "project")
+        val projectRoots = ExternalCommandImporter.sourceRoots(
+            home,
+            workspace,
+            CustomCommandScope.PROJECT,
+            listOf(ExternalCommandAgent.CLAUDE_CODE),
+        )
+        val userTarget = File(home, ".zcode/commands")
+        val reverse = ExternalCommandImporter.importAll(
+            projectRoots,
+            userTarget,
+            CustomCommandScope.USER,
+            home,
+            ExternalCommandImportMode.SYMLINK,
+        )
+        assertEquals(0, reverse.importedCount)
+        assertEquals(1, reverse.skippedCount)
+        assertEquals(
+            ExternalCommandImportSkipReason.CROSS_SCOPE_SYMLINK,
+            reverse.items.single().skipReason,
+        )
+        assertFalse(
+            Files.exists(
+                File(userTarget, "project-only.md").toPath(),
+                LinkOption.NOFOLLOW_LINKS,
+            ),
+        )
+    }
+
+    @Test
+    fun `same scope symlink outside target boundary is skipped but in-boundary link is discoverable`() {
+        write(workspace, ".claude/commands/inside.md", "inside")
+        val roots = ExternalCommandImporter.sourceRoots(
+            home,
+            workspace,
+            CustomCommandScope.PROJECT,
+            listOf(ExternalCommandAgent.CLAUDE_CODE),
+        )
+        val otherBase = File(tmp.root, "other").also { it.mkdirs() }
+        val outsideTarget = File(otherBase, ".zcode/commands")
+        val outsideOutcome = ExternalCommandImporter.importAll(
+            roots,
+            outsideTarget,
+            CustomCommandScope.PROJECT,
+            otherBase,
+            ExternalCommandImportMode.SYMLINK,
+        )
+        assertEquals(0, outsideOutcome.importedCount)
+        assertEquals(1, outsideOutcome.skippedCount)
+        assertEquals(
+            ExternalCommandImportSkipReason.OUTSIDE_TARGET_BOUNDARY,
+            outsideOutcome.items.single().skipReason,
+        )
+        assertFalse(
+            Files.exists(
+                File(outsideTarget, "inside.md").toPath(),
+                LinkOption.NOFOLLOW_LINKS,
+            ),
+        )
+        val target = File(workspace, ".zcode/commands")
+        val insideOutcome = ExternalCommandImporter.importAll(
+            roots,
+            target,
+            CustomCommandScope.PROJECT,
+            workspace,
+            ExternalCommandImportMode.SYMLINK,
+        )
+        assertEquals(1, insideOutcome.importedCount)
+        val projectRoot = CustomCommandRoot(
+            path = normalized(target),
+            scope = CustomCommandScope.PROJECT,
+            source = CustomCommandSource.ZCODE,
+            priority = CustomCommandContract.PROJECT_ZCODE_PRIORITY,
+            boundaryPath = normalized(workspace),
+        )
+        val discovered = CustomCommandCatalog.discover(listOf(projectRoot))
+        assertEquals(listOf("inside"), discovered.commands.map { it.name })
+    }
+
+    @Test
+    fun `duplicate source roots are deduplicated keeping the first agent`() {
+        write(workspace, ".qoder/commands/shared.md", "shared")
+        val qoderPath = normalized(File(workspace, ".qoder/commands"))
+        val duplicateRoots = listOf(
+            ExternalCommandSourceRoot(
+                agent = ExternalCommandAgent.QODER,
+                scope = CustomCommandScope.PROJECT,
+                path = qoderPath,
+            ),
+            ExternalCommandSourceRoot(
+                agent = ExternalCommandAgent.QODER_CN,
+                scope = CustomCommandScope.PROJECT,
+                path = qoderPath,
+            ),
+        )
+        val target = File(workspace, ".zcode/commands")
+        val outcome = ExternalCommandImporter.importAll(
+            duplicateRoots,
+            target,
+            CustomCommandScope.PROJECT,
+            workspace,
+            ExternalCommandImportMode.COPY,
+        )
+        assertEquals(1, outcome.items.size)
+        assertEquals(ExternalCommandAgent.QODER, outcome.items.single().agent)
+        assertEquals(ExternalCommandImportStatus.IMPORTED, outcome.items.single().status)
+        assertEquals(1, outcome.importedCount)
+        assertEquals(0, outcome.skippedCount)
+        assertEquals("shared", File(target, "shared.md").readText())
     }
 }

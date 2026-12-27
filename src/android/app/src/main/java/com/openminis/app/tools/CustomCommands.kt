@@ -71,6 +71,15 @@ object CustomCommands {
         CustomCommandScope.PROJECT -> workspaceDirectory?.let { File(it, ".zcode/commands") }
     }
 
+    fun targetBoundaryFor(
+        rootfsRoot: File,
+        workspaceDirectory: File?,
+        targetScope: CustomCommandScope,
+    ): File? = when (targetScope) {
+        CustomCommandScope.USER -> File(rootfsRoot, "root")
+        CustomCommandScope.PROJECT -> workspaceDirectory
+    }
+
     fun workspaceDirectoryFor(filesDir: File, sessionId: String): File? {
         if (!isSafeSessionId(sessionId)) return null
         val shared = AgentWorkspaceStore.get(sessionId)
@@ -147,9 +156,13 @@ object CustomCommands {
         val workspace = workspaceDirectoryFor(app.filesDir, sessionId)
         val target = targetRootFor(rootfs, workspace, targetScope)
             ?: throw IllegalArgumentException("project workspace is unavailable")
+        val boundary = targetBoundaryFor(rootfs, workspace, targetScope)
+            ?: throw IllegalArgumentException("project workspace is unavailable")
         return ExternalCommandImporter.importAll(
             sourceRoots = sourceRootsFor(rootfs, workspace, sourceScope, agents),
             targetRoot = target,
+            targetScope = targetScope,
+            targetBoundary = boundary,
             mode = mode,
         )
     }

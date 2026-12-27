@@ -46,6 +46,8 @@ enum class ExternalCommandImportStatus(val wire: String) {
 enum class ExternalCommandImportSkipReason(val wire: String) {
     TARGET_EXISTS("targetExists"),
     SAME_NAME_EXISTS("sameNameExists"),
+    CROSS_SCOPE_SYMLINK("crossScopeSymlink"),
+    OUTSIDE_TARGET_BOUNDARY("outsideTargetBoundary"),
 }
 
 /** [P-53] One external source root (agent + scope + absolute host path). */
@@ -93,25 +95,26 @@ object ExternalCommandImporter {
         val selected = agents.toSet()
         val ordered = ExternalCommandAgent.entries.filter { it in selected }
         val roots = ArrayList<ExternalCommandSourceRoot>()
+        val seenPaths = HashSet<String>()
         if (scope == null || scope == CustomCommandScope.USER) {
             for (agent in ordered) {
-                roots.add(
-                    ExternalCommandSourceRoot(
-                        agent = agent,
-                        scope = CustomCommandScope.USER,
-                        path = pathUnder(homeDirectory, agent.userPath),
-                    ),
+                addUniqueRoot(
+                    roots,
+                    seenPaths,
+                    agent,
+                    CustomCommandScope.USER,
+                    pathUnder(homeDirectory, agent.userPath),
                 )
             }
         }
         if ((scope == null || scope == CustomCommandScope.PROJECT) && workspaceDirectory != null) {
             for (agent in ordered) {
-                roots.add(
-                    ExternalCommandSourceRoot(
-                        agent = agent,
-                        scope = CustomCommandScope.PROJECT,
-                        path = pathUnder(workspaceDirectory, agent.projectPath),
-                    ),
+                addUniqueRoot(
+                    roots,
+                    seenPaths,
+                    agent,
+                    CustomCommandScope.PROJECT,
+                    pathUnder(workspaceDirectory, agent.projectPath),
                 )
             }
         }
@@ -129,15 +132,31 @@ object ExternalCommandImporter {
     fun importAll(
         sourceRoots: List<ExternalCommandSourceRoot>,
         targetRoot: File,
+        targetScope: CustomCommandScope,
+        targetBoundary: File,
         mode: ExternalCommandImportMode,
     ): ExternalCommandImportOutcome {
         val target = targetRoot.absoluteFile.toPath().normalize().toFile()
+        val boundary = canonicalBoundary(targetBoundary)
         val existingNames = collectExistingNames(target)
+        val seenSourcePaths = HashSet<String>()
         val items = ArrayList<ExternalCommandImportItem>()
         for (sourceRoot in sourceRoots) {
-            val sourceDir = File(sourceRoot.path)
+            val sourceDir = File(sourceRoot.path).absoluteFile.toPath().normalize().toFile()
+            if (!seenSourcePaths.add(sourceDir.path)) continue
             for (source in scanMarkdownFiles(sourceDir)) {
-                items.add(importOne(sourceRoot, sourceDir, source, target, mode, existingNames))
+                items.add(
+                    importOne(
+                        sourceRoot,
+                        sourceDir,
+                        source,
+                        target,
+                        targetScope,
+                        boundary,
+                        mode,
+                        existingNames,
+                    ),
+                )
             }
         }
         return ExternalCommandImportOutcome(items)
@@ -149,6 +168,8 @@ object ExternalCommandImporter {
         sourceDir: File,
         source: File,
         target: File,
+        targetScope: CustomCommandScope,
+        boundary: Path,
         mode: ExternalCommandImportMode,
         existingNames: MutableSet<String>,
     ): ExternalCommandImportItem {
@@ -157,26 +178,24 @@ object ExternalCommandImporter {
         val targetFile = File(target, relativePath.replace('/', File.separatorChar))
         val targetPath = targetFile.toPath().toAbsolutePath().normalize().toString()
         val sourcePath = source.toPath().toAbsolutePath().normalize().toString()
-        if (Files.exists(targetFile.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            return ExternalCommandImportItem(
-                agent = sourceRoot.agent,
-                name = name,
-                relativePath = relativePath,
-                sourcePath = sourcePath,
-                targetPath = targetPath,
-                status = ExternalCommandImportStatus.SKIPPED,
-                skipReason = ExternalCommandImportSkipReason.TARGET_EXISTS,
-            )
-        }
-        if (name in existingNames) {
-            return ExternalCommandImportItem(
-                agent = sourceRoot.agent,
-                name = name,
-                relativePath = relativePath,
-                sourcePath = sourcePath,
-                targetPath = targetPath,
-                status = ExternalCommandImportStatus.SKIPPED,
-                skipReason = ExternalCommandImportSkipReason.SAME_NAME_EXISTS,
+        val skipReason = skipReason(
+            sourceRoot,
+            sourcePath,
+            targetFile,
+            targetScope,
+            boundary,
+            mode,
+            existingNames,
+            name,
+        )
+        if (skipReason != null) {
+            return skippedItem(
+                sourceRoot,
+                name,
+                relativePath,
+                sourcePath,
+                targetPath,
+                skipReason,
             )
         }
         return try {
@@ -200,6 +219,46 @@ object ExternalCommandImporter {
             failedItem(sourceRoot, name, relativePath, sourcePath, targetPath, e)
         }
     }
+
+    @Suppress("LongParameterList")
+    private fun skipReason(
+        sourceRoot: ExternalCommandSourceRoot,
+        sourcePath: String,
+        targetFile: File,
+        targetScope: CustomCommandScope,
+        boundary: Path,
+        mode: ExternalCommandImportMode,
+        existingNames: Set<String>,
+        name: String,
+    ): ExternalCommandImportSkipReason? = when {
+        Files.exists(targetFile.toPath(), LinkOption.NOFOLLOW_LINKS) ->
+            ExternalCommandImportSkipReason.TARGET_EXISTS
+        name in existingNames ->
+            ExternalCommandImportSkipReason.SAME_NAME_EXISTS
+        mode == ExternalCommandImportMode.SYMLINK && sourceRoot.scope != targetScope ->
+            ExternalCommandImportSkipReason.CROSS_SCOPE_SYMLINK
+        mode == ExternalCommandImportMode.SYMLINK && !isWithinBoundary(sourcePath, boundary) ->
+            ExternalCommandImportSkipReason.OUTSIDE_TARGET_BOUNDARY
+        else -> null
+    }
+
+    @Suppress("LongParameterList")
+    private fun skippedItem(
+        sourceRoot: ExternalCommandSourceRoot,
+        name: String,
+        relativePath: String,
+        sourcePath: String,
+        targetPath: String,
+        skipReason: ExternalCommandImportSkipReason,
+    ): ExternalCommandImportItem = ExternalCommandImportItem(
+        agent = sourceRoot.agent,
+        name = name,
+        relativePath = relativePath,
+        sourcePath = sourcePath,
+        targetPath = targetPath,
+        status = ExternalCommandImportStatus.SKIPPED,
+        skipReason = skipReason,
+    )
 
     @Suppress("LongParameterList")
     private fun failedItem(
@@ -296,5 +355,36 @@ object ExternalCommandImporter {
         var current = base.absoluteFile
         for (segment in segments) current = File(current, segment)
         return current.toPath().normalize().toString()
+    }
+
+    private fun addUniqueRoot(
+        roots: MutableList<ExternalCommandSourceRoot>,
+        seenPaths: MutableSet<String>,
+        agent: ExternalCommandAgent,
+        scope: CustomCommandScope,
+        path: String,
+    ) {
+        if (seenPaths.add(path)) {
+            roots.add(ExternalCommandSourceRoot(agent = agent, scope = scope, path = path))
+        }
+    }
+
+    private fun canonicalBoundary(directory: File): Path = try {
+        directory.canonicalFile.toPath()
+    } catch (_: IOException) {
+        directory.absoluteFile.toPath().normalize()
+    } catch (_: SecurityException) {
+        directory.absoluteFile.toPath().normalize()
+    }
+
+    private fun isWithinBoundary(sourcePath: String, boundary: Path): Boolean {
+        val canonical = try {
+            File(sourcePath).canonicalFile.toPath()
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+        return canonical != null && (canonical == boundary || canonical.startsWith(boundary))
     }
 }
