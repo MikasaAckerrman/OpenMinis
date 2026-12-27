@@ -1,6 +1,6 @@
 # Executable hooks 2.0 — P-52
 
-Status: 24.12.2026 — **code-only** change (JVM/static). No device/G2 run, no
+Status: 27.12.2026 — **code-only** change (JVM/static). No device/G2 run, no
 APK built or installed (G3), and `ui/**`, `browser/**`, `src/ios/**`,
 `AndroidManifest.xml` and protected paths were not changed. The UI hooks
 editor and the UI permission broker wiring remain parked/handoff; see §7.
@@ -69,12 +69,14 @@ Rules:
 - `maxOutputBytes` (root, default 32 768, max 1 048 576) caps stdout and
   stderr bytes read from one hook process. Stderr previews and every
   hook-originated text are capped at 4 000 chars.
-- `onError` is `allow` or `deny`; **default is `deny`** (fail-closed). On
+- `onError` is `allow` or `deny`; **default is `allow`** (ZCode parity: only
+  an explicit `onError: deny` turns a PreToolUse failure into a deny). On
   `PreToolUse` a failed/timed-out/invalid-output hook with `onError: deny`
   refuses the tool with
   `PreToolUse hook failed and its onError is "deny": …`. `onError: allow`
-  records a diagnostic and continues. For other events a failure is a
-  diagnostic only (the legacy ruleset boundary still governs them).
+  (or omitted) records a diagnostic and continues. For other events a
+  failure is a diagnostic only (the legacy ruleset boundary still governs
+  them).
 - `shell` is only valid for `command` hooks and only accepts the whitelist
   `/bin/sh`, `/usr/bin/sh`, `/bin/ash`, `/usr/bin/ash`; `true` means the
   default `/bin/sh`. `args` is only valid for `process` hooks.
@@ -95,10 +97,10 @@ snake_case aliases (`hookEventName`/`hook_event_name`, `sessionId`/
 |---|---|---|
 | `SessionStart` | `source` (`startup`/`resume`; matcher value), `model` | `EngineAgentLoop.runTurn` via `EngineHookBridge`: fires once per session per runtime (source `startup` for empty history, else `resume`); `additionalContext` becomes a `[hook_context]` USER message before the first model request; `continue:false`/exit 2 blocks the turn |
 | `UserPromptSubmit` | `prompt`, `attachmentsSummary?` | `EngineAgentLoop.runTurn` before the first model request; `additionalContext` joins the `[hook_context]` message; `continue:false`/`decision:block`/exit 2 aborts the turn with `AgentEvent.Error(recoverable=false)` and no model request |
-| `PreToolUse` | `toolName`, `toolCallId`, `toolInput`, `riskLevel`, `sideEffectScope` | `EngineToolDispatcher` inside the tool gate before `toolExecutor`; `permissionDecision` `allow`/`ask`/`deny`, `updatedInput` re-normalized + re-preflighted, `additionalContext` prepended to the result; deny/exit 2/failure-`deny` blocks with `POLICY_DENIED` without executing |
-| `PermissionRequest` | `reason`, `requestId`, `toolName`, `toolInput`, `riskLevel`, `sideEffectScope`, `permissionSuggestions` | `ToolPolicyPipeline.run` on `GateDecision.Ask`: `decision:{behavior:allow|deny}` / `continue:false` / exit 2 → allow (execute, with `updatedInput`) or deny; `HookRuntime.permissionRequest` is the public API for the parked UI broker |
-| `PostToolUse` | `toolName`, `toolCallId`, `toolInput`, `toolResponse`, `toolResultPreview`, `artifactRefs` | `EngineToolDispatcher` after a successful executor outcome; `additionalContext`/`systemMessage` appended as `[hook:PostToolUse] …`; exit 2/`continue:false` adds a `hook blocked:` warning line (cannot un-run the tool) |
-| `PostToolUseFailure` | same tool fields + `error:{message,type}`, `isInterrupt` | `EngineToolDispatcher` after a failed outcome; `additionalContext` appended as `[hook:PostToolUseFailure] …`; `isInterrupt=true` for `INTERRUPTED` |
+| `PreToolUse` | `toolName`, `toolCallId`, `toolInput`, `riskLevel`, `sideEffectScope` | `EngineToolDispatcher` inside the tool gate before `toolExecutor`; `permissionDecision` `allow`/`ask`/`deny`, `updatedInput` re-normalized + re-preflighted, `additionalContext` sent separately; deny/exit 2/failure-`deny` blocks with `POLICY_DENIED` without executing; `ask` fails closed with `APPROVAL_REQUIRED` because the engine has no approval broker and must not execute silently |
+| `PermissionRequest` | `reason`, `requestId`, `toolName`, `toolInput`, `riskLevel`, `sideEffectScope`, `permissionSuggestions` | `ToolPolicyPipeline.run` on `GateDecision.Ask`: `decision:{behavior:allow|deny}` / `continue:false` / exit 2 → allow (execute, with `updatedInput`) or deny; an `updatedInput` without an `allow` decision stays `ApprovalRequired`; `HookRuntime.permissionRequest` is the public API for the parked UI broker |
+| `PostToolUse` | `toolName`, `toolCallId`, `toolInput`, `toolResponse`, `toolResultPreview`, `artifactRefs` | `EngineToolDispatcher` after a successful executor outcome; `additionalContext`/`systemMessage` go to the separate `[hook_context]` message after tool results; exit 2/`continue:false` adds a `hook blocked:` warning there (cannot un-run the tool); tool output is never modified |
+| `PostToolUseFailure` | same tool fields + `error:{message,type}`, `isInterrupt` | `EngineToolDispatcher` after a failed outcome; `additionalContext` goes to the separate `[hook_context]` message; `isInterrupt=true` for `INTERRUPTED` |
 | `Stop` | `responsePreview`, `responseText`, `stopHookActive`, `toolCallCount` | `EngineHookBridge` at natural finish, merged with legacy STOP rules under `MAX_STOP_CONTINUATIONS=3`; `continue:true` or `decision:block` or exit 2 requests continuation (feedback required: `additionalContext` → `systemMessage` → `reason`; empty feedback is ignored with a diagnostic); `stopHookActive` is true on continuations |
 
 `SessionStart`/`UserPromptSubmit` `additionalContext` is capped at 10 000
@@ -172,58 +174,67 @@ still owns the actual approval dialog (see §7).
   (`HookShellCommand.quote`; single quotes escaped as `'"'"'`); `command`
   is passed to the guest `/bin/sh -c` (or the whitelisted `shell`). NUL bytes
   are rejected.
-- If PRoot is not booted the hook fails closed (`PRoot sandbox is not ready`)
-  and the event's `onError` applies.
+- If PRoot is not booted the hook returns an error result
+  (`PRoot sandbox is not ready`) and the event's `onError` applies (explicit
+  `PreToolUse` `onError: deny` blocks; the default `allow` records a
+  diagnostic and continues).
 - Environment is cleared and rebuilt from a safe base (`PATH`, `HOME=/root`,
   `TERM=dumb`, `LANG=C.UTF-8`, `TZ`, PRoot loader/tmp paths) plus session
   identifiers (`CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`,
   `ZCODE_SESSION_ID`, `CLAUDE_PROJECT_DIR`, `ZCODE_PROJECT_DIR`,
   `MINIS_HOOK_EVENT`); no app environment/secret is inherited.
 - Per-hook timeout (`waitFor` + `destroyForcibly`) and byte-capped
-  stdout/stderr readers prevent unbounded output/memory.
+  stdout/stderr readers prevent unbounded output/memory. Coroutine
+  cancellation also destroys the hook process immediately (and joins its
+  reader/writer threads), so a cancelled turn leaves no process behind.
 - Redaction: every hook-originated string (`reason`,
   `permissionDecisionReason`, `message`, `additionalContext`,
   `systemMessage`, stderr previews, diagnostics) goes through
   `SecretRedaction.mask` before it reaches feedback, context, logs or the
-  model. `updatedInput` (tool arguments) is validated and forwarded as the
-  tool call, not masked; hook stdin carries the actual `toolInput`/
-  `toolResponse` like a trusted extension. Hook payloads are never logged.
+  model. Hook stdin is also built from the event payload (including
+  `toolInput`/`toolResponse`/`prompt`) and masked with `SecretRedaction.mask`
+  before dispatch: credentials become `***` while the JSON stays valid.
+  `updatedInput` (tool arguments) is validated and forwarded as the tool
+  call, not masked; hook payloads are never logged.
 - Additional-context channels: `SessionStart`/`UserPromptSubmit` →
-  `[hook_context]` USER message; `PreToolUse` → `[hook:PreToolUse]` prefix;
-  `PostToolUse`/`PostToolUseFailure` → `[hook:<Event>]` suffix on the tool
-  result (the engine has no separate attachment channel for tool outcomes;
-  `HookFeedbackCap` still bounds `ToolPolicyPipeline` permission feedback);
-  `Stop` → continuation prompt feedback.
+  `[hook_context]` USER message before the first model request;
+  `PreToolUse`/`PostToolUse`/`PostToolUseFailure` → `ToolOutcome.hookContexts`
+  (never concatenated into the tool result), emitted as a separate
+  `[hook_context]` USER message after the TOOL messages of the round;
+  `Stop` → continuation prompt feedback. `HookFeedbackCap` bounds
+  `ToolPolicyPipeline` permission feedback.
 
 ## 6. Tests (`[ИЗМ]`)
 
 - `engine/HookConfigTest` (11): all seven events + process/command parsing,
   matcher wildcard/alternatives/regex, legacy-rules compatibility,
   prompt/agent/http rejection, unknown event/invalid regex/bad
-  timeout/async/shell/args fail-closed, `onError` default deny/allow,
+  timeout/async/shell/args fail-closed, `onError` default allow/explicit deny,
   disabled config needs no trust, explicit trust + fail-closed change,
   persistent trust store across engines, pinned digest, allow-any.
-- `engine/HookRuntimeTest` (17): SessionStart protocol/once-per-runtime/
+- `engine/HookRuntimeTest` (18): SessionStart protocol/once-per-runtime/
   forgetSession, UserPromptSubmit exit 2 and `continue:false`, PreToolUse
   allow/ask/deny/updatedInput/additionalContext/exit 2/onError/timeout/
   invalid JSON/plain stdout/nonzero-exit/matcher alternatives+regex/merge
   priority, PermissionRequest allow+modify/deny, PostToolUse and
   PostToolUseFailure event fields, Stop continuation/empty-feedback/decision
   block/exit 2, disabled/untrusted/pending/broken fail-closed, redaction of
-  stderr/output/diagnostics, timeout/maxOutput/env/cwd/stdin/command-shell
-  request shape.
-- `engine/EngineHooksIntegrationTest` (8): PreToolUse deny prevents executor
-  and reports `POLICY_DENIED`; updatedInput reaches the executor and
-  PostToolUse context reaches the tool result; invalid updatedInput is
-  rejected before the executor; PostToolUseFailure receives error fields;
-  UserPromptSubmit block fails before any model request; SessionStart
-  context appears once; Stop hook continues with feedback and sets
-  `stopHookActive`; ToolPolicyPipeline PermissionRequest allow/modify, deny
-  and no-hook `ApprovalRequired`.
-- `sandbox/PRootHookProcessRunnerTest` (10): stdin/stdout round-trip, process
-  argv quoting with embedded quotes, session env, timeout kill,
-  `maxOutputBytes` cap, not-ready fail-closed, build failure, shell override,
-  quote/build unit pins, NUL rejection.
+  stdin/stderr/output/diagnostics, timeout/maxOutput/env/cwd/stdin/command-
+  shell request shape.
+- `engine/EngineHooksIntegrationTest` (10): PreToolUse deny prevents executor
+  and reports `POLICY_DENIED`; updatedInput reaches the executor and Pre/Post
+  hook context travels in a separate `[hook_context]` message (never in tool
+  output); PreToolUse `ask` fails closed with `APPROVAL_REQUIRED`; invalid
+  updatedInput is rejected before the executor; PostToolUseFailure receives
+  error fields and separate context; UserPromptSubmit block fails before any
+  model request; SessionStart context appears once; Stop hook continues with
+  feedback and sets `stopHookActive`; ToolPolicyPipeline PermissionRequest
+  allow/modify, deny and no-hook `ApprovalRequired`; updatedInput without an
+  allow decision stays `ApprovalRequired`.
+- `sandbox/PRootHookProcessRunnerTest` (11): stdin/stdout round-trip, process
+  argv quoting with embedded quotes, session env, timeout kill, coroutine
+  cancellation kill, `maxOutputBytes` cap, not-ready fail-closed, build
+  failure, shell override, quote/build unit pins, NUL rejection.
 - Existing `HookEngineTest`, `StopHookPolicyTest`, `EngineStopHookTest`
   remain green (legacy rules compatibility); `StartupSourceGuardTest`
   asserts the deferred `hookConfig` stage.
