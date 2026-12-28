@@ -302,4 +302,5 @@ accepted for schema compatibility but not interpolated into the skill body.
 - `SkillCatalogBridgeRepositoryTest` — repository snapshot/session overrides,
   fresh lazy/auto-load repository readiness, `recordSkillUse`,
   `openCatalog` shared view with repository enabled/session overrides.
-- `ToolPreflightEngineTest` — preflight alias/required/type validation.
+- `ToolPreflightEngineTest` — preflight required/type/whitelist validation;
+  alias resolution is covered by `SkillCatalogBridgeTest`.

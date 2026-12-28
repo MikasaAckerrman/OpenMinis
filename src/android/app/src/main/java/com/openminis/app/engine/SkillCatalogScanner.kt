@@ -164,10 +164,14 @@ object SkillCatalogScanner {
         diagnostics: MutableList<SkillDiagnostic>,
     ): List<File> = children.sortedBy { it.name }.mapNotNull { child ->
         if (!SkillCatalogContract.shouldWalkDirectory(child.name)) return@mapNotNull null
-        if (!isWithinBoundaryForScan(child, boundary, diagnostics)) return@mapNotNull null
+        if (!isWithinBoundaryForScan(child, boundary, diagnostics, child.path)) {
+            return@mapNotNull null
+        }
         if (!isDirectoryForScan(child, diagnostics)) return@mapNotNull null
         val candidate = File(child, SkillCatalogContract.SKILL_FILE_NAME)
-        candidate.takeIf { isWithinBoundaryForScan(it, boundary, diagnostics) }
+        candidate.takeIf {
+            isWithinBoundaryForScan(it, boundary, diagnostics, child.path)
+        }
     }
 
     private fun isDirectoryForScan(
@@ -192,15 +196,16 @@ object SkillCatalogScanner {
         file: File,
         boundary: Path?,
         diagnostics: MutableList<SkillDiagnostic>,
+        entryPath: String,
     ): Boolean {
         if (boundary == null) return true
         val canonical = try {
             file.canonicalFile.toPath()
         } catch (_: IOException) {
-            diagnostics.add(scanFailed(file.parentFile?.path ?: file.path))
+            diagnostics.add(scanFailed(entryPath))
             return false
         } catch (_: SecurityException) {
-            diagnostics.add(scanFailed(file.parentFile?.path ?: file.path))
+            diagnostics.add(scanFailed(entryPath))
             return false
         }
         return canonical == boundary || canonical.startsWith(boundary)
