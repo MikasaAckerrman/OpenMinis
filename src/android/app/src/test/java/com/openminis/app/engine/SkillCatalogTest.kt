@@ -289,6 +289,26 @@ class SkillCatalogTest {
     }
 
     @Test
+    fun `child skill probe error skips only that child with diagnostic`() {
+        val boundary = File(tmp.root, "boundary").also { it.mkdirs() }
+        val skillsDir = File(boundary, "skills")
+        writeSkill(skillsDir, "good", "---\nname: Good\ndescription: good\n---\nBody")
+        val badDir = File(skillsDir, "bad").also { it.mkdirs() }
+        val loop = File(badDir, "SKILL.md")
+        Files.createSymbolicLink(loop.toPath(), loop.toPath())
+        val outcome = SkillCatalogScanner.discover(
+            listOf(root(skillsDir, boundary = boundary)),
+        )
+        assertEquals(listOf("Good"), outcome.skills.map { it.name })
+        assertTrue(
+            outcome.diagnostics.any {
+                it.code == SkillDiagnosticCode.SKILL_SCAN_FAILED &&
+                    it.path == badDir.absolutePath
+            },
+        )
+    }
+
+    @Test
     fun `load strips frontmatter caps bytes and returns null for unknown skill`() {
         val skillsDir = File(tmp.root, "skills")
         val body = "0123456789".repeat(10)

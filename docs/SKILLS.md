@@ -66,6 +66,9 @@ each level. Priority is ascending, path identity is the dedupe key.
   return an empty root; the directory listing runs before the root `SKILL.md`
   is parsed so an unreadable root cannot leak a partial root skill. Root
   `SKILL.md` read errors emit `skill_read_failed` and keep other children.
+  A child directory/`SKILL.md` probe error (EACCES, canonical failure) skips
+  only that child and emits `skill_scan_failed` with the child path; other
+  children still load.
 - `disabledPaths` matches normalized and canonical real paths, so a symlink
   alias cannot bypass a disabled path. Skills are deduplicated by host path
   (`totalDiscovered` still counts every parsed occurrence).

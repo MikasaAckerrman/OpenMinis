@@ -94,7 +94,7 @@ object SkillCatalogScanner {
                 is RootSkillRead.Parsed -> ownRead.metadata?.let { found.add(it) }
             }
         }
-        for (candidate in childSkillFiles(children, boundary)) {
+        for (candidate in childSkillFiles(children, boundary, diagnostics)) {
             parseIfSkillFile(candidate, root, diagnostics)?.let { found.add(it) }
         }
         return found
@@ -158,25 +158,74 @@ object SkillCatalogScanner {
         return RootSkillRead.Parsed(metadata)
     }
 
-    private fun childSkillFiles(children: List<File>, boundary: Path?): List<File> =
-        children.sortedBy { it.name }.mapNotNull { child ->
-            val skip = !SkillCatalogContract.shouldWalkDirectory(child.name) ||
-                !isWithinBoundary(child, boundary) ||
-                !child.isDirectory
-            if (skip) {
-                null
-            } else {
-                File(child, SkillCatalogContract.SKILL_FILE_NAME)
-                    .takeIf { isWithinBoundary(it, boundary) }
-            }
-        }
+    private fun childSkillFiles(
+        children: List<File>,
+        boundary: Path?,
+        diagnostics: MutableList<SkillDiagnostic>,
+    ): List<File> = children.sortedBy { it.name }.mapNotNull { child ->
+        if (!SkillCatalogContract.shouldWalkDirectory(child.name)) return@mapNotNull null
+        if (!isWithinBoundaryForScan(child, boundary, diagnostics)) return@mapNotNull null
+        if (!isDirectoryForScan(child, diagnostics)) return@mapNotNull null
+        val candidate = File(child, SkillCatalogContract.SKILL_FILE_NAME)
+        candidate.takeIf { isWithinBoundaryForScan(it, boundary, diagnostics) }
+    }
 
+    private fun isDirectoryForScan(
+        file: File,
+        diagnostics: MutableList<SkillDiagnostic>,
+    ): Boolean = try {
+        Files.readAttributes(file.toPath(), BasicFileAttributes::class.java).isDirectory
+    } catch (_: NoSuchFileException) {
+        false
+    } catch (_: NotDirectoryException) {
+        false
+    } catch (_: IOException) {
+        diagnostics.add(scanFailed(file.path))
+        false
+    } catch (_: SecurityException) {
+        diagnostics.add(scanFailed(file.path))
+        false
+    }
+
+    @Suppress("ReturnCount")
+    private fun isWithinBoundaryForScan(
+        file: File,
+        boundary: Path?,
+        diagnostics: MutableList<SkillDiagnostic>,
+    ): Boolean {
+        if (boundary == null) return true
+        val canonical = try {
+            file.canonicalFile.toPath()
+        } catch (_: IOException) {
+            diagnostics.add(scanFailed(file.parentFile?.path ?: file.path))
+            return false
+        } catch (_: SecurityException) {
+            diagnostics.add(scanFailed(file.parentFile?.path ?: file.path))
+            return false
+        }
+        return canonical == boundary || canonical.startsWith(boundary)
+    }
+
+    @Suppress("ReturnCount")
     private fun parseIfSkillFile(
         file: File,
         root: SkillRoot,
         diagnostics: MutableList<SkillDiagnostic>,
     ): SkillMetadata? {
-        if (!Files.isRegularFile(file.toPath())) return null
+        val attributes = try {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+        } catch (_: NoSuchFileException) {
+            return null
+        } catch (_: NotDirectoryException) {
+            return null
+        } catch (_: IOException) {
+            diagnostics.add(scanFailed(file.parentFile?.path ?: file.path))
+            return null
+        } catch (_: SecurityException) {
+            diagnostics.add(scanFailed(file.parentFile?.path ?: file.path))
+            return null
+        }
+        if (!attributes.isRegularFile) return null
         val rawContent = try {
             String(
                 SkillCatalogParser.readPrefix(file, SkillCatalogContract.MAX_SKILL_BYTES),
