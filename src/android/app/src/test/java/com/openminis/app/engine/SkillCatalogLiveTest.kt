@@ -266,6 +266,80 @@ class SkillCatalogLiveTest {
     }
 
     @Test
+    fun `cancelled registry acquire releases its reference and closes after last view`() = runTest {
+        val dir = File(tmp.root, "skills").also { it.mkdirs() }
+        writeSkill(dir, "alpha", "Alpha")
+        val starts = AtomicInteger()
+        val closes = AtomicInteger()
+        val registry = SkillCatalogRegistry(
+            watcherFactory = {
+                SkillCatalogWatcher {
+                    starts.incrementAndGet()
+                    AutoCloseable { closes.incrementAndGet() }
+                }
+            },
+            scope = backgroundScope,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val roots = listOf(root(dir))
+        val first = registry.acquire(roots)
+        assertEquals(1, starts.get())
+        val cancelled = launch(start = CoroutineStart.UNDISPATCHED) {
+            registry.acquire(roots)
+        }
+        cancelled.cancel()
+        advanceUntilIdle()
+        assertTrue(cancelled.isCancelled)
+        first.close()
+        assertEquals(1, closes.get())
+        registry.close()
+        assertEquals(1, closes.get())
+    }
+
+    @Test
+    fun `registry close during reused flush rejects acquire without leaking view`() = runTest {
+        val dir = File(tmp.root, "skills").also { it.mkdirs() }
+        writeSkill(dir, "alpha", "Alpha")
+        val calls = AtomicInteger()
+        val starts = AtomicInteger()
+        val closes = AtomicInteger()
+        lateinit var registry: SkillCatalogRegistry
+        registry = SkillCatalogRegistry(
+            scanner = { roots, disabled ->
+                if (calls.incrementAndGet() >= 2) registry.close()
+                SkillCatalogScanner.discover(roots, disabled)
+            },
+            watcherFactory = {
+                SkillCatalogWatcher {
+                    starts.incrementAndGet()
+                    AutoCloseable { closes.incrementAndGet() }
+                }
+            },
+            scope = backgroundScope,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val roots = listOf(root(dir))
+        val first = registry.acquire(roots)
+        assertEquals(1, starts.get())
+        var thrown: IllegalStateException? = null
+        val job = launch {
+            try {
+                registry.acquire(roots)
+            } catch (error: IllegalStateException) {
+                thrown = error
+            }
+        }
+        advanceUntilIdle()
+        assertTrue(job.isCompleted)
+        assertEquals("Skill catalog registry is closed", thrown?.message)
+        assertEquals(listOf("Alpha"), first.currentCatalog().skills.map { it.name })
+        assertEquals(1, closes.get())
+        first.close()
+        registry.close()
+        assertEquals(1, closes.get())
+    }
+
+    @Test
     fun `registry shares watcher per key and closes after the last view`() = runTest {
         val dir = File(tmp.root, "skills").also { it.mkdirs() }
         writeSkill(dir, "alpha", "Alpha")

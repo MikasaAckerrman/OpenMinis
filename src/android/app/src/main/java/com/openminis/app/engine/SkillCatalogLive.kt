@@ -1,6 +1,7 @@
 package com.openminis.app.engine
 
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -180,22 +181,20 @@ class SkillCatalogView internal constructor(
     private val catalog: LiveSkillCatalog,
     private val release: () -> Unit,
 ) : SkillCatalogPort, AutoCloseable {
-    private var closed = false
+    private val closed = AtomicBoolean(false)
 
     override fun currentCatalog(): SkillLoadOutcome = catalog.currentCatalog()
 
     override suspend fun flush(): SkillLoadOutcome =
-        if (closed) catalog.currentCatalog() else catalog.flush()
+        if (closed.get()) catalog.currentCatalog() else catalog.flush()
 
     override suspend fun loadSkill(name: String, maxBytes: Int): SkillContent {
-        check(!closed) { "Skill catalog view is closed" }
+        check(!closed.get()) { "Skill catalog view is closed" }
         return catalog.loadSkill(name, maxBytes)
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        release()
+        if (closed.compareAndSet(false, true)) release()
     }
 }
 
@@ -221,6 +220,7 @@ class SkillCatalogRegistry(
     @Volatile
     private var closed = false
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun acquire(
         roots: List<SkillRoot>,
         disabledPaths: Set<String> = emptySet(),
@@ -249,9 +249,24 @@ class SkillCatalogRegistry(
                 slots[key] = Slot(catalog, 1)
             }
         }
-        if (existing != null) existing.flush()
-        return SkillCatalogView(catalog) { release(key, catalog) }
+        try {
+            if (existing != null) existing.flush()
+        } catch (error: Exception) {
+            release(key, catalog)
+            throw error
+        }
+        val view = synchronized(lock) {
+            if (closed) null else SkillCatalogView(catalog) { release(key, catalog) }
+        }
+        if (view == null) {
+            release(key, catalog)
+            throw closedError()
+        }
+        return view
     }
+
+    private fun closedError(): IllegalStateException =
+        IllegalStateException("Skill catalog registry is closed")
 
     override fun close() {
         val toClose: List<LiveSkillCatalog>

@@ -79,10 +79,11 @@ implements `SkillCatalogPort`:
   and replaced atomically under a lock; readers never scan or parse.
 - `SkillCatalogWatcher` is the event source. `AndroidSkillCatalogWatcher`
   (`tools`) puts directory `FileObserver`s on existing roots (or the nearest
-  existing ancestor for a missing root) and calls `notifyChanged()` on each
-  event. `LiveSkillCatalog` applies a **300 ms trailing debounce**: a burst
-  of events collapses to one rescan; the default constant is
-  `WATCH_DEBOUNCE_MS = 300`.
+  existing ancestor for a missing root, **including the boundary itself**:
+  workspace for project roots, home for user roots, `minis-global` for the
+  Minis root) and calls `notifyChanged()` on each event.
+  `LiveSkillCatalog` applies a **300 ms trailing debounce**: a burst of events
+  collapses to one rescan; the default constant is `WATCH_DEBOUNCE_MS = 300`.
 - `flush()` skips the debounce and rescans immediately; concurrent refreshes
   are serialized by a `Mutex`. A failed scan keeps the last adopted snapshot.
   `scanCount` exposes completed scans for tests/observability.
@@ -95,7 +96,10 @@ implements `SkillCatalogPort`:
 - `SkillCatalogRegistry` shares one `LiveSkillCatalog`/watcher per normalized
   root set + disabled paths (ref-counted views). A reused view flushes the
   shared entry; the last `close()` stops the watcher and releases the entry.
-  Views are idempotent on close; a closed view refuses `loadSkill`.
+  A cancellation/failure during that flush releases the acquired reference,
+  and a registry closed during acquire rejects the call instead of returning
+  a view over a closed catalog. Views are idempotent/thread-safe on close;
+  a closed view refuses `loadSkill`.
 - `SkillCatalogBridge` (`tools`) maps the Android roots, converts
   `SkillRepository.Skill` rows to `SkillMetadata` (**compatibility with the
   existing Skills UI model**), builds a repository snapshot filtered by
@@ -115,13 +119,17 @@ stable (old lines are never rewritten):
   name, case-insensitive then exact).
 - Row: `- <displayName>: <description[ - when_to_use]><alias suffix> (file: <path>)`;
   description is capped at 250 chars using ZCode's `249 chars + "..."` rule;
-  qualified skills get ` (also loadable as <short name>)`.
+  an empty `when_to_use` is treated as absent (no trailing `" - "`); qualified
+  skills get ` (also loadable as <short name>)`.
 - Each full row is fingerprinted with the first 16 lowercase hex chars of
   SHA-256. The fingerprint is based on the full row, never on the budget
   degraded form.
 - A batch over the `20 000` char budget (`MAX_LISTING_CHARS`) degrades to
-  names+paths for all rows; because fingerprints are unchanged, enlarging the
-  budget later does not re-announce the batch.
+  names+paths for all rows; the names+paths form is also strictly capped:
+  only the sorted prefix that fits the budget is announced and the remaining
+  rows become the next delta batch (their fingerprints stay based on the full
+  row). Because fingerprints are unchanged, enlarging the budget later does
+  not re-announce an already announced batch.
 - `SkillListing.collect(outcome, entries, tools, budget)` replays
   `skills_listing` entry metadata (`source = "skills_listing"`,
   `skillsListingDelta = { names, fingerprints }`, equal lengths, unique
@@ -212,11 +220,12 @@ accepted for schema compatibility but not interpolated into the skill body.
 - `SkillCatalogLiveTest` — synchronous initial snapshot, 300 ms tail debounce
   + burst collapse, flush, probe-on-miss, deleted skill not-found, concurrent
   flush/read consistency, cancelled load without flush, registry sharing and
-  ref-count close.
+  ref-count close, cancellation/close-during-flush reference handling.
 - `SkillListingTest` — byte-identical first listing, delta add/change/remove/
   restore, over-budget names-only degradation and no re-announce, 20k large
-  listing, 250 desc/`when_to_use`/alias formatting, legacy/malformed/duplicate
-  entries, compact replay, fingerprint length/hex and variable expansion.
+  listing, names-only 20k cap with remaining batches, 250 desc/`when_to_use`
+  (including empty)/alias formatting, legacy/malformed/duplicate entries,
+  compact replay, fingerprint length/hex and variable expansion.
 - `SkillListingPersistenceTest` — codec roundtrip/malformed decode, JSONL file
   store session isolation/unsafe ids, persist-first cold resume with
   immutable prefix and new-line-only delta, failed append not announced.
@@ -224,5 +233,6 @@ accepted for schema compatibility but not interpolated into the skill body.
   `name`, invalid inputs code 1, unknown suggestion code 2, generic failure
   code 3, Levenshtein.
 - `SkillCatalogBridgeTest` — Android/PRoot roots and guest paths,
-  `SkillRepository.Skill` conversion/enabled filter, definition/capabilities,
+  `SkillRepository.Skill` conversion/enabled filter, watcher anchor
+  boundary/nearest-ancestor cases, definition/capabilities,
   success/invalid/unknown/timeout adapter mapping and `EngineToolAdapter`.

@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -119,6 +120,50 @@ class SkillCatalogBridgeTest {
         )
         assertEquals(listOf("Beta", "My Skill"), outcome.skills.map { it.name })
         assertEquals(2, outcome.totalDiscovered)
+    }
+
+    @Test
+    fun `watcher anchors on nearest existing ancestor up to and including boundary`() {
+        val filesDir = File(tmp.root, "files").also { it.mkdirs() }
+        val workspace = File(tmp.root, "workspace").also { it.mkdirs() }
+        val watcher = AndroidSkillCatalogWatcher(emptyList())
+        val projectRoot = File(workspace, ".zcode/skills")
+        assertEquals(
+            normalized(workspace),
+            normalized(watcher.watchDirectory(projectRoot, workspace.path)!!),
+        )
+        File(workspace, ".zcode").mkdirs()
+        assertEquals(
+            normalized(File(workspace, ".zcode")),
+            normalized(watcher.watchDirectory(projectRoot, workspace.path)!!),
+        )
+        val missingWorkspace = File(tmp.root, "missing-workspace")
+        assertNull(
+            watcher.watchDirectory(
+                File(missingWorkspace, ".agents/skills"),
+                missingWorkspace.path,
+            ),
+        )
+
+        val minisRoot = File(filesDir, "minis-global/skills")
+        assertNull(watcher.watchDirectory(minisRoot, minisRoot.path))
+        val minisGlobal = File(filesDir, "minis-global").also { it.mkdirs() }
+        assertEquals(
+            normalized(minisGlobal),
+            normalized(watcher.watchDirectory(minisRoot, minisRoot.path)!!),
+        )
+
+        val home = File(tmp.root, "rootfs/root").also { it.mkdirs() }
+        val userRoot = File(home, ".zcode/skills")
+        assertEquals(
+            normalized(home),
+            normalized(watcher.watchDirectory(userRoot, home.path)!!),
+        )
+        val existingRoot = File(home, ".agents/skills").also { it.mkdirs() }
+        assertEquals(
+            normalized(existingRoot),
+            normalized(watcher.watchDirectory(existingRoot, home.path)!!),
+        )
     }
 
     @Test

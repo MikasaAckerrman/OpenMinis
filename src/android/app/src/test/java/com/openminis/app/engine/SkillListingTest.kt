@@ -127,6 +127,43 @@ class SkillListingTest {
     }
 
     @Test
+    fun `names-only degradation respects 20k budget and later batches announce the rest`() {
+        val skills = (1..500).map { index ->
+            val name = "skill-%03d".format(index)
+            skill(
+                name = name,
+                description = "d".repeat(200),
+                path = "/var/minis/skills/$name/SKILL.md",
+            )
+        }
+        val outcome = outcome(*skills.toTypedArray())
+        val entries = ArrayList<SkillListingEntry>()
+        val fingerprints = HashSet<String>()
+        var batches = 0
+        while (true) {
+            val entry = SkillListing.collect(outcome, entries) ?: break
+            assertTrue(entry.content.length <= SkillCatalogContract.MAX_LISTING_CHARS)
+            assertFalse(entry.content.contains("dddd"))
+            assertTrue(entry.content.startsWith(SkillCatalogContract.LISTING_HEADING))
+            val delta = entry.metadata.delta ?: error("delta missing")
+            assertEquals(delta.names.size, delta.fingerprints.size)
+            fingerprints.addAll(delta.fingerprints)
+            entries.add(entry)
+            batches++
+            if (batches > 10) error("listing did not converge")
+        }
+        assertEquals(500, fingerprints.size)
+        assertTrue(batches >= 2)
+        assertTrue(
+            entries.first().content.contains(
+                "- skill-001 (file: /var/minis/skills/skill-001/SKILL.md)",
+            ),
+        )
+        assertEquals(500, SkillListing.announcedFingerprints(entries).size)
+        assertNull(SkillListing.collect(outcome, entries))
+    }
+
+    @Test
     fun `format includes when_to_use alias suffix and truncates description`() {
         val aliased = skill(
             "pptx",
@@ -138,6 +175,10 @@ class SkillListingTest {
             "- docs:pptx: Create slides - when asked" +
                 " (also loadable as pptx) (file: /skills/pptx/SKILL.md)",
             SkillListing.formatSkillLine(aliased),
+        )
+        assertEquals(
+            "- demo: desc (file: /skills/demo/SKILL.md)",
+            SkillListing.formatSkillLine(skill("demo", description = "desc", whenToUse = "")),
         )
         val long = skill("long", description = "x".repeat(300))
         val line = SkillListing.formatSkillLine(long)

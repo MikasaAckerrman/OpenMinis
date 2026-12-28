@@ -30,6 +30,7 @@ data class SkillListingEntry(
  * - fingerprints stay based on the full line so a bigger budget later does
  *   not re-announce an already announced batch.
  */
+@Suppress("TooManyFunctions")
 object SkillListing {
     private const val HEX_CHARS = "0123456789abcdef"
     private const val ELLIPSIS = "..."
@@ -50,8 +51,9 @@ object SkillListing {
         skill: SkillMetadata,
         maxDescriptionChars: Int = SkillCatalogContract.MAX_LISTING_DESCRIPTION_CHARS,
     ): String {
-        val description = if (skill.whenToUse != null) {
-            "${skill.description} - ${skill.whenToUse}"
+        val whenToUse = skill.whenToUse
+        val description = if (!whenToUse.isNullOrEmpty()) {
+            "${skill.description} - $whenToUse"
         } else {
             skill.description
         }
@@ -72,15 +74,28 @@ object SkillListing {
     fun buildSkillsContent(
         skills: List<SkillMetadata>,
         budget: Int = SkillCatalogContract.MAX_LISTING_CHARS,
-    ): String {
-        val lines = listOf(SkillCatalogContract.LISTING_HEADING, "")
+    ): String = buildListing(skills, budget).content
+
+    private fun buildListing(skills: List<SkillMetadata>, budget: Int): SkillListingContent {
+        val safeBudget = budget.coerceAtLeast(0)
+        val header = listOf(SkillCatalogContract.LISTING_HEADING, "")
         val sorted = sortSkillsForListing(skills)
-        val full = (lines + sorted.map { formatSkillLine(it) }).joinToString("\n")
-        if (full.length <= budget) return full
-        val namesOnly = sorted.map { skill ->
-            "- ${displayName(skill)}${bareAliasSuffix(skill)} (file: ${skill.path})"
+        val full = (header + sorted.map { formatSkillLine(it) }).joinToString("\n")
+        if (full.length <= safeBudget) return SkillListingContent(sorted, full)
+        val namesOnly = header.joinToString("\n")
+        val selected = ArrayList<SkillMetadata>()
+        val rows = ArrayList<String>()
+        var length = namesOnly.length
+        for (skill in sorted) {
+            val row = "- ${displayName(skill)}${bareAliasSuffix(skill)} (file: ${skill.path})"
+            val nextLength = length + 1 + row.length
+            if (nextLength > safeBudget) break
+            rows.add(row)
+            selected.add(skill)
+            length = nextLength
         }
-        return (lines + namesOnly).joinToString("\n")
+        val content = (header + rows).joinToString("\n").take(safeBudget)
+        return SkillListingContent(selected, content)
     }
 
     fun fingerprintOf(line: String): String {
@@ -129,6 +144,7 @@ object SkillListing {
         return announced
     }
 
+    @Suppress("ReturnCount")
     fun collect(
         outcome: SkillLoadOutcome,
         entries: List<SkillListingEntry> = emptyList(),
@@ -147,22 +163,23 @@ object SkillListing {
         }.filter { it.fingerprint !in announced }
         val unique = LinkedHashMap<String, PendingSkill>()
         for (item in pending) unique.putIfAbsent(item.fingerprint, item)
-        return if (unique.isEmpty()) {
-            null
-        } else {
-            val batch = unique.values.toList()
-            val delta = SkillListingDelta(
-                names = batch.map { displayName(it.skill) },
-                fingerprints = batch.map { it.fingerprint },
-            )
-            SkillListingEntry(
-                content = buildSkillsContent(batch.map { it.skill }, metadataBudget),
-                metadata = SkillListingMetadata(
-                    source = SkillCatalogContract.LISTING_SOURCE,
-                    delta = delta,
-                ),
-            )
-        }
+        if (unique.isEmpty()) return null
+        val batch = unique.values.toList()
+        val listing = buildListing(batch.map { it.skill }, metadataBudget)
+        if (listing.skills.isEmpty()) return null
+        val pendingBySkill = batch.associateBy { it.skill }
+        val selected = listing.skills.mapNotNull { pendingBySkill[it] }
+        val delta = SkillListingDelta(
+            names = selected.map { displayName(it.skill) },
+            fingerprints = selected.map { it.fingerprint },
+        )
+        return SkillListingEntry(
+            content = listing.content,
+            metadata = SkillListingMetadata(
+                source = SkillCatalogContract.LISTING_SOURCE,
+                delta = delta,
+            ),
+        )
     }
 
     fun expandSkillContextVariables(content: String, baseDirectory: String): String =
@@ -172,4 +189,9 @@ object SkillListing {
         Regex("""\$\{(CLAUDE_SKILL_DIR|ZCODE_SKILL_DIR)\}""")
 
     private data class PendingSkill(val skill: SkillMetadata, val fingerprint: String)
+
+    private data class SkillListingContent(
+        val skills: List<SkillMetadata>,
+        val content: String,
+    )
 }

@@ -163,16 +163,16 @@ class AndroidSkillCatalogWatcher(
         }
     }
 
-    private fun watchDirectory(root: File, boundaryPath: String?): File? {
+    internal fun watchDirectory(root: File, boundaryPath: String?): File? {
         if (root.isDirectory) return root
-        val boundary = boundaryPath?.let { File(it).absoluteFile }
-        val sameBoundary = boundary != null && boundary.path == root.absolutePath
-        val stopAt = if (sameBoundary) boundary.parentFile else boundary
+        val bound = anchorBound(root, boundaryPath)
         var current = root.parentFile
         var found: File? = null
-        while (current != null && found == null && !reachedStop(current, stopAt)) {
+        while (current != null && found == null) {
             if (current.isDirectory) {
                 found = current
+            } else if (bound != null && current.path == bound.path) {
+                current = null
             } else {
                 val parent = current.parentFile
                 current = if (parent == null || parent.path == current.path) null else parent
@@ -181,8 +181,20 @@ class AndroidSkillCatalogWatcher(
         return found
     }
 
-    private fun reachedStop(current: File, stopAt: File?): Boolean =
-        stopAt != null && current.path == stopAt.path
+    /**
+     * Nearest allowed anchor: the root's boundary (inclusive), or the parent
+     * when the boundary is the root itself (Minis root: `<minis-global>/skills`).
+     */
+    private fun anchorBound(root: File, boundaryPath: String?): File? {
+        val boundary = boundaryPath?.let { File(it).absoluteFile.toPath().normalize() }
+            ?: return null
+        val rootPath = root.absoluteFile.toPath().normalize()
+        return when {
+            rootPath == boundary -> boundary.toFile().parentFile
+            rootPath.startsWith(boundary) -> boundary.toFile()
+            else -> null
+        }
+    }
 
     @Suppress("DEPRECATION")
     private fun createObserver(directory: File, onChange: () -> Unit): FileObserver =
