@@ -163,7 +163,10 @@ class AndroidSkillCatalogWatcher(
         }
     }
 
-    internal fun watchDirectory(root: File, boundaryPath: String?): File? {
+    internal fun anchorDirectory(root: File, boundaryPath: String?): File? =
+        watchDirectory(root, boundaryPath)
+
+    private fun watchDirectory(root: File, boundaryPath: String?): File? {
         if (root.isDirectory) return root
         val bound = anchorBound(root, boundaryPath)
         var current = root.parentFile

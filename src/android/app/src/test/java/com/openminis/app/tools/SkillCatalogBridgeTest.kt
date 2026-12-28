@@ -130,39 +130,39 @@ class SkillCatalogBridgeTest {
         val projectRoot = File(workspace, ".zcode/skills")
         assertEquals(
             normalized(workspace),
-            normalized(watcher.watchDirectory(projectRoot, workspace.path)!!),
+            normalized(watcher.anchorDirectory(projectRoot, workspace.path)!!),
         )
         File(workspace, ".zcode").mkdirs()
         assertEquals(
             normalized(File(workspace, ".zcode")),
-            normalized(watcher.watchDirectory(projectRoot, workspace.path)!!),
+            normalized(watcher.anchorDirectory(projectRoot, workspace.path)!!),
         )
         val missingWorkspace = File(tmp.root, "missing-workspace")
         assertNull(
-            watcher.watchDirectory(
+            watcher.anchorDirectory(
                 File(missingWorkspace, ".agents/skills"),
                 missingWorkspace.path,
             ),
         )
 
         val minisRoot = File(filesDir, "minis-global/skills")
-        assertNull(watcher.watchDirectory(minisRoot, minisRoot.path))
+        assertNull(watcher.anchorDirectory(minisRoot, minisRoot.path))
         val minisGlobal = File(filesDir, "minis-global").also { it.mkdirs() }
         assertEquals(
             normalized(minisGlobal),
-            normalized(watcher.watchDirectory(minisRoot, minisRoot.path)!!),
+            normalized(watcher.anchorDirectory(minisRoot, minisRoot.path)!!),
         )
 
         val home = File(tmp.root, "rootfs/root").also { it.mkdirs() }
         val userRoot = File(home, ".zcode/skills")
         assertEquals(
             normalized(home),
-            normalized(watcher.watchDirectory(userRoot, home.path)!!),
+            normalized(watcher.anchorDirectory(userRoot, home.path)!!),
         )
         val existingRoot = File(home, ".agents/skills").also { it.mkdirs() }
         assertEquals(
             normalized(existingRoot),
-            normalized(watcher.watchDirectory(existingRoot, home.path)!!),
+            normalized(watcher.anchorDirectory(existingRoot, home.path)!!),
         )
     }
 
