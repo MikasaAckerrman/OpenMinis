@@ -70,6 +70,7 @@ object SkillTool {
         io = true,
         planPolicy = PlanModePolicy.ALLOW,
         categoryKey = "system",
+        argAliases = mapOf("name" to "skill"),
     )
 
     suspend fun execute(

@@ -3,6 +3,8 @@
 package com.openminis.app.engine
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -70,11 +72,11 @@ class SkillListingPersistenceTest {
         assertTrue(store.append("session-2", second))
         assertEquals(listOf(first), store.load("session-1"))
         assertEquals(listOf(second), store.load("session-2"))
-        assertTrue(store.load("missing").isEmpty())
+        assertTrue(store.load("missing").orEmpty().isEmpty())
         assertTrue(!store.append("../escape", first))
         assertTrue(!store.append("a/b", first))
         assertTrue(!store.append("", first))
-        assertTrue(store.load("../escape").isEmpty())
+        assertTrue(store.load("../escape").orEmpty().isEmpty())
     }
 
     @Test
@@ -90,12 +92,69 @@ class SkillListingPersistenceTest {
         val cold = SkillListingCollector(FileSkillListingStore(dir))
         assertNull(cold.collect("s1", outcome("alpha", "beta")))
         val storedAfterCold = FileSkillListingStore(dir).load("s1")
-        assertEquals(2, storedAfterCold.size)
-        assertEquals(first.content, storedAfterCold[0].content)
-        assertEquals(gamma.content, storedAfterCold[1].content)
-        assertEquals(listOf("gamma"), storedAfterCold[1].metadata.delta?.names)
+        assertEquals(2, storedAfterCold?.size)
+        assertEquals(first.content, storedAfterCold?.get(0)?.content)
+        assertEquals(gamma.content, storedAfterCold?.get(1)?.content)
+        assertEquals(listOf("gamma"), storedAfterCold?.get(1)?.metadata?.delta?.names)
         assertNull(cold.collect("s1", outcome("alpha", "beta", "gamma")))
         assertEquals(3, cold.announcedFingerprints("s1").size)
+    }
+
+    @Test
+    fun `collector uses effective entries and compact resets persisted history`() {
+        val dir = File(tmp.root, "listings")
+        val store = FileSkillListingStore(dir)
+        val collector = SkillListingCollector(store)
+        val initial = collector.collect("s1", outcome("alpha", "beta"))!!
+        val gamma = collector.collect("s1", outcome("alpha", "beta", "gamma"))!!
+        assertNull(collector.collect("s1", outcome("alpha", "beta", "gamma")))
+        assertTrue(collector.compact("s1", listOf(gamma)))
+        assertEquals(listOf(gamma), FileSkillListingStore(dir).load("s1"))
+        val refilled = collector.collect("s1", outcome("alpha", "beta", "gamma"))!!
+        assertEquals(listOf("alpha", "beta"), refilled.metadata.delta?.names)
+        assertNull(collector.collect("s1", outcome("alpha", "beta", "gamma")))
+        assertTrue(collector.compact("s1", emptyList()))
+        assertTrue(store.load("s1").orEmpty().isEmpty())
+        val effective = collector.collect(
+            "s1",
+            outcome("alpha", "beta", "gamma"),
+            effectiveEntries = listOf(initial),
+        )!!
+        assertEquals(listOf("gamma"), effective.metadata.delta?.names)
+        assertEquals(listOf(effective), store.load("s1"))
+    }
+
+    @Test
+    fun `unreadable file history fails closed and collector does not announce`() {
+        val dir = File(tmp.root, "listings").also { it.mkdirs() }
+        val blocker = File(dir, "s1.jsonl").also { it.mkdirs() }
+        val store = FileSkillListingStore(dir)
+        assertNull(store.load("s1"))
+        val collector = SkillListingCollector(store)
+        assertNull(collector.collect("s1", outcome("alpha")))
+        assertNull(FileSkillListingStore(dir).load("s1"))
+        blocker.delete()
+    }
+
+    @Test
+    fun `concurrent collectors on separate stores append a single delta`() {
+        val dir = File(tmp.root, "listings")
+        val start = CountDownLatch(1)
+        val results = arrayOfNulls<SkillListingEntry>(2)
+        val threads = (0..1).map { index ->
+            thread {
+                start.await()
+                val collector = SkillListingCollector(FileSkillListingStore(dir))
+                results[index] = collector.collect("s1", outcome("alpha"))
+            }
+        }
+        start.countDown()
+        threads.forEach { it.join(5_000) }
+        val emitted = results.filterNotNull()
+        assertEquals(1, emitted.size)
+        val stored = FileSkillListingStore(dir).load("s1").orEmpty()
+        assertEquals(1, stored.size)
+        assertEquals(emitted.single().content, stored.single().content)
     }
 
     @Test

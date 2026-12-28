@@ -5,6 +5,7 @@ package com.openminis.app.tools
 import com.openminis.app.data.repository.SkillRepository
 import com.openminis.app.engine.MutationKind
 import com.openminis.app.engine.PlanModePolicy
+import com.openminis.app.engine.PreflightValue
 import com.openminis.app.engine.RiskLevel
 import com.openminis.app.engine.SkillCatalogContract
 import com.openminis.app.engine.SkillCatalogMatcher
@@ -13,9 +14,14 @@ import com.openminis.app.engine.SkillContent
 import com.openminis.app.engine.SkillLoadOutcome
 import com.openminis.app.engine.SkillMetadata
 import com.openminis.app.engine.SkillNotFoundError
+import com.openminis.app.engine.SkillRoots
 import com.openminis.app.engine.SkillSource
+import com.openminis.app.engine.ToolArgsNormalizer
+import com.openminis.app.engine.ToolCapabilitiesCatalog
 import com.openminis.app.engine.ToolContext
 import com.openminis.app.engine.ToolErrorCode
+import com.openminis.app.engine.ToolPreflight
+import com.openminis.app.engine.ToolRegistry
 import com.openminis.app.engine.ToolScheduler
 import java.io.File
 import kotlinx.coroutines.delay
@@ -52,6 +58,91 @@ class SkillCatalogBridgeTest {
                 sizeBytes = 10,
                 truncated = false,
             )
+        }
+    }
+
+    private class FakeObserverHandle(
+        val directory: File,
+        private val onEvent: (Int, String?) -> Unit,
+    ) : SkillDirectoryObserverHandle {
+        var starts = 0
+        var stops = 0
+
+        override fun start() {
+            starts++
+        }
+
+        override fun stop() {
+            stops++
+        }
+
+        fun fire(event: Int, path: String? = null) {
+            onEvent(event, path)
+        }
+    }
+
+    private class FakeObserverFactory : SkillDirectoryObserverFactory {
+        val created = ArrayList<FakeObserverHandle>()
+
+        override fun create(
+            directory: File,
+            onEvent: (Int, String?) -> Unit,
+        ): SkillDirectoryObserverHandle {
+            val handle = FakeObserverHandle(directory, onEvent)
+            created.add(handle)
+            return handle
+        }
+
+        fun latest(directory: File): FakeObserverHandle =
+            created.last { it.directory.path == directory.absolutePath }
+    }
+
+    @Test
+    fun `watcher rebinds anchors when roots are created deleted and recreated`() {
+        val filesDir = File(tmp.root, "files").also { it.mkdirs() }
+        val minisGlobal = File(filesDir, "minis-global").also { it.mkdirs() }
+        val minisRoot = File(minisGlobal, "skills")
+        val roots = listOf(SkillRoots.minisRoot(minisRoot))
+        val factory = FakeObserverFactory()
+        val watcher = AndroidSkillCatalogWatcher(roots, factory)
+        var changes = 0
+        val handle = watcher.start { changes++ }
+        try {
+            assertEquals(
+                listOf(normalized(minisGlobal)),
+                factory.created.map { normalized(it.directory) },
+            )
+            val initial = factory.latest(minisGlobal)
+            minisRoot.mkdirs()
+            initial.fire(0x100, "skills")
+            assertEquals(
+                listOf(normalized(minisGlobal), normalized(minisRoot)),
+                factory.created.map { normalized(it.directory) },
+            )
+            assertEquals(1, initial.stops)
+            assertEquals(1, changes)
+            val rootHandle = factory.latest(minisRoot)
+            File(minisRoot, "demo").mkdirs()
+            rootHandle.fire(0x100, "demo")
+            assertEquals(2, changes)
+            minisRoot.deleteRecursively()
+            rootHandle.fire(0x400, null)
+            assertEquals(normalized(minisGlobal), normalized(factory.created.last().directory))
+            assertEquals(1, rootHandle.stops)
+            assertEquals(3, changes)
+            val rebound = factory.latest(minisGlobal)
+            minisRoot.mkdirs()
+            rebound.fire(0x100, "skills")
+            assertEquals(normalized(minisRoot), normalized(factory.created.last().directory))
+            assertEquals(4, changes)
+            handle.close()
+            val latest = factory.created.last()
+            assertEquals(1, latest.stops)
+            val before = changes
+            latest.fire(0x100, "late")
+            assertEquals(before, changes)
+        } finally {
+            handle.close()
         }
     }
 
@@ -104,6 +195,7 @@ class SkillCatalogBridgeTest {
         assertEquals("/var/minis/skills/my-skill", metadata.directory)
         assertEquals("/var/minis/skills", metadata.rootPath)
         assertEquals(normalized(File(hostDir, "my-skill/SKILL.md")), normalized(File(metadata.hostPath)))
+        assertEquals(normalized(hostDir), normalized(File(metadata.boundaryPath!!)))
         assertEquals(SkillSource.MINIS, metadata.source)
         assertEquals(
             listOf("name", "description", "version"),
@@ -164,6 +256,41 @@ class SkillCatalogBridgeTest {
             normalized(existingRoot),
             normalized(watcher.anchorDirectory(existingRoot, home.path)!!),
         )
+    }
+
+    @Test
+    fun `legacy name alias normalizes and passes preflight after registration`() {
+        val metadata = SkillCatalogBridge.metadataFromRepositorySkill(
+            SkillRepository.Skill(id = "my-skill", name = "My Skill", description = "desc"),
+            File(tmp.root, "files/minis-global/skills"),
+        )
+        val registry = ToolRegistry()
+        registry.register(SkillTool.EngineToolAdapter(StaticPort(metadata)))
+        try {
+            val normalized = ToolArgsNormalizer.normalize(
+                "Skill",
+                """{"name":"My Skill"}""",
+            )
+            assertEquals("Skill", normalized.toolName)
+            assertEquals("""{"skill":"My Skill"}""", normalized.argsJson)
+            assertNull(
+                ToolPreflight.validate(
+                    "Skill",
+                    mapOf("name" to PreflightValue.Text("My Skill")),
+                    SkillTool.definition(),
+                ),
+            )
+            assertNull(
+                ToolPreflight.validate(
+                    "Skill",
+                    mapOf("skill" to PreflightValue.Text("My Skill")),
+                    SkillTool.definition(),
+                ),
+            )
+        } finally {
+            ToolCapabilitiesCatalog.unregister("Skill")
+        }
+        assertNull(ToolCapabilitiesCatalog.find("Skill"))
     }
 
     @Test

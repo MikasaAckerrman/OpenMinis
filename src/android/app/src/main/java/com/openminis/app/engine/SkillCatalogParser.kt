@@ -162,7 +162,10 @@ object SkillCatalogParser {
         } else {
             -1
         }
-        return if (endIndex > 0) lines.subList(1, endIndex).joinToString("\n") else null
+        if (endIndex <= 0) return null
+        val frontmatter = lines.subList(1, endIndex).joinToString("\n")
+        // ZCode treats empty frontmatter (`---\n---`) as absent (directory-name skill).
+        return frontmatter.takeIf { it.isNotEmpty() }
     }
 
     fun stripFrontmatter(content: String): String {
@@ -182,11 +185,13 @@ object SkillCatalogParser {
         }
     }
 
+    @Suppress("ReturnCount")
     fun readContent(
         metadata: SkillMetadata,
         maxBytes: Int = SkillCatalogContract.MAX_SKILL_BYTES,
     ): SkillContent? {
         val file = File(metadata.hostPath)
+        if (!isWithinBoundary(file, metadata.boundaryPath)) return null
         val cap = maxBytes.coerceAtLeast(0)
         val sizeBytes = file.length()
         val truncated = sizeBytes > cap
@@ -230,6 +235,25 @@ object SkillCatalogParser {
         return value.substring(0, end)
     }
 
+    private fun isWithinBoundary(file: File, boundaryPath: String?): Boolean {
+        if (boundaryPath == null) return true
+        val boundary = try {
+            File(boundaryPath).canonicalFile.toPath()
+        } catch (_: IOException) {
+            File(boundaryPath).toPath().toAbsolutePath().normalize()
+        } catch (_: SecurityException) {
+            File(boundaryPath).toPath().toAbsolutePath().normalize()
+        }
+        val canonical = try {
+            file.canonicalFile.toPath()
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+        return canonical != null && (canonical == boundary || canonical.startsWith(boundary))
+    }
+
     private fun buildMetadata(
         fields: ParsedFields,
         context: ParseContext,
@@ -253,6 +277,7 @@ object SkillCatalogParser {
             safeToAutoLoad = fields.safeToAutoLoad,
             frontmatterKeys = fields.frontmatterKeys,
             allowImplicitInvocation = true,
+            boundaryPath = root.boundaryPath,
         )
     }
 

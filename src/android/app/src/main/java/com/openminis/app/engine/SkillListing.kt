@@ -89,7 +89,8 @@ object SkillListing {
         for (skill in sorted) {
             val row = "- ${displayName(skill)}${bareAliasSuffix(skill)} (file: ${skill.path})"
             val nextLength = length + 1 + row.length
-            if (nextLength > safeBudget) break
+            // An overlong row is skipped instead of starving every later row.
+            if (nextLength > safeBudget) continue
             rows.add(row)
             selected.add(skill)
             length = nextLength

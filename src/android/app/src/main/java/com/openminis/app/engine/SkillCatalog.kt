@@ -80,6 +80,8 @@ data class SkillMetadata(
     val safeToAutoLoad: Boolean = true,
     val frontmatterKeys: List<String> = emptyList(),
     val allowImplicitInvocation: Boolean = true,
+    /** Trusted host boundary checked again right before reading the body. */
+    val boundaryPath: String? = null,
 ) {
     val displayName: String get() = qualifiedName ?: name
 }

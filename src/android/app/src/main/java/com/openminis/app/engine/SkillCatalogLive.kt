@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -57,17 +58,20 @@ class LiveSkillCatalog(
     private var pendingTimer: Job? = null
     private var generation = 0L
     private var watcherHandle: AutoCloseable? = null
+    private var scanSequence = 0L
+    private var publishedSequence = 0L
 
     /** Number of completed scans (initial scan + refreshes); observability/tests. */
     val scanCount: Int get() = scans.get()
 
     init {
+        val initialTicket = synchronized(lock) { ++scanSequence }
         val handle = watcher.start { notifyChanged() }
         synchronized(lock) { watcherHandle = handle }
         if (closed) {
             handle.close()
         } else {
-            loadInitial()
+            loadInitial(initialTicket)
         }
     }
 
@@ -128,37 +132,48 @@ class LiveSkillCatalog(
         closeJob.cancel()
     }
 
-    private fun loadInitial() {
+    @Suppress("TooGenericExceptionCaught")
+    private fun loadInitial(ticket: Long) {
         val loaded = try {
             scanner(roots, disabledPaths)
         } catch (_: Exception) {
-            SkillLoadOutcome(emptyList(), emptyList(), 0)
+            null
         }
-        synchronized(lock) {
-            if (!closed) {
-                snapshot = loaded
-                scans.incrementAndGet()
-            }
+        if (loaded != null) {
+            publish(ticket, loaded)
         }
     }
 
+    private fun publish(ticket: Long, loaded: SkillLoadOutcome) {
+        synchronized(lock) {
+            if (closed || ticket < publishedSequence) return
+            snapshot = loaded
+            publishedSequence = ticket
+            scans.incrementAndGet()
+        }
+    }
+
+    /**
+     * Runs the scan in a child of [catalogScope], never in the caller's
+     * coroutine: cancelling/timing out the caller returns immediately while
+     * the scan still finishes and publishes the refreshed snapshot.
+     */
+    private suspend fun refreshNow(): SkillLoadOutcome {
+        val job = catalogScope.async(ioDispatcher) { runRefresh() }
+        return job.await()
+    }
+
     @Suppress("TooGenericExceptionCaught", "InstanceOfCheckForException")
-    private suspend fun refreshNow(): SkillLoadOutcome = refreshMutex.withLock {
-        if (closed) return snapshot
+    private suspend fun runRefresh(): SkillLoadOutcome = refreshMutex.withLock {
+        if (closed) return@withLock snapshot
+        val ticket = synchronized(lock) { ++scanSequence }
         val loaded = try {
-            withContext(ioDispatcher) { scanner(roots, disabledPaths) }
+            scanner(roots, disabledPaths)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             null
         }
-        if (loaded != null) {
-            synchronized(lock) {
-                if (!closed) {
-                    snapshot = loaded
-                    scans.incrementAndGet()
-                }
-            }
-        }
+        if (loaded != null) publish(ticket, loaded)
         snapshot
     }
 
@@ -220,7 +235,7 @@ class SkillCatalogRegistry(
     @Volatile
     private var closed = false
 
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "ThrowsCount")
     suspend fun acquire(
         roots: List<SkillRoot>,
         disabledPaths: Set<String> = emptySet(),
@@ -253,6 +268,7 @@ class SkillCatalogRegistry(
             if (existing != null) existing.flush()
         } catch (error: Exception) {
             release(key, catalog)
+            if (closed) throw closedError()
             throw error
         }
         val view = synchronized(lock) {

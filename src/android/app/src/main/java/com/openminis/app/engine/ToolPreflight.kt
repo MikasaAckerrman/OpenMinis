@@ -57,14 +57,16 @@ object ToolPreflight {
         args: Map<String, PreflightValue>,
         toolDef: AgentToolDefinition,
     ): String? {
+        val aliasMap = ToolCapabilitiesCatalog.find(name)?.argAliases.orEmpty()
+        val resolved = resolveAliases(args, aliasMap)
         val enforced = toolDef.required.filter { it !in NON_BLOCKING_FIELDS }
-        if (args.isEmpty() && enforced.isNotEmpty()) {
+        if (resolved.isEmpty() && enforced.isNotEmpty()) {
             return "Tool '$name' was called with empty arguments {} but requires: " +
                 "${enforced.joinToString(", ")}."
         }
         val missing = mutableListOf<String>()
         for (field in enforced) {
-            val raw = args[field]
+            val raw = resolved[field]
             if (raw == null || raw is PreflightValue.Null) {
                 missing.add(field)
                 continue
@@ -86,7 +88,7 @@ object ToolPreflight {
         // self-correction. Optional params are checked only when PRESENT.
         // Unknown extra fields stay non-errors on purpose.
         for ((field, param) in toolDef.parameters) {
-            val raw = args[field] ?: continue
+            val raw = resolved[field] ?: continue
             if (raw is PreflightValue.Null) continue
             val expected = param.type.lowercase()
             val typeOk = when (expected) {
@@ -118,6 +120,19 @@ object ToolPreflight {
             }
         }
         return null
+    }
+
+    private fun resolveAliases(
+        args: Map<String, PreflightValue>,
+        aliases: Map<String, String>,
+    ): Map<String, PreflightValue> {
+        if (aliases.isEmpty()) return args
+        val resolved = LinkedHashMap(args)
+        for ((alias, target) in aliases) {
+            val value = resolved[alias] ?: continue
+            if (target !in resolved) resolved[target] = value
+        }
+        return resolved
     }
 
     /** True when "" is a legal value for this exact (tool, field) pair. */

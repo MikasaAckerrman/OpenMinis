@@ -5,6 +5,7 @@ package com.openminis.app.engine
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -123,6 +124,33 @@ class SkillToolTest {
             assertTrue(input, result.output.startsWith("Invalid skill format:"))
         }
         assertEquals(0, port.flushes)
+    }
+
+    @Test
+    fun `non-string args is rejected while absent or null args remains valid`() = runBlocking {
+        val port = FakePort(outcome(skill()))
+        val invalid = listOf(
+            """{"skill":"demo-skill","args":123}""",
+            """{"skill":"demo-skill","args":["x"]}""",
+            """{"skill":"demo-skill","args":{"k":"v"}}""",
+            """{"skill":"demo-skill","args":true}""",
+        )
+        for (input in invalid) {
+            assertNull(input, SkillToolEngine.parseInput(input))
+            val result = SkillToolEngine.execute(input, port)
+            assertFalse(input, result.success)
+            assertEquals(input, SkillToolEngine.INVALID_FORMAT_CODE, result.errorCode)
+            assertEquals(
+                input,
+                "Invalid skill format: args must be a string",
+                result.output,
+            )
+        }
+        assertEquals(0, port.flushes)
+        assertTrue(SkillToolEngine.execute("""{"skill":"demo-skill"}""", port).success)
+        assertNull(SkillToolEngine.parseInput("""{"skill":"demo-skill","args":null}""")?.args)
+        val parsed = SkillToolEngine.parseInput("""{"skill":"demo-skill","args":"x y"}""")
+        assertEquals("x y", parsed?.args)
     }
 
     @Test

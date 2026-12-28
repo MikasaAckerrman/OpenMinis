@@ -6,7 +6,9 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.openminis.app.data.repository.SkillRepository
+import com.openminis.app.engine.SkillNotFoundError
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +60,68 @@ class SkillCatalogBridgeRepositoryTest {
             SkillCatalogBridge.snapshotFromRepository(repo, "$tag-other", hostDir)
                 .skills.any { it.id == skill.id },
         )
+        repo.delete(skill.id)
+    }
+
+    @Test
+    fun `repository snapshot loads fresh lazy repository without manual ensureLoaded`() {
+        val seeded = SkillRepository(context, autoLoad = false)
+        seeded.ensureLoaded()
+        val tag = "p54lazy${System.nanoTime()}"
+        val skill = seeded.add(name = "$tag-skill", description = "desc", body = "body")
+            ?: error("skill add failed")
+        val hostDir = SkillCatalogBridge.minisSkillsDirectory(context.filesDir)
+        val freshLazy = SkillRepository(context, autoLoad = false)
+        assertFalse(freshLazy.isLoaded())
+        val snapshot = SkillCatalogBridge.snapshotFromRepository(
+            freshLazy,
+            "$tag-session",
+            hostDir,
+        )
+        assertTrue(freshLazy.isLoaded())
+        assertTrue(snapshot.skills.any { it.id == skill.id })
+        val freshAuto = SkillRepository(context, autoLoad = true)
+        val autoSnapshot = SkillCatalogBridge.snapshotFromRepository(
+            freshAuto,
+            "$tag-auto",
+            hostDir,
+        )
+        assertTrue(autoSnapshot.skills.any { it.id == skill.id })
+        seeded.delete(skill.id)
+    }
+
+    @Test
+    fun `openCatalog applies repository enabled and session overrides`() = runBlocking {
+        val repo = SkillRepository(context, autoLoad = false)
+        repo.ensureLoaded()
+        val tag = "p54open${System.nanoTime()}"
+        val skill = repo.add(name = "$tag-skill", description = "desc", body = "body")
+            ?: error("skill add failed")
+        val session = "$tag-session"
+        val enabledPort = SkillCatalogBridge.openCatalog(context, session, repo)
+        try {
+            assertTrue(
+                enabledPort.currentCatalog().skills.any { it.id == skill.id },
+            )
+        } finally {
+            enabledPort.close()
+        }
+        repo.setSessionOverride(session, skill.id, false)
+        val disabledPort = SkillCatalogBridge.openCatalog(context, session, repo)
+        try {
+            assertFalse(
+                disabledPort.currentCatalog().skills.any { it.id == skill.id },
+            )
+            var notFound = false
+            try {
+                disabledPort.loadSkill("$tag-skill")
+            } catch (_: SkillNotFoundError) {
+                notFound = true
+            }
+            assertTrue("disabled skill must not load", notFound)
+        } finally {
+            disabledPort.close()
+        }
         repo.delete(skill.id)
     }
 

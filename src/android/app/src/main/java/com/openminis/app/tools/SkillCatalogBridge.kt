@@ -10,12 +10,17 @@ import com.openminis.app.engine.SkillCatalogRegistry
 import com.openminis.app.engine.SkillCatalogWatcher
 import com.openminis.app.engine.SkillLoadOutcome
 import com.openminis.app.engine.SkillMetadata
+import com.openminis.app.engine.SkillNotFoundError
 import com.openminis.app.engine.SkillRoot
 import com.openminis.app.engine.SkillRoots
 import com.openminis.app.engine.SkillScope
 import com.openminis.app.engine.SkillSource
-import com.openminis.app.sandbox.RootfsManager
+import com.openminis.app.engine.SkillContent
+import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
 
 /**
@@ -64,7 +69,7 @@ object SkillCatalogBridge {
 
     fun roots(context: Context, sessionId: String): List<SkillRoot> {
         val app = context.applicationContext
-        val rootfs = RootfsManager.getInstance(app).rootfsDir
+        val rootfs = File(app.filesDir, "alpine-rootfs")
         val workspace = CustomCommands.workspaceDirectoryFor(app.filesDir, sessionId)
         return rootsFor(app.filesDir, rootfs, workspace)
     }
@@ -92,6 +97,7 @@ object SkillCatalogBridge {
             safeToAutoLoad = true,
             frontmatterKeys = listOf("name", "description", "version"),
             allowImplicitInvocation = true,
+            boundaryPath = hostSkillsDirectory.toPath().toAbsolutePath().normalize().toString(),
         )
     }
 
@@ -113,11 +119,14 @@ object SkillCatalogBridge {
         repository: SkillRepository,
         sessionId: String,
         hostSkillsDirectory: File,
-    ): SkillLoadOutcome = snapshotFromRepository(
-        skills = repository.skills.value,
-        hostSkillsDirectory = hostSkillsDirectory,
-        enabled = { repository.isEnabledForSession(it.id, sessionId) },
-    )
+    ): SkillLoadOutcome {
+        repository.ensureLoaded()
+        return snapshotFromRepository(
+            skills = repository.skills.value,
+            hostSkillsDirectory = hostSkillsDirectory,
+            enabled = { repository.isEnabledForSession(it.id, sessionId) },
+        )
+    }
 
     fun recordSkillUse(repository: SkillRepository?, metadata: SkillMetadata) {
         repository?.recordSkillUse(metadata.id)
@@ -127,40 +136,78 @@ object SkillCatalogBridge {
         watcherFactory = { roots -> AndroidSkillCatalogWatcher(roots) },
     )
 
-    fun openCatalog(context: Context, sessionId: String): SkillCatalogPort {
-        val roots = roots(context, sessionId)
-        return LiveSkillCatalog(
-            roots = roots,
-            watcher = AndroidSkillCatalogWatcher(roots),
-        )
+    private val sharedRegistry: SkillCatalogRegistry by lazy { createRegistry() }
+
+    /**
+     * Opens a shared, repository-filtered view for the session. Entries are
+     * ref-counted through the process registry and Minis-root skills respect
+     * `SkillRepository` enabled/session overrides.
+     */
+    @JvmOverloads
+    fun openCatalog(
+        context: Context,
+        sessionId: String,
+        repository: SkillRepository? = null,
+    ): SkillCatalogPort {
+        val repo = repository ?: SkillRepository(context.applicationContext)
+        repo.ensureLoaded()
+        val view = runBlocking { sharedRegistry.acquire(roots(context, sessionId)) }
+        return RepositoryFilteredCatalogPort(view, repo, sessionId)
     }
+}
+
+private class RepositoryFilteredCatalogPort(
+    private val delegate: SkillCatalogPort,
+    private val repository: SkillRepository,
+    private val sessionId: String,
+) : SkillCatalogPort {
+    override fun currentCatalog(): SkillLoadOutcome = filter(delegate.currentCatalog())
+
+    override suspend fun flush(): SkillLoadOutcome = filter(delegate.flush())
+
+    override suspend fun loadSkill(name: String, maxBytes: Int): SkillContent {
+        val content = delegate.loadSkill(name, maxBytes)
+        if (!isAllowed(content.metadata)) throw SkillNotFoundError(name)
+        return content
+    }
+
+    override fun close() {
+        delegate.close()
+    }
+
+    private fun filter(outcome: SkillLoadOutcome): SkillLoadOutcome =
+        outcome.copy(skills = outcome.skills.filter(::isAllowed))
+
+    private fun isAllowed(metadata: SkillMetadata): Boolean =
+        metadata.source != SkillSource.MINIS ||
+            repository.isEnabledForSession(metadata.id, sessionId)
 }
 
 /**
  * Android event source for skill catalog changes. Directory [FileObserver]s
- * watch existing roots and the nearest existing ancestor for a missing root;
- * every event calls `onChange`, which [LiveSkillCatalog] tail-debounces by
- * 300 ms. Device/real-PRoot timing is [НП] (code-only P-54).
+ * watch existing roots (or the nearest existing ancestor up to the root's
+ * boundary) and re-anchor on directory create/delete/recreate events, using
+ * the directory identity to catch in-place replacement. Every relevant event
+ * calls `onChange`, which [LiveSkillCatalog] tail-debounces by 300 ms and
+ * runs a fresh single-flight scan. Device/real-PRoot timing is [НП]
+ * (code-only P-54).
  */
 class AndroidSkillCatalogWatcher(
     private val roots: List<SkillRoot>,
 ) : SkillCatalogWatcher {
+    private var observerFactory: SkillDirectoryObserverFactory = AndroidDirectoryObserverFactory
+
+    internal constructor(
+        roots: List<SkillRoot>,
+        observerFactory: SkillDirectoryObserverFactory,
+    ) : this(roots) {
+        this.observerFactory = observerFactory
+    }
+
     override fun start(onChange: () -> Unit): AutoCloseable {
-        val seen = HashSet<String>()
-        val watchers = roots.mapNotNull { root ->
-            val directory = watchDirectory(File(root.path), root.boundaryPath)
-                ?: return@mapNotNull null
-            if (seen.add(directory.path)) {
-                createObserver(directory, onChange).also { it.startWatching() }
-            } else {
-                null
-            }
-        }
-        return AutoCloseable {
-            for (watcher in watchers) {
-                watcher.stopWatching()
-            }
-        }
+        val session = WatchSession(onChange)
+        session.start()
+        return AutoCloseable { session.close() }
     }
 
     internal fun anchorDirectory(root: File, boundaryPath: String?): File? =
@@ -199,23 +246,150 @@ class AndroidSkillCatalogWatcher(
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun createObserver(directory: File, onChange: () -> Unit): FileObserver =
-        object : FileObserver(directory.absolutePath, EVENT_MASK) {
-            override fun onEvent(event: Int, path: String?) {
-                onChange()
+    private fun identityOf(directory: File): String = try {
+        val attributes = Files.readAttributes(
+            directory.toPath(),
+            BasicFileAttributes::class.java,
+        )
+        attributes.fileKey()?.toString() ?: directory.canonicalPath
+    } catch (_: IOException) {
+        directory.path
+    } catch (_: SecurityException) {
+        directory.path
+    } catch (_: UnsupportedOperationException) {
+        directory.path
+    }
+
+    private inner class WatchSession(private val onChange: () -> Unit) {
+        private val lock = Any()
+        private val active = HashMap<String, WatchedAnchor>()
+        private var closed = false
+
+        fun start() {
+            synchronized(lock) {
+                if (!closed) rebindLocked(forceRecreatePath = null)
             }
         }
 
-    private companion object {
-        const val EVENT_MASK = FileObserver.CREATE or
-            FileObserver.DELETE or
-            FileObserver.MOVED_FROM or
-            FileObserver.MOVED_TO or
-            FileObserver.CLOSE_WRITE or
-            FileObserver.MODIFY or
-            FileObserver.ATTRIB or
-            FileObserver.DELETE_SELF or
-            FileObserver.MOVE_SELF
+        fun close() {
+            val handles: List<SkillDirectoryObserverHandle>
+            synchronized(lock) {
+                if (closed) return
+                closed = true
+                handles = active.values.map { it.handle }
+                active.clear()
+            }
+            handles.forEach { it.stop() }
+        }
+
+        fun onEvent(anchorPath: String, event: Int) {
+            val notify = synchronized(lock) {
+                if (closed) {
+                    false
+                } else {
+                    val force = if ((event and SKILL_WATCH_SELF_EVENT_MASK) != 0) {
+                        anchorPath
+                    } else {
+                        null
+                    }
+                    rebindLocked(force)
+                    true
+                }
+            }
+            if (notify) onChange()
+        }
+
+        private fun rebindLocked(forceRecreatePath: String?) {
+            val desired = desiredAnchors()
+            val iterator = active.entries.iterator()
+            while (iterator.hasNext()) {
+                val (path, watched) = iterator.next()
+                val target = desired[path]
+                val stale = target == null ||
+                    target.identity != watched.identity ||
+                    path == forceRecreatePath
+                if (stale) {
+                    iterator.remove()
+                    watched.handle.stop()
+                }
+            }
+            for ((path, target) in desired) {
+                if (active.containsKey(path)) continue
+                val handle = observerFactory.create(target.directory) { event, _ ->
+                    onEvent(path, event)
+                }
+                active[path] = WatchedAnchor(handle, target.identity)
+                handle.start()
+            }
+        }
+
+        private fun desiredAnchors(): Map<String, DesiredAnchor> {
+            val desired = LinkedHashMap<String, DesiredAnchor>()
+            for (root in roots) {
+                val anchor = watchDirectory(File(root.path), root.boundaryPath) ?: continue
+                val directory = anchor.absoluteFile.toPath().normalize().toFile()
+                val path = directory.path
+                if (!desired.containsKey(path)) {
+                    desired[path] = DesiredAnchor(directory, identityOf(directory))
+                }
+            }
+            return desired
+        }
     }
 }
+
+internal interface SkillDirectoryObserverHandle {
+    fun start()
+    fun stop()
+}
+
+internal fun interface SkillDirectoryObserverFactory {
+    fun create(
+        directory: File,
+        emit: (Int, String?) -> Unit,
+    ): SkillDirectoryObserverHandle
+}
+
+private object AndroidDirectoryObserverFactory : SkillDirectoryObserverFactory {
+    override fun create(
+        directory: File,
+        emit: (Int, String?) -> Unit,
+    ): SkillDirectoryObserverHandle = object : SkillDirectoryObserverHandle {
+        @Suppress("DEPRECATION")
+        private val observer = object : FileObserver(directory.absolutePath, SKILL_WATCH_EVENT_MASK) {
+            override fun onEvent(event: Int, path: String?) {
+                emit(event, path)
+            }
+        }
+
+        override fun start() {
+            observer.startWatching()
+        }
+
+        override fun stop() {
+            observer.stopWatching()
+        }
+    }
+}
+
+private data class WatchedAnchor(
+    val handle: SkillDirectoryObserverHandle,
+    val identity: String,
+)
+
+private data class DesiredAnchor(
+    val directory: File,
+    val identity: String,
+)
+
+private val SKILL_WATCH_SELF_EVENT_MASK =
+    FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+
+private val SKILL_WATCH_EVENT_MASK = FileObserver.CREATE or
+    FileObserver.DELETE or
+    FileObserver.MOVED_FROM or
+    FileObserver.MOVED_TO or
+    FileObserver.CLOSE_WRITE or
+    FileObserver.MODIFY or
+    FileObserver.ATTRIB or
+    SKILL_WATCH_SELF_EVENT_MASK

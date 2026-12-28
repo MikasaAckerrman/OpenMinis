@@ -38,6 +38,7 @@ object SkillToolEngine {
         return SkillToolResult(success = false, output = message, errorCode = INVALID_FORMAT_CODE)
     }
 
+    @Suppress("ReturnCount")
     fun parseInput(argsJson: String): SkillToolRequest? {
         val json = try {
             JSONObject(argsJson)
@@ -45,10 +46,10 @@ object SkillToolEngine {
             return null
         }
         val rawSkill = rawSkillValue(json) as? String
+        if (rawSkill == null || rawSkill.trim().isEmpty()) return null
+        if (invalidArgs(json)) return null
         val args = json.opt("args") as? String
-        return rawSkill
-            ?.takeIf { it.trim().isNotEmpty() }
-            ?.let { SkillToolRequest(skill = it, args = args) }
+        return SkillToolRequest(skill = rawSkill, args = args)
     }
 
     fun invalidFormatMessage(argsJson: String): String? {
@@ -63,11 +64,17 @@ object SkillToolEngine {
             null -> ""
             else -> rawSkill.toString()
         }
-        return if (rawSkill is String && rawSkill.trim().isNotEmpty()) {
-            null
-        } else {
-            "Invalid skill format: $text"
+        return when {
+            rawSkill !is String || rawSkill.trim().isEmpty() -> "Invalid skill format: $text"
+            invalidArgs(json) -> "Invalid skill format: args must be a string"
+            else -> null
         }
+    }
+
+    private fun invalidArgs(json: JSONObject): Boolean {
+        if (!json.has("args")) return false
+        val raw = json.opt("args")
+        return raw != JSONObject.NULL && raw !is String
     }
 
     private fun rawSkillValue(json: JSONObject): Any? = when {

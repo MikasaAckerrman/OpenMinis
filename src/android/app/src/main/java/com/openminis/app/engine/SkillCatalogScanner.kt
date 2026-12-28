@@ -4,7 +4,10 @@ import com.openminis.app.util.SafeDir
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.NotDirectoryException
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
 
 /** [P-54] Matches a model-requested skill name to snapshot metadata. */
@@ -69,27 +72,90 @@ object SkillCatalogScanner {
         return SkillCatalogParser.readContent(metadata, maxBytes)
     }
 
+    @Suppress("ReturnCount")
     private fun scanRoot(
         root: SkillRoot,
         diagnostics: MutableList<SkillDiagnostic>,
     ): List<SkillMetadata> {
         val directory = File(root.path)
-        if (!directory.isDirectory) return emptyList()
+        if (!rootDirectoryReadable(directory, root, diagnostics)) return emptyList()
+        val children = SafeDir.listFiles(directory)
+        if (children == null) {
+            diagnostics.add(scanFailed(root.path))
+            return emptyList()
+        }
         val boundary = root.boundaryPath?.let(::canonicalBoundary)
         val found = ArrayList<SkillMetadata>()
         val own = File(directory, SkillCatalogContract.SKILL_FILE_NAME)
         if (isWithinBoundary(own, boundary)) {
-            parseIfSkillFile(own, root, diagnostics)?.let { found.add(it) }
-        }
-        val children = SafeDir.listFiles(directory)
-        if (children == null) {
-            diagnostics.add(scanFailed(root.path))
-        } else {
-            for (candidate in childSkillFiles(children, boundary)) {
-                parseIfSkillFile(candidate, root, diagnostics)?.let { found.add(it) }
+            when (val ownRead = readRootSkill(own, root, diagnostics)) {
+                RootSkillRead.Failed -> return emptyList()
+                RootSkillRead.Missing -> Unit
+                is RootSkillRead.Parsed -> ownRead.metadata?.let { found.add(it) }
             }
         }
+        for (candidate in childSkillFiles(children, boundary)) {
+            parseIfSkillFile(candidate, root, diagnostics)?.let { found.add(it) }
+        }
         return found
+    }
+
+    @Suppress("ReturnCount")
+    private fun rootDirectoryReadable(
+        directory: File,
+        root: SkillRoot,
+        diagnostics: MutableList<SkillDiagnostic>,
+    ): Boolean {
+        val attributes = try {
+            Files.readAttributes(directory.toPath(), BasicFileAttributes::class.java)
+        } catch (_: NoSuchFileException) {
+            return false
+        } catch (_: NotDirectoryException) {
+            return false
+        } catch (_: IOException) {
+            diagnostics.add(scanFailed(root.path))
+            return false
+        } catch (_: SecurityException) {
+            diagnostics.add(scanFailed(root.path))
+            return false
+        }
+        return attributes.isDirectory
+    }
+
+    @Suppress("ReturnCount")
+    private fun readRootSkill(
+        file: File,
+        root: SkillRoot,
+        diagnostics: MutableList<SkillDiagnostic>,
+    ): RootSkillRead {
+        val attributes = try {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+        } catch (_: NoSuchFileException) {
+            return RootSkillRead.Missing
+        } catch (_: NotDirectoryException) {
+            return RootSkillRead.Missing
+        } catch (_: IOException) {
+            diagnostics.add(scanFailed(root.path))
+            return RootSkillRead.Failed
+        } catch (_: SecurityException) {
+            diagnostics.add(scanFailed(root.path))
+            return RootSkillRead.Failed
+        }
+        if (!attributes.isRegularFile) return RootSkillRead.Missing
+        val rawContent = try {
+            String(
+                SkillCatalogParser.readPrefix(file, SkillCatalogContract.MAX_SKILL_BYTES),
+                Charsets.UTF_8,
+            )
+        } catch (e: IOException) {
+            diagnostics.add(readFailed(file.path, e))
+            return RootSkillRead.Parsed(null)
+        } catch (e: SecurityException) {
+            diagnostics.add(readFailed(file.path, e))
+            return RootSkillRead.Parsed(null)
+        }
+        val metadata = SkillCatalogParser.parseMetadata(file, root, rawContent, diagnostics)
+        return RootSkillRead.Parsed(metadata)
     }
 
     private fun childSkillFiles(children: List<File>, boundary: Path?): List<File> =
@@ -191,4 +257,10 @@ object SkillCatalogScanner {
     private fun skillNameComparator(): Comparator<SkillMetadata> =
         compareBy<SkillMetadata> { it.displayName.lowercase(Locale.ROOT) }
             .thenBy { it.displayName }
+
+    private sealed interface RootSkillRead {
+        object Missing : RootSkillRead
+        object Failed : RootSkillRead
+        data class Parsed(val metadata: SkillMetadata?) : RootSkillRead
+    }
 }

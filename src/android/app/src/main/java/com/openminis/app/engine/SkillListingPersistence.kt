@@ -1,7 +1,12 @@
 package com.openminis.app.engine
 
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,8 +74,19 @@ object SkillListingCodec {
 
 /** [P-54] Durable append-only history store (persist-before-commit semantics). */
 interface SkillListingStore {
-    fun load(sessionId: String): List<SkillListingEntry>
+    /**
+     * Returns stored entries, an empty list when the session has no history,
+     * or null when existing history could not be read (callers fail closed).
+     */
+    fun load(sessionId: String): List<SkillListingEntry>?
+
     fun append(sessionId: String, entry: SkillListingEntry): Boolean
+
+    /** Replaces stored history with [keptEntries] (compact/reset). */
+    fun compact(sessionId: String, keptEntries: List<SkillListingEntry>): Boolean = false
+
+    /** Serializes read-modify-append for one session across collector instances. */
+    fun <T> withSessionLock(sessionId: String, block: () -> T): T = block()
 }
 
 class InMemorySkillListingStore : SkillListingStore {
@@ -87,23 +103,45 @@ class InMemorySkillListingStore : SkillListingStore {
         }
         return true
     }
+
+    override fun compact(sessionId: String, keptEntries: List<SkillListingEntry>): Boolean {
+        synchronized(lock) {
+            if (keptEntries.isEmpty()) {
+                entries.remove(sessionId)
+            } else {
+                entries[sessionId] = keptEntries.toMutableList()
+            }
+        }
+        return true
+    }
+
+    override fun <T> withSessionLock(sessionId: String, block: () -> T): T =
+        synchronized(lock) { block() }
 }
 
 /**
  * [P-54] One JSONL file per session. A failed append returns false so the
- * collector does not treat the entry as announced.
+ * collector does not treat the entry as announced; unreadable existing
+ * history returns null so the collector fails closed instead of re-announcing.
  */
+@Suppress("ReturnCount")
 class FileSkillListingStore(private val directory: File) : SkillListingStore {
-    private val lock = Any()
-
-    override fun load(sessionId: String): List<SkillListingEntry> {
+    override fun load(sessionId: String): List<SkillListingEntry>? {
         val file = fileFor(sessionId) ?: return emptyList()
+        return synchronized(lockFor(file)) { loadLocked(file) }
+    }
+
+    private fun loadLocked(file: File): List<SkillListingEntry>? {
+        if (!file.exists()) return emptyList()
+        if (!file.isFile) return null
         return try {
             file.readLines(Charsets.UTF_8).mapNotNull(SkillListingCodec::decodeEntry)
+        } catch (_: FileNotFoundException) {
+            if (file.exists()) null else emptyList()
         } catch (_: IOException) {
-            emptyList()
+            null
         } catch (_: SecurityException) {
-            emptyList()
+            null
         }
     }
 
@@ -112,7 +150,7 @@ class FileSkillListingStore(private val directory: File) : SkillListingStore {
         val line = SkillListingCodec.encodeEntry(entry)
         var ok = false
         try {
-            synchronized(lock) {
+            synchronized(lockFor(file)) {
                 if (directory.exists() || directory.mkdirs()) {
                     file.appendText(line + "\n", Charsets.UTF_8)
                     ok = true
@@ -124,6 +162,48 @@ class FileSkillListingStore(private val directory: File) : SkillListingStore {
             ok = false
         }
         return ok
+    }
+
+    override fun compact(sessionId: String, keptEntries: List<SkillListingEntry>): Boolean {
+        val file = fileFor(sessionId) ?: return false
+        return try {
+            synchronized(lockFor(file)) {
+                writeCompacted(file, keptEntries)
+            }
+        } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    override fun <T> withSessionLock(sessionId: String, block: () -> T): T {
+        val file = fileFor(sessionId) ?: return block()
+        return synchronized(lockFor(file)) { block() }
+    }
+
+    private fun writeCompacted(file: File, keptEntries: List<SkillListingEntry>): Boolean {
+        if (keptEntries.isEmpty()) {
+            Files.deleteIfExists(file.toPath())
+            return true
+        }
+        if (!directory.exists() && !directory.mkdirs()) return false
+        val payload = keptEntries.joinToString("") { entry ->
+            SkillListingCodec.encodeEntry(entry) + "\n"
+        }
+        val temp = File(directory, "${file.name}.compact.tmp")
+        Files.write(temp.toPath(), payload.toByteArray(Charsets.UTF_8))
+        try {
+            Files.move(
+                temp.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        return true
     }
 
     private fun fileFor(sessionId: String): File? {
@@ -144,6 +224,18 @@ class FileSkillListingStore(private val directory: File) : SkillListingStore {
         const val MAX_SESSION_ID_LENGTH = 128
         const val MIN_PRINTABLE_CODE = 0x20
         const val DELETE_CODE = 0x7F
+        val SESSION_LOCKS = ConcurrentHashMap<String, Any>()
+
+        fun lockFor(file: File): Any {
+            val key = try {
+                file.canonicalPath
+            } catch (_: IOException) {
+                file.absolutePath
+            } catch (_: SecurityException) {
+                file.absolutePath
+            }
+            return SESSION_LOCKS.computeIfAbsent(key) { Any() }
+        }
     }
 }
 
@@ -154,12 +246,18 @@ class SkillListingCollector(private val store: SkillListingStore) {
         outcome: SkillLoadOutcome,
         tools: Collection<String> = listOf(SkillCatalogContract.SKILL_TOOL_NAME),
         metadataBudget: Int = SkillCatalogContract.MAX_LISTING_CHARS,
-    ): SkillListingEntry? {
-        val entries = store.load(sessionId)
-        val entry = SkillListing.collect(outcome, entries, tools, metadataBudget) ?: return null
-        return if (store.append(sessionId, entry)) entry else null
+        effectiveEntries: List<SkillListingEntry>? = null,
+    ): SkillListingEntry? = store.withSessionLock(sessionId) {
+        val entries = effectiveEntries ?: store.load(sessionId)
+            ?: return@withSessionLock null
+        val entry = SkillListing.collect(outcome, entries, tools, metadataBudget)
+            ?: return@withSessionLock null
+        if (store.append(sessionId, entry)) entry else null
     }
 
+    fun compact(sessionId: String, keptEntries: List<SkillListingEntry>): Boolean =
+        store.withSessionLock(sessionId) { store.compact(sessionId, keptEntries) }
+
     fun announcedFingerprints(sessionId: String): Set<String> =
-        SkillListing.announcedFingerprints(store.load(sessionId))
+        SkillListing.announcedFingerprints(store.load(sessionId).orEmpty())
 }

@@ -3,7 +3,12 @@
 package com.openminis.app.engine
 
 import java.io.File
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -12,8 +17,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -21,6 +29,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +43,7 @@ class SkillCatalogLiveTest {
     val tmp = TemporaryFolder()
 
     private class FakeWatcher : SkillCatalogWatcher {
+        @Volatile
         var listener: (() -> Unit)? = null
         var starts = 0
         var closes = 0
@@ -63,6 +73,137 @@ class SkillCatalogLiveTest {
         priority = 5,
         guestPath = "/var/minis/skills",
     )
+
+    private fun metadata(name: String): SkillMetadata = SkillMetadata(
+        name = name,
+        id = name.lowercase(Locale.ROOT),
+        description = "$name desc",
+        path = "/var/minis/skills/${name.lowercase(Locale.ROOT)}/SKILL.md",
+        directory = "/var/minis/skills/${name.lowercase(Locale.ROOT)}",
+        rootPath = "/var/minis/skills",
+        hostPath = "/host/$name/SKILL.md",
+        hostDirectory = "/host/$name",
+        scope = SkillScope.USER,
+        source = SkillSource.MINIS,
+    )
+
+    @Test
+    fun `late initial scan does not overwrite newer refresh`() = runBlocking {
+        val dir = File(tmp.root, "skills").also { it.mkdirs() }
+        val initialStarted = CountDownLatch(1)
+        val refreshStarted = CountDownLatch(1)
+        val releaseInitial = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val watcher = FakeWatcher()
+        val catalogRef = AtomicReference<LiveSkillCatalog?>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val builder = thread {
+            catalogRef.set(
+                LiveSkillCatalog(
+                    roots = listOf(root(dir)),
+                    watcher = watcher,
+                    debounceMs = 0,
+                    scanner = { _, _ ->
+                        if (calls.incrementAndGet() == 1) {
+                            initialStarted.countDown()
+                            releaseInitial.await(5, TimeUnit.SECONDS)
+                            SkillLoadOutcome(listOf(metadata("Old")), emptyList(), 1)
+                        } else {
+                            refreshStarted.countDown()
+                            SkillLoadOutcome(listOf(metadata("New")), emptyList(), 1)
+                        }
+                    },
+                    scope = scope,
+                    ioDispatcher = Dispatchers.Default,
+                ),
+            )
+        }
+        try {
+            assertTrue(initialStarted.await(5, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (watcher.listener == null && System.nanoTime() < deadline) delay(1)
+            watcher.fire()
+            assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
+            delay(200)
+            releaseInitial.countDown()
+            builder.join(5_000)
+            val catalog = catalogRef.get() ?: error("catalog was not constructed")
+            assertEquals(listOf("New"), catalog.currentCatalog().skills.map { it.name })
+            assertEquals(1, catalog.scanCount)
+            catalog.close()
+        } finally {
+            releaseInitial.countDown()
+            builder.join(1_000)
+            catalogRef.get()?.close()
+        }
+    }
+
+    @Test
+    fun `failed initial scan keeps empty snapshot and is not counted`() = runTest {
+        val dir = File(tmp.root, "skills").also { it.mkdirs() }
+        val catalog = LiveSkillCatalog(
+            roots = listOf(root(dir)),
+            watcher = FakeWatcher(),
+            scanner = { _, _ -> throw IllegalStateException("boom") },
+            scope = backgroundScope,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        assertTrue(catalog.currentCatalog().skills.isEmpty())
+        assertEquals(0, catalog.scanCount)
+        catalog.close()
+    }
+
+    @Test
+    fun `cancelled flush returns promptly and background scan updates snapshot`() = runBlocking {
+        val dir = File(tmp.root, "skills").also { it.mkdirs() }
+        writeSkill(dir, "alpha", "Alpha")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val catalog = LiveSkillCatalog(
+            roots = listOf(root(dir)),
+            watcher = FakeWatcher(),
+            scanner = { roots, disabled ->
+                if (calls.incrementAndGet() == 1) {
+                    SkillCatalogScanner.discover(roots, disabled)
+                } else {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    SkillLoadOutcome(listOf(metadata("Beta")), emptyList(), 1)
+                }
+            },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            ioDispatcher = Dispatchers.IO,
+        )
+        val fallback = thread {
+            try {
+                if (!release.await(1, TimeUnit.SECONDS)) release.countDown()
+            } catch (_: InterruptedException) {
+                release.countDown()
+            }
+        }
+        try {
+            assertEquals(listOf("Alpha"), catalog.currentCatalog().skills.map { it.name })
+            val startedAt = System.nanoTime()
+            val result = withTimeoutOrNull(100) { catalog.flush() }
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+            assertNull(result)
+            assertTrue("cancelled flush returned after $elapsedMs ms", elapsedMs < 500)
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            assertEquals(listOf("Alpha"), catalog.currentCatalog().skills.map { it.name })
+            release.countDown()
+            withTimeout(2_000) {
+                while (catalog.currentCatalog().skills.map { it.name } != listOf("Beta")) {
+                    delay(10)
+                }
+            }
+            assertEquals(2, catalog.scanCount)
+        } finally {
+            release.countDown()
+            fallback.interrupt()
+            catalog.close()
+        }
+    }
 
     @Test
     fun `initial snapshot loads synchronously and watcher closes once`() = runTest {
@@ -330,6 +471,9 @@ class SkillCatalogLiveTest {
             }
         }
         advanceUntilIdle()
+        repeat(10) {
+            if (!job.isCompleted) runCurrent()
+        }
         assertTrue(job.isCompleted)
         assertEquals("Skill catalog registry is closed", thrown?.message)
         assertEquals(listOf("Alpha"), first.currentCatalog().skills.map { it.name })

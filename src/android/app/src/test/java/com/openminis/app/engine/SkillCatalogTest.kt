@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -206,6 +207,85 @@ class SkillCatalogTest {
         assertEquals(5, minis.priority)
         assertEquals(SkillSource.MINIS, minis.source)
         assertEquals("/var/minis/skills", minis.guestPath)
+    }
+
+    @Test
+    fun `empty frontmatter is treated like absent frontmatter`() {
+        val skillsDir = File(tmp.root, "skills")
+        writeSkill(skillsDir, "empty-fm", "---\n---\nBody without fm")
+        assertNull(SkillCatalogParser.extractFrontmatter("---\n---\nbody"))
+        val outcome = SkillCatalogScanner.discover(listOf(root(skillsDir)))
+        assertEquals(listOf("empty-fm"), outcome.skills.map { it.name })
+        assertEquals("", outcome.skills.single().description)
+        assertFalse(outcome.diagnostics.any { it.code == SkillDiagnosticCode.SKILL_MISSING_NAME })
+        val loaded = SkillCatalogParser.readContent(outcome.skills.single())
+        assertNotNull(loaded)
+        assertEquals("Body without fm", loaded!!.content)
+    }
+
+    @Test
+    fun `readContent rechecks canonical boundary after snapshot`() {
+        val boundary = File(tmp.root, "boundary").also { it.mkdirs() }
+        val skillsDir = File(boundary, "skills")
+        val skillFile = writeSkill(
+            skillsDir,
+            "alpha",
+            "---\nname: Alpha\ndescription: d\n---\nBody",
+        )
+        val outside = File(tmp.root, "outside.md").also { it.writeText("TOP SECRET") }
+        val roots = listOf(root(skillsDir, "/g", boundary))
+        val metadata = SkillCatalogScanner.discover(roots).skills.single()
+        assertNotNull(SkillCatalogParser.readContent(metadata))
+        skillFile.delete()
+        Files.createSymbolicLink(skillFile.toPath(), outside.toPath())
+        assertNull(SkillCatalogParser.readContent(metadata))
+        assertNull(SkillCatalogScanner.load("Alpha", roots))
+        val inside = File(boundary, "inside.md").also {
+            it.writeText("---\nname: Alpha\ndescription: d\n---\nInside")
+        }
+        skillFile.delete()
+        Files.createSymbolicLink(skillFile.toPath(), inside.toPath())
+        val reloaded = SkillCatalogParser.readContent(metadata)
+        assertNotNull(reloaded)
+        assertEquals("Inside", reloaded!!.content)
+    }
+
+    @Test
+    fun `root unreadable reports scan failed and drops root skill`() {
+        val skillsDir = File(tmp.root, "blocked").also { it.mkdirs() }
+        writeSkill(skillsDir, "", "---\nname: Root\ndescription: root\n---\nBody")
+        writeSkill(skillsDir, "child", "---\nname: Child\ndescription: child\n---\nBody")
+        Assume.assumeTrue("chmod read bit required", skillsDir.setReadable(false, false))
+        try {
+            Assume.assumeFalse(
+                "permission bits must be enforced (not root)",
+                Files.isReadable(skillsDir.toPath()),
+            )
+            val outcome = SkillCatalogScanner.discover(listOf(root(skillsDir)))
+            assertTrue(outcome.skills.isEmpty())
+            assertTrue(
+                outcome.diagnostics.any {
+                    it.code == SkillDiagnosticCode.SKILL_SCAN_FAILED &&
+                        it.path == skillsDir.absolutePath
+                },
+            )
+        } finally {
+            skillsDir.setReadable(true, false)
+        }
+    }
+
+    @Test
+    fun `root probe error reports scan failed and returns empty root`() {
+        val loop = File(tmp.root, "loop-link")
+        Files.createSymbolicLink(loop.toPath(), loop.toPath())
+        val outcome = SkillCatalogScanner.discover(listOf(root(loop)))
+        assertTrue(outcome.skills.isEmpty())
+        assertTrue(
+            outcome.diagnostics.any {
+                it.code == SkillDiagnosticCode.SKILL_SCAN_FAILED &&
+                    it.path == loop.absolutePath
+            },
+        )
     }
 
     @Test

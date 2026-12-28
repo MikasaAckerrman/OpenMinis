@@ -164,6 +164,24 @@ class SkillListingTest {
     }
 
     @Test
+    fun `overlong names-only row does not starve later rows`() {
+        val longName = "a".repeat(80)
+        val first = skill(
+            longName,
+            description = "d".repeat(200),
+            path = "/s/$longName/SKILL.md",
+        )
+        val second = skill("b", description = "d".repeat(200), path = "/s/b/SKILL.md")
+        val outcome = outcome(first, second)
+        val entry = SkillListing.collect(outcome, emptyList(), metadataBudget = 100)
+            ?: error("shorter row must still be announced")
+        assertTrue(entry.content.length <= 100)
+        assertTrue(entry.content.contains("- b (file: /s/b/SKILL.md)"))
+        assertEquals(listOf("b"), entry.metadata.delta?.names)
+        assertNull(SkillListing.collect(outcome, listOf(entry), metadataBudget = 100))
+    }
+
+    @Test
     fun `format includes when_to_use alias suffix and truncates description`() {
         val aliased = skill(
             "pptx",
