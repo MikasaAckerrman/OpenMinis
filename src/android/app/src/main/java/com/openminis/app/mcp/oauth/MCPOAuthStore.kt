@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.util.EncryptedPrefsFactory
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -28,6 +29,13 @@ object MCPOAuthStore {
         val scope: String? = null,
     )
 
+    /** [P-57] DCR client metadata persisted alongside id/secret. */
+    data class StoredClientMeta(
+        val tokenEndpointAuthMethod: String,
+        val issuedAtMs: Long,
+        val secretExpiresAtMs: Long,
+    )
+
     @Volatile
     private var prefsRef: SharedPreferences? = null
 
@@ -40,6 +48,7 @@ object MCPOAuthStore {
     private fun secretKey(server: String) = "secret::$server"
     private fun tokensKey(server: String) = "tokens::$server"
     private fun clientIdKey(server: String) = "client_id::$server"
+    private fun clientMetaKey(server: String) = "client_meta::$server"
 
     // -- dynamic client (non-secret id; secret kept encrypted) --
 
@@ -54,6 +63,36 @@ object MCPOAuthStore {
 
     fun clientId(context: Context, server: String): String? =
         prefs(context).getString(clientIdKey(server), null)?.takeIf { it.isNotEmpty() }
+
+    fun setClientMeta(context: Context, server: String, meta: StoredClientMeta?) {
+        val p = prefs(context)
+        if (meta == null) {
+            p.edit().remove(clientMetaKey(server)).apply()
+            return
+        }
+        val json = JSONObject().apply {
+            put("token_endpoint_auth_method", meta.tokenEndpointAuthMethod)
+            put("issued_at_ms", meta.issuedAtMs)
+            put("secret_expires_at_ms", meta.secretExpiresAtMs)
+        }
+        p.edit().putString(clientMetaKey(server), json.toString()).apply()
+    }
+
+    fun clientMeta(context: Context, server: String): StoredClientMeta? {
+        val raw = prefs(context).getString(clientMetaKey(server), null) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            StoredClientMeta(
+                tokenEndpointAuthMethod = o.optString("token_endpoint_auth_method", "none")
+                    .trim()
+                    .ifEmpty { "none" },
+                issuedAtMs = o.optLong("issued_at_ms", 0L),
+                secretExpiresAtMs = o.optLong("secret_expires_at_ms", 0L),
+            )
+        } catch (_: JSONException) {
+            null
+        }
+    }
 
     // -- client secret --
 
@@ -109,6 +148,7 @@ object MCPOAuthStore {
             .remove(tokensKey(server))
             .remove(secretKey(server))
             .remove(clientIdKey(server))
+            .remove(clientMetaKey(server))
             .apply()
     }
 }

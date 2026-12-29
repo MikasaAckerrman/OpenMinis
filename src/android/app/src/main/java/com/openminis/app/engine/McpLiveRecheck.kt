@@ -138,6 +138,10 @@ object McpLiveRecheck {
                     "tools/list; tool was not called. Run mcp(action=\"tools\", " +
                     "server=\"$server\") to refresh.",
             )
+            live.catalogOnly -> McpRecheckDecision.Blocked(
+                "MCP tool '$toolName' on server '$server' is catalog-only and cannot be called; " +
+                    "tool was not called.",
+            )
             argError != null -> McpRecheckDecision.Blocked(
                 "MCP arguments do not match the live schema for '$toolName': $argError; " +
                     "tool was not called.",

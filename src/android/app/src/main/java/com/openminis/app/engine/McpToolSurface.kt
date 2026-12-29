@@ -38,6 +38,7 @@ data class McpExposedTool(
     val classification: McpToolClassification,
     val readOnly: Boolean,
     val destructive: Boolean,
+    val catalogOnly: Boolean = false,
     val idempotent: Boolean,
     val concurrentSafe: Boolean,
     val shouldDefer: Boolean,
@@ -52,6 +53,7 @@ data class McpSurfaceOptions(
     val disallowedTools: List<String> = emptyList(),
     val serverAlwaysLoad: Map<String, Boolean> = emptyMap(),
     val perToolEnabled: Boolean = true,
+    val toolSearchEnabled: Boolean = true,
     val maxResidentTokens: Int? = null,
     val wrapperTokens: Int = 0,
 )
@@ -101,9 +103,13 @@ object McpToolSurfacePlanner {
             .sortedWith(compareBy<McpExposedTool> { it.serverName }.thenBy { it.modelName })
         val resident = tools.filter { !it.shouldDefer || it.alwaysLoad }
         val deferred = tools.filter { it.shouldDefer && !it.alwaysLoad }
-        val residentTokens = estimateTokens(resident.sumOf(::serializedChars)) +
-            TOOL_SEARCH_RESIDENT_TOKENS
+        val residentSchemaTokens = estimateTokens(resident.sumOf(::serializedChars))
         val fullTokens = estimateTokens(tools.sumOf(::serializedChars))
+        val residentTokens = if (options.toolSearchEnabled) {
+            residentSchemaTokens + TOOL_SEARCH_RESIDENT_TOKENS
+        } else {
+            fullTokens
+        }
         val wrapperTokens = options.wrapperTokens
         val budget = options.maxResidentTokens
             ?: wrapperTokens.takeIf { it > 0 }
@@ -140,12 +146,16 @@ object McpToolSurfacePlanner {
         options: McpSurfaceOptions,
     ): McpExposedTool? {
         if (descriptor.visibility == "hidden") return null
-        val readOnly = descriptor.readOnlyHint == true && descriptor.destructiveHint != true
+        val catalogOnly = descriptor.catalogOnly
+        val readOnly = descriptor.readOnlyHint == true &&
+            descriptor.destructiveHint != true &&
+            !catalogOnly
         val idempotent = descriptor.idempotentHint == true
         val unknownAnnotations = descriptor.readOnlyHint == null &&
             descriptor.destructiveHint == null &&
             descriptor.idempotentHint == null
-        val destructive = descriptor.destructiveHint == true || (unknownAnnotations && !readOnly)
+        val destructive = catalogOnly || descriptor.destructiveHint == true ||
+            (unknownAnnotations && !readOnly)
         val alwaysLoad = descriptor.alwaysLoad || serverAlwaysLoad(serverName, options)
         return McpExposedTool(
             modelName = McpToolNaming.modelName(serverName, descriptor.name),
@@ -153,11 +163,16 @@ object McpToolSurfacePlanner {
             toolName = descriptor.name,
             description = descriptor.description.take(McpDescriptorSanitizer.MAX_DESCRIPTION_CHARS),
             inputSchemaJson = descriptor.schemaJson,
-            classification = descriptor.classification,
+            classification = if (catalogOnly) {
+                McpToolClassification.DESTRUCTIVE
+            } else {
+                descriptor.classification
+            },
             readOnly = readOnly,
             destructive = destructive,
+            catalogOnly = catalogOnly,
             idempotent = idempotent,
-            concurrentSafe = readOnly || idempotent,
+            concurrentSafe = !catalogOnly && (readOnly || idempotent),
             shouldDefer = true,
             alwaysLoad = alwaysLoad,
             searchHint = descriptor.searchHint?.take(McpDescriptorSanitizer.MAX_SEARCH_HINT_CHARS),
@@ -182,15 +197,17 @@ object McpToolSurfacePlanner {
         return options.disallowedTools.none { it.trim() in names }
     }
 
-    /** Model-facing definition carrying the raw MCP input schema. */
+    /** Model-facing definition carrying the normalized raw MCP input schema. */
     fun buildDefinition(tool: McpExposedTool): AgentToolDefinition {
-        val schema = parseSchema(tool.inputSchemaJson)
+        val schema = normalizeMcpInputSchema(
+            parseSchema(tool.inputSchemaJson) ?: JSONObject(),
+        )
         return AgentToolDefinition(
             name = tool.modelName,
             description = tool.description,
             parameters = schemaParameters(schema),
             required = schemaRequired(schema),
-            inputSchemaJson = tool.inputSchemaJson,
+            inputSchemaJson = schema.toString(),
         )
     }
 
@@ -236,7 +253,17 @@ object McpToolSurfacePlanner {
         put("server", tool.serverName)
         put("tool", tool.toolName)
         put("args", argsJson.trim().ifEmpty { "{}" })
+        tool.timeoutMs?.let { timeoutMs ->
+            put(
+                "timeout",
+                ((timeoutMs + MILLIS_PER_SECOND - 1L) / MILLIS_PER_SECOND)
+                    .coerceAtLeast(1L)
+                    .toInt(),
+            )
+        }
     }.toString()
+
+    private const val MILLIS_PER_SECOND = 1_000L
 
     private fun parseSchema(raw: String): JSONObject? = try {
         JSONObject(raw)

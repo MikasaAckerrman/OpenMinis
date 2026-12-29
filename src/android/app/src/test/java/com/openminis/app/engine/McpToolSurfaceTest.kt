@@ -55,6 +55,7 @@ class McpToolSurfaceTest {
             tool("idem", JSONObject().put("idempotentHint", true)),
             tool("unknown"),
             tool("destructive", JSONObject().put("destructiveHint", true)),
+            tool("catalog", JSONObject().put("readOnlyHint", true), { put("catalogOnly", true) }),
         )
         val tools = McpToolSurfacePlanner.exposedTools("srv", snap).associateBy { it.toolName }
         val read = tools.getValue("read")
@@ -77,6 +78,13 @@ class McpToolSurfaceTest {
         val destructive = tools.getValue("destructive")
         assertTrue(destructive.destructive)
         assertFalse(destructive.readOnly)
+
+        val catalog = tools.getValue("catalog")
+        assertTrue(catalog.catalogOnly)
+        assertFalse(catalog.readOnly)
+        assertTrue(catalog.destructive)
+        assertFalse(catalog.concurrentSafe)
+        assertEquals(McpToolClassification.DESTRUCTIVE, catalog.classification)
     }
 
     @Test
@@ -257,9 +265,56 @@ class McpToolSurfaceTest {
     }
 
     @Test
+    fun `empty or incomplete input schema is normalized to object with properties`() {
+        val snap = snapshot(
+            JSONObject().apply {
+                put("name", "empty")
+                put("description", "d")
+                put("inputSchema", JSONObject())
+            },
+            JSONObject().apply {
+                put("name", "noProps")
+                put("description", "d")
+                put("inputSchema", JSONObject().put("required", JSONArray(listOf("q"))))
+            },
+        )
+        val tools = McpToolSurfacePlanner.exposedTools("srv", snap).associateBy { it.toolName }
+        val emptyDef = McpToolSurfacePlanner.buildDefinition(tools.getValue("empty"))
+        val emptySchema = JSONObject(emptyDef.inputSchemaJson!!)
+        assertEquals("object", emptySchema.getString("type"))
+        assertEquals(0, emptySchema.getJSONObject("properties").length())
+        val openAi = emptyDef.toOpenAIJson().getJSONObject("function").getJSONObject("parameters")
+        assertEquals("object", openAi.getString("type"))
+        assertEquals(0, openAi.getJSONObject("properties").length())
+
+        val noProps = McpToolSurfacePlanner.buildDefinition(tools.getValue("noProps"))
+        val noPropsSchema = JSONObject(noProps.inputSchemaJson!!)
+        assertEquals("object", noPropsSchema.getString("type"))
+        assertEquals(0, noPropsSchema.getJSONObject("properties").length())
+        assertEquals(listOf("q"), noProps.required)
+    }
+
+    @Test
+    fun `toolSearch disabled budget compares the full catalog against the limit`() {
+        val snap = snapshot(*(1..8).map { tool("t$it") }.toTypedArray())
+        val withSearch = McpToolSurfacePlanner.plan(
+            mapOf("srv" to snap),
+            McpSurfaceOptions(maxResidentTokens = 120, toolSearchEnabled = true),
+        )
+        assertEquals(McpExposureMode.PER_TOOL, withSearch.mode)
+        val withoutSearch = McpToolSurfacePlanner.plan(
+            mapOf("srv" to snap),
+            McpSurfaceOptions(maxResidentTokens = 120, toolSearchEnabled = false),
+        )
+        assertEquals(McpExposureMode.WRAPPER, withoutSearch.mode)
+        assertTrue(withoutSearch.reason!!.contains("budget"))
+    }
+
+    @Test
     fun `wrapper call json routes a per-tool call through the mcp wrapper`() {
-        val snap = snapshot(tool("search"))
-        val exposed = McpToolSurfacePlanner.exposedTools("srv", snap).single()
+        val snap = snapshot(tool("search"), tool("slow", extra = { put("timeoutMs", 120_000L) }))
+        val tools = McpToolSurfacePlanner.exposedTools("srv", snap).associateBy { it.toolName }
+        val exposed = tools.getValue("search")
         val wrapped = JSONObject(McpToolSurfacePlanner.wrapperCallJson(exposed, """{"q":"hi"}"""))
         assertEquals("call", wrapped.getString("action"))
         assertEquals("srv", wrapped.getString("server"))
@@ -267,5 +322,9 @@ class McpToolSurfaceTest {
         assertEquals("""{"q":"hi"}""", wrapped.getString("args"))
         val blank = JSONObject(McpToolSurfacePlanner.wrapperCallJson(exposed, "  "))
         assertEquals("{}", blank.getString("args"))
+        assertFalse(wrapped.has("timeout"))
+
+        val slow = JSONObject(McpToolSurfacePlanner.wrapperCallJson(tools.getValue("slow"), "{}"))
+        assertEquals(120, slow.getInt("timeout"))
     }
 }

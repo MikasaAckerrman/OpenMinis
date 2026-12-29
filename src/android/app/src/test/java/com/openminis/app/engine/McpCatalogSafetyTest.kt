@@ -72,6 +72,25 @@ class McpCatalogSafetyTest {
     }
 
     @Test
+    fun `catalogOnly descriptor is destructive and not concurrent safe`() {
+        val tool = snapshot(
+            JSONObject().apply {
+                put("name", "catalog")
+                put("description", "desc")
+                put("inputSchema", JSONObject().put("type", "object"))
+                put("catalogOnly", true)
+                put("annotations", JSONObject().put("readOnlyHint", true))
+            },
+        ).tool("catalog")!!
+        assertTrue(tool.catalogOnly)
+        assertEquals(McpToolClassification.DESTRUCTIVE, tool.classification)
+        val sanitized = McpDescriptorSanitizer.sanitize(tool)
+        assertTrue(sanitized.catalogOnly)
+        assertEquals(McpToolClassification.DESTRUCTIVE, sanitized.classification)
+        assertFalse(sanitized.concurrentSafe)
+    }
+
+    @Test
     fun `pool key forServer supports session and workspace isolation`() {
         val session = McpPoolKey.forServer("s1", "/work", "session")
         val workspace = McpPoolKey.forServer("s1", "/work", "workspace")

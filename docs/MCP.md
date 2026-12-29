@@ -40,10 +40,17 @@ digest includes them, so a live annotation change blocks the old call.
 
 | Annotation state | `readOnly` | `destructive` | `effect` | Parallel? |
 |---|---|---|---|---|
-| `readOnlyHint=true` (not destructive) | true | false | `READ` | reads only |
+| `readOnlyHint=true` (not destructive, not catalogOnly) | true | false | `READ` | reads only |
 | `idempotentHint=true`, not read-only | false | false | `WRITE` + unique key | by annotation |
 | `destructiveHint=true` | false | true | `GLOBAL` | isolated |
+| `catalogOnly=true` | false | **true** | `GLOBAL` | isolated; call blocked |
 | no annotations | false | **true** (fail-closed) | `GLOBAL` | isolated |
+
+`catalogOnly` follows the ZCode rule `destructive = catalogOnly || destructiveHint === true`:
+the tool is marked destructive (and not concurrent-safe), and both the live recheck
+and the per-tool executor refuse to call it (`catalog-only and cannot be called`).
+`catalogOnly` is part of the descriptor digest, so a live annotation change blocks
+the old call.
 
 Every per-tool MCP capability has `needsApproval=true` and is `io=true`.
 `ToolCapabilities.concurrentSafe` is published for consumers; `uniqueKeyPerCall`
@@ -65,24 +72,32 @@ annotations, `shouldDefer=true`, `alwaysLoad`, `searchHint`, `timeoutMs`).
   every tool of that server; descriptor `alwaysLoad=true` pins one tool.
 - `plan()` splits `resident` (`!shouldDefer || alwaysLoad`) from `deferred`
   (`shouldDefer && !alwaysLoad`).
-- Budget: resident schema cost + `TOOL_SEARCH_RESIDENT_TOKENS = 120` is
-  compared against `maxResidentTokens` (default `4096`, or `wrapperTokens`
-  when supplied). If it does not fit or `perToolEnabled=false`, the plan's
-  `mode` is `WRAPPER` with a reason and the old single `mcp` wrapper stays.
+- Budget: when `toolSearchEnabled=true`, resident schema cost +
+  `TOOL_SEARCH_RESIDENT_TOKENS = 120` is compared against `maxResidentTokens`
+  (default `4096`, or `wrapperTokens` when supplied). When ToolSearch is off,
+  the whole catalog is resident, so the full catalog cost is compared instead.
+  If it does not fit or `perToolEnabled=false`, the plan's `mode` is `WRAPPER`
+  with a reason and the old single `mcp` wrapper stays.
   `estimatedFullCatalogTokens` and `wrapperTokens` are reported for the
   comparison; no unmeasured speed claims.
 
-`buildDefinition` returns an `AgentToolDefinition` with the raw MCP JSON
-schema in `inputSchemaJson`; `parameters`/`required` are a flat preflight
-view (top-level properties, types, enum, required). `AgentToolDefinition`
-serializers use the raw schema for Anthropic `input_schema` and OpenAI
-`parameters`, and recursively uppercase `type` values for Gemini. Without a
-raw schema the old flat serialization is byte-identical.
+`buildDefinition` returns an `AgentToolDefinition` with the normalized raw MCP
+JSON schema in `inputSchemaJson`; `parameters`/`required` are a flat preflight
+view (top-level properties, types, enum, required). Schemas are normalized on
+parse and again on definition build: `type` is always `"object"` and
+`properties` is always an object (empty when missing), preserving other keys.
+`AgentToolDefinition` serializers use the raw schema for Anthropic `input_schema`
+and OpenAI `parameters`, and recursively uppercase `type` values for Gemini.
+Without a raw schema the old flat serialization is byte-identical.
 
 `wrapperCallJson` and `McpCallTool.executePerToolCore` route a native
 `mcp__server__tool` call into the existing wrapper contract
-(`action=call`, `args` as JSON string), so live descriptor recheck, schema
-validation, approval envelope and cache invalidation are shared.
+(`action=call`, `args` as JSON string), carrying the exposed descriptor
+`timeoutMs` as the wrapper `timeout` (seconds), so the descriptor timeout is
+enforced even without a live timeout hint; live recheck also clamps it. The
+call shares the live descriptor recheck, schema validation, approval envelope
+and cache invalidation with the wrapper. `catalogOnly` tools are refused
+before execution.
 
 ## 3. Deferred ToolSearch and WaitForMcpServers
 
@@ -102,22 +117,30 @@ overload keeps the pre-P-57 schema unchanged.
 - results are capped by `max_results` (default 5, max 50).
 
 On a miss the result carries `pendingServers` and `failedServers`; when there
-are no MCP diagnostics the generic deferred-tool miss text is returned.
-`ToolSearchTool` (`ToolSearch`, alias `LocalToolSearch`) is the tool adapter.
+are no MCP diagnostics the generic deferred-tool miss text is returned. On a
+miss with pending servers, `ToolSearchTool` waits up to 5 s through
+`McpServerStatusRegistry.waitFor` and re-reads the catalog before answering
+(the timeout is bounded to 5 s). `ToolSearchTool` (`ToolSearch`, alias
+`LocalToolSearch`) is the tool adapter.
 
 `McpServerWaitEngine` classifies `CONNECTED/PENDING/FAILED/NEEDS_AUTH/DISABLED/UNKNOWN`
 groups; `ready` is true only when no selected server is failed, pending,
 needs auth, disabled or unknown. `McpServerStatusRegistry` publishes status
-transitions (also from `McpCallTool` tools/call/disabled paths), supports
-`waitFor(servers, timeoutMs)` bounded to 5 s, and does not start or authorize
-connections. `WaitForMcpServersTool` (`WaitForMcpServers`) validates an
-optional string array `servers` and renders ZCode-shaped groups.
+transitions: `McpCallTool` sets `PENDING` before `action=tools` and before the
+live descriptor recheck, then `recordResult` sets `CONNECTED`/`FAILED`/
+`NEEDS_AUTH` (disabled servers set `DISABLED`). `waitFor(servers, timeoutMs)`
+is bounded to 5 s and does not start or authorize connections.
+`WaitForMcpServersTool` (`WaitForMcpServers`) validates an optional string
+array `servers` and renders ZCode-shaped groups.
 
 `ToolSurfaceAdapter.buildRegistry` (and `AgentTools.makeAgentTools`) accept
 opt-in parameters `mcpSurface`, `toolSearchEnabled`, `mcpWaitEnabled`
 (default `null`/`false`). A `PER_TOOL` plan replaces the `mcp` wrapper with
-resident per-tool tools, registers deferred tools as deferred, and can add
-`ToolSearch`/`WaitForMcpServers`; a `WRAPPER` plan keeps the wrapper only.
+per-tool tools: with `toolSearchEnabled=true` resident tools are registered
+normally and deferred ones stay deferred (loaded by `ToolSearch`); with
+`toolSearchEnabled=false` every permitted tool is registered as resident, so
+nothing becomes unreachable. `ToolSearch`/`WaitForMcpServers` are added only
+when their flags are enabled; a `WRAPPER` plan keeps the wrapper only.
 
 ## 4. OAuth (discovery, DCR, two-phase, single-flight, refresh)
 
@@ -140,14 +163,22 @@ The pure engine lives in `com.openminis.app.engine`:
   pending authorization transactions, and a per-server `Mutex`.
   `startAuthorization` performs discovery + DCR when `mode=dynamic` (or uses
   static endpoints/client), returns the PKCE S256 authorization URL, and
-  reuses an in-flight transaction. `completeAuthorization` consumes the
-  transaction once, checks state, exchanges the code and persists tokens.
-  `startAuthorization(force=false)` returns `AlreadyAuthorized` for a valid
-  non-expired token; `force=true` re-authorizes.
+  reuses an in-flight transaction. `completeAuthorization` validates the
+  pending transaction id, expiry, non-empty matching `state` and code first;
+  a missing/wrong state or code fails closed and leaves the pending
+  transaction intact (a later valid callback can still complete it). Only
+  after all checks does it consume the transaction once, exchange the code and
+  persist tokens. `startAuthorization(force=false)` returns
+  `AlreadyAuthorized` for a valid non-expired token; `force=true` re-authorizes.
   `refresh` is single-flight: the observed access token is re-read inside the
   lock, so a waiter reuses the winner's rotated token with no second HTTP
   request. `ensureFreshToken` refreshes only near expiry (5 min skew) when a
   refresh token exists.
+- Token endpoint auth: DCR `token_endpoint_auth_method=client_secret_basic`
+  sends RFC 6749 §2.3.1 `Authorization: Basic ...` and omits `client_secret`
+  from the form (exchange and refresh); static/`client_secret_post` stays in
+  the form. Dynamic client method, `issuedAtMs` and `secretExpiresAtMs` are
+  persisted alongside client id/secret.
 - Refresh errors: `invalid_grant` clears tokens and requires authorization;
   `invalid_client`/`unauthorized_client` is a config failure for a static
   client and clears tokens for a dynamic client; 5xx/network failures fail
@@ -177,8 +208,10 @@ parsed from and round-tripped to `servers.json`; unknown values fall back to
 `null` so old files/imports are unchanged. `McpPoolKey.forServer` returns a
 session-only wire key for `isolation=session`, a workspace-hashed key for
 `workspace`, and the legacy key when unspecified; `McpCallTool.execute`
-applies the configured isolation and uses `timeoutMs` as the default call
-timeout when the model did not pass `timeout` (clamped 5..300 s).
+passes the configured isolation through `McpCallOptions` so the cache/latch
+`poolKey` and the guest `MINIS_MCP_POOL_KEY` are the same key, and uses
+`timeoutMs` as the default call timeout when the model did not pass `timeout`
+(clamped 5..300 s).
 
 `McpToolCatalogCache` keeps its 30 min TTL/LRU/byte bounds and adds
 `entriesFor(poolKey)`, `isStale(poolKey, server, now, maxAge)` and
@@ -241,5 +274,6 @@ remain green.
 - Per-tool schema budget uses the static `chars/4` estimator
   (`TOOL_SEARCH_RESIDENT_TOKENS` is an estimate), not a device tokenizer or
   G2 measurement; per-tool exposure stays opt-in until a measured comparison.
-- `catalogOnly` is parsed into the descriptor digest; it is not yet used to
-  hide a tool from exposure.
+- `catalogOnly` tools are still projected into the catalog as destructive
+  (so ToolSearch/visibility reflect them), but they are never callable: both
+  `McpLiveRecheck` and `McpCallTool.executePerToolCore` refuse them.

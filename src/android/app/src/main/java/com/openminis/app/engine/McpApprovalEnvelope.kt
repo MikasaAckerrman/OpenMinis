@@ -43,9 +43,12 @@ object McpApprovalPolicy {
     fun actionOf(call: NormalizedToolCall): String =
         call.args?.optString("action", "")?.trim()?.lowercase().orEmpty()
 
-    /** AUTO must not silently run `mcp(action=call)`; discovery actions stay allowed. */
-    fun requiresAutoApproval(call: NormalizedToolCall): Boolean =
-        call.toolName == "mcp" && actionOf(call) == "call"
+    /** AUTO must not silently run `mcp(action=call)` or per-tool `mcp__*`; discovery stays allowed. */
+    fun requiresAutoApproval(call: NormalizedToolCall): Boolean = when {
+        call.toolName == "mcp" -> actionOf(call) == "call"
+        McpToolNaming.isMcpToolName(call.toolName) -> true
+        else -> false
+    }
 
     fun envelope(
         action: String,

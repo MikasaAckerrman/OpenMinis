@@ -4,6 +4,7 @@ import com.openminis.app.engine.McpApprovalEnvelope
 import com.openminis.app.engine.McpLatchResult
 import com.openminis.app.engine.McpLiveRecheck
 import com.openminis.app.engine.McpRecheckDecision
+import com.openminis.app.engine.McpServerState
 import com.openminis.app.engine.McpServerStatusRegistry
 import com.openminis.app.engine.McpToolsParseResult
 import com.openminis.app.engine.McpToolCatalogCache
@@ -33,6 +34,7 @@ private suspend fun mcpLiveRecheckAndCallNow(
 ): ToolExecutionResult {
     // [P-31] Live recheck bypasses the catalog cache but reuses the warm pool
     // session (`--live`), preserving P-26 descriptor-change detection.
+    McpServerStatusRegistry.DEFAULT.setStatus(server, McpServerState.PENDING, "live descriptor check")
     val live = ctx.runner(listOf("tools", server, "--live"), ctx.timeoutSec)
     return if (!live.success) {
         McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
@@ -53,6 +55,7 @@ private suspend fun mcpLiveRecheckAndCallNow(
             errorCode = failureCode,
         )
     } else {
+        McpServerStatusRegistry.DEFAULT.recordResult(server, true, "")
         mcpAfterLiveCheck(server, tool, toolArgs, live.output, ctx)
     }
 }

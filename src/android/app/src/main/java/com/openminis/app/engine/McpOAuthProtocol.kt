@@ -2,6 +2,8 @@ package com.openminis.app.engine
 
 import java.net.URI
 import java.net.URISyntaxException
+import java.net.URLEncoder
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -301,6 +303,21 @@ object McpOAuthTokenProtocol {
         clientSecret.takeIf { it.isNotEmpty() }?.let { put("client_secret", it) }
         scope?.trim()?.takeIf { it.isNotEmpty() }?.let { put("scope", it) }
     }
+
+    /**
+     * [P-57] RFC 6749 §2.3.1 client_secret_basic header. Returns null unless
+     * the client is registered with basic auth and has a secret, so callers
+     * keep client_secret_post for static/none clients.
+     */
+    fun basicAuthHeader(clientId: String, clientSecret: String?, authMethod: String?): String? {
+        val isBasic = "client_secret_basic".equals(authMethod?.trim(), ignoreCase = true)
+        if (clientSecret == null || !isBasic) return null
+        val credentials = "${formEncode(clientId)}:${formEncode(clientSecret)}"
+        return "Basic " + Base64.getEncoder()
+            .encodeToString(credentials.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun formEncode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     fun parseTokenResponse(body: String, nowMs: Long): McpOAuthTokens {
         val json = try {

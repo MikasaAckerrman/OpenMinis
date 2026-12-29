@@ -104,6 +104,7 @@ object McpCallTool {
             },
             options = McpCallOptions(
                 workspaceKey = workspaceKey,
+                isolation = serverConfig?.isolation,
                 serverTimeoutSec = serverTimeoutSec,
                 cap = { output -> capOutput(output, sessionId, context) },
             ),
@@ -141,13 +142,22 @@ object McpCallTool {
         allowedServers: List<String>?,
         runner: suspend (argv: List<String>, timeoutSec: Int) -> ToolExecutionResult,
         options: McpCallOptions = McpCallOptions(),
-    ): ToolExecutionResult = executeCore(
-        argsJson = McpToolSurfacePlanner.wrapperCallJson(exposed, argsJson),
-        sessionId = sessionId,
-        allowedServers = allowedServers,
-        runner = runner,
-        options = options,
-    )
+    ): ToolExecutionResult {
+        if (exposed.catalogOnly) {
+            return ToolExecutionResult(
+                "Error: MCP tool '${exposed.modelName}' is catalog-only and cannot be called.",
+                false,
+                errorCode = ToolErrorCode.MCP_ERROR,
+            )
+        }
+        return executeCore(
+            argsJson = McpToolSurfacePlanner.wrapperCallJson(exposed, argsJson),
+            sessionId = sessionId,
+            allowedServers = allowedServers,
+            runner = runner,
+            options = options,
+        )
+    }
 
     internal suspend fun executeCore(
         argsJson: String,
@@ -181,7 +191,7 @@ object McpCallTool {
                 timeoutSec = timeoutSec,
                 runner = runner,
                 cap = options.cap,
-                poolKey = McpPoolKey(sessionId, options.workspaceKey),
+                poolKey = McpPoolKey.forServer(sessionId, options.workspaceKey, options.isolation),
                 refresh = refresh,
                 waitTimeoutMs = options.waitTimeoutMs,
             )
@@ -216,6 +226,7 @@ object McpCallTool {
         return if (cached != null) {
             ToolExecutionResult(mcpCapModel(cached.rawOutput, ctx.cap), true)
         } else {
+            McpServerStatusRegistry.DEFAULT.setStatus(server, McpServerState.PENDING, "fetching tools")
             val latch = McpWaitLatch.DEFAULT.run(mcpWaitKey(ctx, "tools", server), ctx.waitTimeoutMs) {
                 val argv = if (ctx.refresh) listOf("tools", server, "--refresh") else listOf("tools", server)
                 ctx.runner(argv, ctx.timeoutSec)

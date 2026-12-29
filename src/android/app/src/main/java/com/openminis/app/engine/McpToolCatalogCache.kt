@@ -18,6 +18,7 @@ data class McpSanitizedDescriptor(
     val readOnlyHint: Boolean? = null,
     val destructiveHint: Boolean? = null,
     val idempotentHint: Boolean? = null,
+    val catalogOnly: Boolean = false,
     val concurrentSafe: Boolean = false,
 )
 
@@ -42,13 +43,19 @@ object McpDescriptorSanitizer {
         snapshot.tools.mapValues { (_, descriptor) -> sanitize(descriptor) }
 
     fun sanitize(descriptor: McpToolDescriptor): McpSanitizedDescriptor {
-        val readOnly = descriptor.readOnlyHint == true ||
-            descriptor.classification == McpToolClassification.READ_ONLY
+        val readOnly = !descriptor.catalogOnly && (
+            descriptor.readOnlyHint == true ||
+                descriptor.classification == McpToolClassification.READ_ONLY
+            )
         return McpSanitizedDescriptor(
             originalName = descriptor.name,
             safeName = sanitizeName(descriptor.name),
             description = cleanText(descriptor.description, MAX_DESCRIPTION_CHARS),
-            classification = descriptor.classification,
+            classification = if (descriptor.catalogOnly) {
+                McpToolClassification.DESTRUCTIVE
+            } else {
+                descriptor.classification
+            },
             timeoutMs = descriptor.timeoutMs?.let { clampTimeout(it) },
             visibility = sanitizeVisibility(descriptor.visibility),
             alwaysLoad = descriptor.alwaysLoad,
@@ -56,7 +63,9 @@ object McpDescriptorSanitizer {
             readOnlyHint = descriptor.readOnlyHint,
             destructiveHint = descriptor.destructiveHint,
             idempotentHint = descriptor.idempotentHint,
-            concurrentSafe = readOnly || descriptor.idempotentHint == true,
+            catalogOnly = descriptor.catalogOnly,
+            concurrentSafe = !descriptor.catalogOnly &&
+                (readOnly || descriptor.idempotentHint == true),
         )
     }
 

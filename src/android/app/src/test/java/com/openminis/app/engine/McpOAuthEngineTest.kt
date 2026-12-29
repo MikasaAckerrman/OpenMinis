@@ -2,6 +2,7 @@
 
 package com.openminis.app.engine
 
+import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -25,6 +26,7 @@ class McpOAuthEngineTest {
     private class FakeHttp : McpHttpClient {
         val gets = Collections.synchronizedList(mutableListOf<String>())
         val formPosts = Collections.synchronizedList(mutableListOf<Pair<String, Map<String, String>>>())
+        val formHeaders = Collections.synchronizedList(mutableListOf<Map<String, String>>())
         val jsonPosts = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
 
         @Volatile
@@ -51,6 +53,7 @@ class McpOAuthEngineTest {
             headers: Map<String, String>,
         ): McpHttpResponse {
             formPosts.add(url to LinkedHashMap(fields))
+            formHeaders.add(LinkedHashMap(headers))
             return formHandler(url, fields)
         }
 
@@ -154,6 +157,7 @@ class McpOAuthEngineTest {
 
         val restarted = engine.startAuthorization("srv", "https://mcp.example.com", config, redirect)
         val second = (restarted as McpOAuthStartResult.NeedsAuthorization).transaction
+        assertEquals(first.transactionId, second.transactionId)
         assertEquals(2, http.gets.size)
         assertEquals(1, http.jsonPosts.size)
         http.formHandler = { _, _ -> McpHttpResponse(200, tokenJson("at1", "rt1")) }
@@ -165,7 +169,11 @@ class McpOAuthEngineTest {
         assertEquals("code-2", form.second["code"])
         assertEquals(second.verifier, form.second["code_verifier"])
         assertEquals("dyn-client", form.second["client_id"])
-        assertEquals("dyn-secret", form.second["client_secret"])
+        assertNull(form.second["client_secret"])
+        assertEquals(
+            "Basic " + Base64.getEncoder().encodeToString("dyn-client:dyn-secret".toByteArray()),
+            http.formHeaders.single()["Authorization"],
+        )
         assertEquals("https://mcp.example.com", form.second["resource"])
         val tokens = persistence.loadTokens("srv")
         assertNotNull(tokens)
@@ -344,6 +352,57 @@ class McpOAuthEngineTest {
         assertTrue(dynamicResult is McpRefreshResult.NeedsAuthorization)
         assertEquals("invalid_client", (dynamicResult as McpRefreshResult.NeedsAuthorization).reason)
         assertNull(persistence.loadTokens("srv"))
+    }
+
+    @Test
+    fun `callback without state fails closed and keeps pending transaction`() = runBlocking {
+        val http = FakeHttp()
+        val persistence = InMemoryMcpOAuthPersistence()
+        val engine = McpOAuthEngine(http, persistence)
+        val tx = (engine.startAuthorization(
+            "srv", "https://mcp.example.com", staticConfig(), "http://localhost:54546/callback",
+        ) as McpOAuthStartResult.NeedsAuthorization).transaction
+        val omitted = engine.completeAuthorization("srv", tx.transactionId, "code", null)
+        assertTrue(omitted is McpOAuthCompleteResult.Failed)
+        assertTrue((omitted as McpOAuthCompleteResult.Failed).message.contains("State"))
+        assertTrue(http.formPosts.isEmpty())
+        val wrong = engine.completeAuthorization("srv", tx.transactionId, "code", "wrong")
+        assertTrue(wrong is McpOAuthCompleteResult.Failed)
+        assertTrue(http.formPosts.isEmpty())
+        assertTrue(engine.startAuthorization(
+            "srv", "https://mcp.example.com", staticConfig(), "http://localhost:54546/callback",
+        ) is McpOAuthStartResult.NeedsAuthorization)
+
+        http.formHandler = { _, _ -> McpHttpResponse(200, tokenJson("at", "rt")) }
+        val authorized = engine.completeAuthorization("srv", tx.transactionId, "code", tx.state)
+        assertTrue(authorized is McpOAuthCompleteResult.Authorized)
+        assertEquals(1, http.formPosts.size)
+        val replay = engine.completeAuthorization("srv", tx.transactionId, "code", tx.state)
+        assertTrue(replay is McpOAuthCompleteResult.Failed)
+        assertTrue((replay as McpOAuthCompleteResult.Failed).message.contains("No pending"))
+    }
+
+    @Test
+    fun `dynamic basic client refreshes with basic auth header and no form secret`() = runBlocking {
+        val http = FakeHttp()
+        http.formHandler = { _, _ -> McpHttpResponse(200, tokenJson("at2", "rt2")) }
+        val persistence = InMemoryMcpOAuthPersistence()
+        persistence.saveClient("srv", McpDynamicClient("dyn", "s3cr3t", "client_secret_basic"))
+        persistence.saveTokens("srv", McpOAuthTokens("at1", "rt1", expiresAtMs = 1L))
+        val engine = McpOAuthEngine(http, persistence, clock = { 100_000L })
+        val config = McpOAuthClientConfig(
+            mode = "dynamic",
+            tokenEndpoint = "https://auth.example.com/token",
+        )
+        val result = engine.refresh("srv", "https://mcp.example.com", config, reactive = true)
+        assertTrue(result is McpRefreshResult.Refreshed)
+        val post = http.formPosts.single()
+        assertEquals("dyn", post.second["client_id"])
+        assertNull(post.second["client_secret"])
+        assertEquals(
+            "Basic " + Base64.getEncoder().encodeToString("dyn:s3cr3t".toByteArray()),
+            http.formHeaders.single()["Authorization"],
+        )
     }
 
     @Test

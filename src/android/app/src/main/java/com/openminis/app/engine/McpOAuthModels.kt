@@ -84,6 +84,7 @@ data class McpOAuthPending(
     val clientSecret: String?,
     val resource: String?,
     val createdAtMs: Long,
+    val tokenEndpointAuthMethod: String? = null,
 )
 
 sealed interface McpOAuthStartResult {

@@ -76,10 +76,11 @@ private fun extractMcpToolsFromArray(trimmed: String): McpArrayExtract {
 
 private fun mcpDescriptorOf(name: String, o: JSONObject): McpToolDescriptor {
     val description = o.optString("description", "")
-    val schema = o.optJSONObject("inputSchema")
+    val rawSchema = o.optJSONObject("inputSchema")
         ?: o.optJSONObject("input_schema")
         ?: o.optJSONObject("parameters")
         ?: JSONObject()
+    val schema = normalizeMcpInputSchema(rawSchema)
     val annotations = o.optJSONObject("annotations")
         ?: o.optJSONObject("toolAnnotations")
         ?: JSONObject()
@@ -87,7 +88,11 @@ private fun mcpDescriptorOf(name: String, o: JSONObject): McpToolDescriptor {
     val destructive = mcpBoolHint(annotations, "destructiveHint")
     val idempotent = mcpMetadataBoolOrNull(annotations, o, "idempotentHint")
     val catalogOnly = mcpBoolHint(o, "catalogOnly") ?: false
-    val classification = mcpClassify(readOnly, destructive)
+    val classification = if (catalogOnly) {
+        McpToolClassification.DESTRUCTIVE
+    } else {
+        mcpClassify(readOnly, destructive)
+    }
     val schemaJson = ToolArgsNormalizer.canonicalJson(schema)
     val signature = JSONObject().apply {
         put("name", name)
@@ -123,6 +128,17 @@ private fun mcpClassify(readOnly: Boolean?, destructive: Boolean?): McpToolClass
         readOnly == false && destructive == false -> McpToolClassification.MUTATING
         else -> McpToolClassification.UNKNOWN
     }
+
+/** [P-57] ZCode-style schema normalization: always object with object properties. */
+internal fun normalizeMcpInputSchema(schema: JSONObject): JSONObject {
+    val normalized = JSONObject()
+    for (key in schema.keys()) normalized.put(key, schema.opt(key))
+    normalized.put("type", "object")
+    if (normalized.opt("properties") !is JSONObject) {
+        normalized.put("properties", JSONObject())
+    }
+    return normalized
+}
 
 private fun mcpSnapshotDigest(tools: Collection<McpToolDescriptor>): String =
     mcpSha256(

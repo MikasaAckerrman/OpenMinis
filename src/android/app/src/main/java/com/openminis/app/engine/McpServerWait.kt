@@ -137,6 +137,7 @@ class McpServerStatusRegistry(
 
     /** [P-57] Map one MCP runner outcome to the registry state. */
     fun recordResult(server: String, success: Boolean, output: String) {
+        if (!success && status(server)?.state == McpServerState.DISABLED) return
         val state = when {
             success -> McpServerState.CONNECTED
             needsAuth(output) -> McpServerState.NEEDS_AUTH

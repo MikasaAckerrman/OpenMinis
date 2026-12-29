@@ -13,6 +13,7 @@ import java.io.File
 /** [P-31] Options for the pure-ish McpCallTool.executeCore seam. */
 internal data class McpCallOptions(
     val workspaceKey: String = "",
+    val isolation: String? = null,
     val waitTimeoutMs: Long = McpWaitLatch.FIRST_CONNECT_WAIT_MS,
     val approvalEnvelope: McpApprovalEnvelope? = null,
     val approvalGranted: Boolean = false,

@@ -78,6 +78,8 @@ class McpServerWaitTest {
         registry.recordResult("srv", false, "connection closed")
         assertEquals(McpServerState.FAILED, registry.status("srv")?.state)
         registry.setStatus("off", McpServerState.DISABLED)
+        registry.recordResult("off", false, "Server 'off' is disabled in the MCP settings")
+        assertEquals(McpServerState.DISABLED, registry.status("off")?.state)
         registry.clearForTests()
         assertTrue(registry.snapshot().isEmpty())
     }

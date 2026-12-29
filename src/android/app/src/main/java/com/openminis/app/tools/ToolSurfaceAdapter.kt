@@ -191,7 +191,7 @@ object ToolSurfaceAdapter {
             if (!permitted(tool.modelName)) continue
             val def = com.openminis.app.engine.McpToolSurfacePlanner.buildDefinition(tool)
             val shell = EngineToolShell(tool.modelName, def)
-            if (tool.modelName in resident) {
+            if (!toolSearchEnabled || tool.modelName in resident) {
                 registry.register(shell)
             } else {
                 registry.registerDeferred(shell)

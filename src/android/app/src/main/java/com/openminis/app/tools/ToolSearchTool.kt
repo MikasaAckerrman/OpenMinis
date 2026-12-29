@@ -5,6 +5,8 @@ import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.engine.McpSearchCandidate
 import com.openminis.app.engine.McpSearchFailure
 import com.openminis.app.engine.McpSearchResult
+import com.openminis.app.engine.McpServerState
+import com.openminis.app.engine.McpServerStatusRegistry
 import com.openminis.app.engine.McpToolSearchEngine
 import com.openminis.app.engine.ToolErrorCode
 import org.json.JSONObject
@@ -15,6 +17,7 @@ object ToolSearchTool {
     const val ALIAS = "LocalToolSearch"
     private const val MAX_OUTPUT_CHARS = 8_000
     private const val DEFAULT_PREVIEW_CHARS = 160
+    private const val WAIT_TIMEOUT_MS = 5_000L
 
     data class Catalog(
         val candidates: List<McpSearchCandidate> = emptyList(),
@@ -44,6 +47,8 @@ object ToolSearchTool {
     @Suppress("ReturnCount")
     internal suspend fun executeCore(
         argsJson: String,
+        registry: McpServerStatusRegistry = McpServerStatusRegistry.DEFAULT,
+        waitTimeoutMs: Long = WAIT_TIMEOUT_MS,
         catalog: () -> Catalog,
     ): ToolExecutionResult {
         val args = try {
@@ -55,18 +60,33 @@ object ToolSearchTool {
         if (query.isEmpty()) return invalidArguments("'query' is required")
         val maxResults = args.optInt("max_results", McpToolSearchEngine.DEFAULT_MAX_RESULTS)
         val view = catalog()
-        val result = McpToolSearchEngine.search(
+        var result = search(query, maxResults, view)
+        val pendingToWait = result.pendingServers.ifEmpty {
+            registry.snapshot()
+                .filter { it.state == McpServerState.PENDING }
+                .map { it.name }
+        }
+        if (result.matches.isEmpty() && pendingToWait.isNotEmpty()) {
+            registry.waitFor(
+                pendingToWait,
+                waitTimeoutMs.coerceIn(0L, WAIT_TIMEOUT_MS),
+            )
+            result = search(query, maxResults, catalog())
+        }
+        return ToolExecutionResult(
+            output = cap(render(result)),
+            success = true,
+        )
+    }
+
+    private fun search(query: String, maxResults: Int, view: Catalog): McpSearchResult =
+        McpToolSearchEngine.search(
             query = query,
             candidates = view.candidates,
             maxResults = maxResults,
             pendingServers = view.pendingServers,
             failedServers = view.failedServers,
         )
-        return ToolExecutionResult(
-            output = cap(render(result)),
-            success = true,
-        )
-    }
 
     private fun invalidArguments(reason: String): ToolExecutionResult = ToolExecutionResult(
         "Error: invalid ToolSearch arguments: $reason",

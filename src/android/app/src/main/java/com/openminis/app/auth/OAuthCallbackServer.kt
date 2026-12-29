@@ -61,7 +61,8 @@ class OAuthCallbackServer(
                     try {
                         val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
                         val requestLine = reader.readLine() ?: continue
-                        Log.d(TAG, "Request: $requestLine")
+                        // Never log the query string: it carries the authorization code and state.
+                        Log.d(TAG, "Request: ${requestLine.substringBefore('?')}")
 
                         // CORS preflight for providers (e.g. xAI) that
                         // OPTIONS /callback from their authorization page

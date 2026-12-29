@@ -36,6 +36,7 @@ class McpOAuthEngine(
         val authorizationEndpoint: String,
         val tokenEndpoint: String,
         val resource: String?,
+        val tokenEndpointAuthMethod: String? = null,
     )
 
     private val discoveryCache = HashMap<String, CachedDiscovery>()
@@ -173,6 +174,7 @@ class McpOAuthEngine(
             clientSecret = resolved.clientSecret,
             resource = resolved.resource,
             createdAtMs = now,
+            tokenEndpointAuthMethod = resolved.tokenEndpointAuthMethod,
         )
         pending[server] = transaction
         return McpOAuthStartResult.NeedsAuthorization(transaction)
@@ -197,6 +199,11 @@ class McpOAuthEngine(
             authorizationEndpoint = config.authorizationEndpoint,
             tokenEndpoint = config.tokenEndpoint,
             resource = McpOAuthPkce.canonicalResourceUri(serverUrl),
+            tokenEndpointAuthMethod = if (config.clientSecret.isNullOrEmpty()) {
+                "none"
+            } else {
+                "client_secret_post"
+            },
         )
     }
 
@@ -216,6 +223,7 @@ class McpOAuthEngine(
                 .ifBlank { discovery.server.authorizationEndpoint },
             tokenEndpoint = config.tokenEndpoint.ifBlank { discovery.server.tokenEndpoint },
             resource = McpOAuthPkce.canonicalResourceUri(serverUrl),
+            tokenEndpointAuthMethod = client.tokenEndpointAuthMethod,
         )
     }
 
@@ -227,7 +235,15 @@ class McpOAuthEngine(
         now: Long,
     ): McpDynamicClient {
         if (config.clientId.isNotBlank()) {
-            return McpDynamicClient(config.clientId, config.clientSecret)
+            return McpDynamicClient(
+                clientId = config.clientId,
+                clientSecret = config.clientSecret,
+                tokenEndpointAuthMethod = if (config.clientSecret.isNullOrEmpty()) {
+                    "none"
+                } else {
+                    "client_secret_post"
+                },
+            )
         }
         val cached = persistence.loadClient(server)
         if (cached != null && McpOAuthDcr.isUsable(cached, now)) return cached
@@ -315,29 +331,39 @@ class McpOAuthEngine(
         if (transaction == null || transaction.transactionId != transactionId) {
             return McpOAuthCompleteResult.Failed("No pending OAuth authorization for '$server'.")
         }
-        pending.remove(server)
         val now = clock()
         if (now - transaction.createdAtMs > pendingTtlMs) {
+            pending.remove(server)
             return McpOAuthCompleteResult.Failed("OAuth authorization timed out.")
         }
-        if (state != null && state != transaction.state) {
+        if (state.isNullOrBlank() || state != transaction.state) {
             return McpOAuthCompleteResult.Failed("State mismatch in the OAuth callback.")
         }
         if (code.isNullOrBlank()) {
             return McpOAuthCompleteResult.Failed("OAuth callback has no authorization code.")
         }
+        pending.remove(server)
+        val basicAuth = McpOAuthTokenProtocol.basicAuthHeader(
+            transaction.clientId,
+            transaction.clientSecret,
+            transaction.tokenEndpointAuthMethod,
+        )
         val form = McpOAuthTokenProtocol.buildExchangeForm(
             code = code,
             redirectUri = transaction.redirectUri,
             clientId = transaction.clientId,
             verifier = transaction.verifier,
-            clientSecret = transaction.clientSecret,
+            clientSecret = if (basicAuth == null) transaction.clientSecret else null,
             resource = transaction.resource,
         )
+        val headers = buildMap {
+            put("Accept", "application/json")
+            basicAuth?.let { put("Authorization", it) }
+        }
         val response = http.postForm(
             transaction.tokenEndpoint,
             form,
-            mapOf("Accept" to "application/json"),
+            headers,
         )
         if (!response.ok) {
             val error = McpOAuthTokenProtocol.parseError(response.body)
@@ -373,16 +399,26 @@ class McpOAuthEngine(
             }
         }
         val endpoint = refreshEndpoint(server, serverUrl, config)
-        val clientId = refreshClientId(server, config)
-        val clientSecret = refreshClientSecret(server, config)
+        val storedClient = if (config.clientId.isBlank()) persistence.loadClient(server) else null
+        val clientId = config.clientId.ifBlank { storedClient?.clientId.orEmpty() }
+        val clientSecret = config.clientSecret ?: storedClient?.clientSecret
+        val basicAuth = McpOAuthTokenProtocol.basicAuthHeader(
+            clientId,
+            clientSecret,
+            storedClient?.tokenEndpointAuthMethod,
+        )
         val form = McpOAuthTokenProtocol.buildRefreshForm(
             refreshToken = refreshToken,
             clientId = clientId,
-            clientSecret = clientSecret,
+            clientSecret = if (basicAuth == null) clientSecret else null,
             resource = McpOAuthPkce.canonicalResourceUri(serverUrl),
             scope = current.scope,
         )
-        val response = http.postForm(endpoint, form, mapOf("Accept" to "application/json"))
+        val headers = buildMap {
+            put("Accept", "application/json")
+            basicAuth?.let { put("Authorization", it) }
+        }
+        val response = http.postForm(endpoint, form, headers)
         if (!response.ok) {
             return handleRefreshFailure(server, config, reactive, current, response)
         }
@@ -406,12 +442,6 @@ class McpOAuthEngine(
             throw McpOAuthException("invalid_config", "OAuth token endpoint is missing")
         }
     }
-
-    private fun refreshClientId(server: String, config: McpOAuthClientConfig): String =
-        config.clientId.ifBlank { persistence.loadClient(server)?.clientId.orEmpty() }
-
-    private fun refreshClientSecret(server: String, config: McpOAuthClientConfig): String? =
-        config.clientSecret ?: persistence.loadClient(server)?.clientSecret
 
     private fun handleRefreshFailure(
         server: String,

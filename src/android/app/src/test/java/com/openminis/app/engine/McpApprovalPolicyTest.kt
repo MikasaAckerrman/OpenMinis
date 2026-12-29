@@ -92,6 +92,31 @@ class McpApprovalPolicyTest {
     }
 
     @Test
+    fun `auto gate asks for per tool mcp names including read only hints`() {
+        val gate = DefaultPermissionGate(mode = PermissionMode.AUTO)
+        for (name in listOf("mcp__srv__read", "mcp__srv__write")) {
+            assertEquals(
+                name,
+                GateDecision.Ask,
+                gate.check(name, MutationKind.EXECUTE, "{}"),
+            )
+            assertTrue(
+                name,
+                McpApprovalPolicy.requiresAutoApproval(ToolArgsNormalizer.normalize(name, "{}")),
+            )
+        }
+        assertEquals(
+            GateDecision.Ask,
+            gate.check("mcp__srv__read", MutationKind.READ, "{}"),
+        )
+        assertFalse(
+            McpApprovalPolicy.requiresAutoApproval(
+                ToolArgsNormalizer.normalize("mcp", """{"action":"tools","server":"srv"}"""),
+            ),
+        )
+    }
+
+    @Test
     fun `envelopeForCall reads the action and reports deferred on exhausted budget`() {
         val normalized = ToolArgsNormalizer.normalize(
             "mcp",

@@ -69,21 +69,35 @@ internal class AndroidMcpOAuthPersistence(private val context: Context) : McpOAu
     override fun loadClient(server: String): McpDynamicClient? {
         val clientId = MCPOAuthStore.clientId(context, server) ?: return null
         val secret = MCPOAuthStore.clientSecret(context, server)
+        val meta = MCPOAuthStore.clientMeta(context, server)
         return McpDynamicClient(
             clientId = clientId,
             clientSecret = secret,
-            tokenEndpointAuthMethod = if (secret == null) "none" else "client_secret_basic",
+            tokenEndpointAuthMethod = meta?.tokenEndpointAuthMethod
+                ?: if (secret == null) "none" else "client_secret_post",
+            issuedAtMs = meta?.issuedAtMs ?: 0L,
+            secretExpiresAtMs = meta?.secretExpiresAtMs ?: 0L,
         )
     }
 
     override fun saveClient(server: String, client: McpDynamicClient) {
         MCPOAuthStore.setClientId(context, server, client.clientId)
         MCPOAuthStore.setClientSecret(context, server, client.clientSecret)
+        MCPOAuthStore.setClientMeta(
+            context,
+            server,
+            MCPOAuthStore.StoredClientMeta(
+                tokenEndpointAuthMethod = client.tokenEndpointAuthMethod,
+                issuedAtMs = client.issuedAtMs,
+                secretExpiresAtMs = client.secretExpiresAtMs,
+            ),
+        )
     }
 
     override fun clearClient(server: String) {
         MCPOAuthStore.setClientId(context, server, null)
         MCPOAuthStore.setClientSecret(context, server, null)
+        MCPOAuthStore.setClientMeta(context, server, null)
     }
 
     override fun loadTokens(server: String): McpOAuthTokens? =
