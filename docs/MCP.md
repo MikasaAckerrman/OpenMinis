@@ -3,7 +3,7 @@
 Status: 29.12.2026 — **code-only** change (JVM/static). No device/G2 run, no
 APK built or installed (G3), and `ui/**`, `browser/**`, `src/ios/**`,
 `AndroidManifest.xml` and protected paths were not changed. The UI/ChatViewModel
-wiring and the guest transport bridge remain handoff; see §9.
+wiring and the guest transport bridge remain handoff; see §7.
 
 P-57 extends the existing P-31 MCP wrapper (`mcp` tool, descriptor cache,
 live recheck, approval envelope, session/workspace pool) with ZCode parity:
