@@ -45,6 +45,7 @@ class EngineToolShell(
  */
 object ToolSurfaceAdapter {
 
+    @Suppress("LongParameterList", "CyclomaticComplexMethod")
     fun buildRegistry(
         supportsImageInput: Boolean = true,
         memoryEnabled: Boolean = true,
@@ -52,6 +53,9 @@ object ToolSurfaceAdapter {
         subagentsEnabled: Boolean = com.openminis.app.data.SubagentPrefs.isEnabled(),
         coreMemoryEnabled: Boolean = com.openminis.app.data.CoreMemoryPrefs.isEnabled(),
         rootShellEnabled: Boolean = com.openminis.app.data.RootShellPrefs.isEnabled(),
+        mcpSurface: com.openminis.app.engine.McpToolSurfacePlan? = null,
+        toolSearchEnabled: Boolean = false,
+        mcpWaitEnabled: Boolean = false,
     ): ToolRegistry {
         val allow = AgentTools.expandAllowlist(allowedTools)
 
@@ -93,7 +97,11 @@ object ToolSurfaceAdapter {
                 register(this, def.name, def)
             }
             // [T-mcp-first-class] ONE structured tool (list/tools/call).
-            register(this, McpCallTool.NAME, McpCallTool.definition())
+            // [P-57] A PER_TOOL surface replaces the wrapper; deferred
+            // per-tool definitions stay out of the schema until ToolSearch.
+            if (mcpSurface?.mode != com.openminis.app.engine.McpExposureMode.PER_TOOL) {
+                register(this, McpCallTool.NAME, McpCallTool.definition())
+            }
             // [T-webfetch] The light "read THIS page" path.
             register(this, WebFetchTool.NAME, WebFetchTool.definition())
             // [T-embedded-search] Native grep/glob over the bundled ripgrep.
@@ -103,44 +111,7 @@ object ToolSurfaceAdapter {
             // [T-spawn-subagent] OPT-IN by the user; session-scoped value
             // resolved by the caller.
             if (subagentsEnabled) {
-                register(
-                    this,
-                    SubagentTools.SPAWN_TOOL_NAME,
-                    SubagentTools.spawnSubagentDefinition(),
-                )
-                register(
-                    this,
-                    SubagentTools.CANCEL_TOOL_NAME,
-                    SubagentTools.cancelSubagentDefinition(),
-                )
-                // [T-agent-await-result] Late pickup: the board already holds
-                // finished runs' verdicts; the schema must offer reading them.
-                register(
-                    this,
-                    SubagentTools.AWAIT_RESULT_TOOL_NAME,
-                    SubagentTools.awaitResultDefinition(),
-                )
-                register(
-                    this,
-                    SubagentTools.SPAWN_MANY_TOOL_NAME,
-                    SubagentTools.spawnManyDefinition(),
-                )
-                register(
-                    this,
-                    SubagentTools.LIST_AGENTS_TOOL_NAME,
-                    SubagentTools.listAgentsDefinition(),
-                )
-                register(
-                    this,
-                    SubagentTools.RUN_GRAPH_TOOL_NAME,
-                    SubagentTools.runGraphDefinition(),
-                )
-                // [T-task-board] Delegation needs sight of the team.
-                register(
-                    this,
-                    SubagentTools.TASK_BOARD_TOOL_NAME,
-                    SubagentTools.taskBoardDefinition(),
-                )
+                registerSubagents(this) { name -> permitted(name) }
             }
             register(this, TurnTimerTool.NAME, TurnTimerTool.definition())
             if (memoryEnabled) {
@@ -155,14 +126,75 @@ object ToolSurfaceAdapter {
             for (def in BgTaskTools.definitions()) {
                 register(this, def.name, def)
             }
-            // [T-letta-core-memory] App-level gate, independent of daily log.
             if (coreMemoryEnabled) {
-                register(this, "memory_blocks_view", AgentTools.memoryBlocksViewDefinition())
-                register(this, "memory_blocks_edit", AgentTools.memoryBlocksEditDefinition())
+                registerCoreMemory(this) { name -> permitted(name) }
             }
             // [T-root-shell] Master-gated, default OFF.
             if (rootShellEnabled) {
                 register(this, "root_shell", AgentTools.rootShellDefinition())
+            }
+            registerMcpSurface(
+                this, { name -> permitted(name) }, mcpSurface, toolSearchEnabled, mcpWaitEnabled,
+            )
+        }
+    }
+
+    private fun registerCoreMemory(registry: ToolRegistry, permitted: (String) -> Boolean) {
+        fun add(name: String, def: AgentToolDefinition) {
+            if (permitted(name)) registry.register(EngineToolShell(name, def))
+        }
+        add("memory_blocks_view", AgentTools.memoryBlocksViewDefinition())
+        add("memory_blocks_edit", AgentTools.memoryBlocksEditDefinition())
+    }
+
+    private fun registerSubagents(registry: ToolRegistry, permitted: (String) -> Boolean) {
+        fun add(name: String, def: AgentToolDefinition) {
+            if (permitted(name)) registry.register(EngineToolShell(name, def))
+        }
+        add(SubagentTools.SPAWN_TOOL_NAME, SubagentTools.spawnSubagentDefinition())
+        add(SubagentTools.CANCEL_TOOL_NAME, SubagentTools.cancelSubagentDefinition())
+        // [T-agent-await-result] Late pickup: the board already holds
+        // finished runs' verdicts; the schema must offer reading them.
+        add(SubagentTools.AWAIT_RESULT_TOOL_NAME, SubagentTools.awaitResultDefinition())
+        add(SubagentTools.SPAWN_MANY_TOOL_NAME, SubagentTools.spawnManyDefinition())
+        add(SubagentTools.LIST_AGENTS_TOOL_NAME, SubagentTools.listAgentsDefinition())
+        add(SubagentTools.RUN_GRAPH_TOOL_NAME, SubagentTools.runGraphDefinition())
+        // [T-task-board] Delegation needs sight of the team.
+        add(SubagentTools.TASK_BOARD_TOOL_NAME, SubagentTools.taskBoardDefinition())
+    }
+
+    private fun registerMcpSurface(
+        registry: ToolRegistry,
+        permitted: (String) -> Boolean,
+        surface: com.openminis.app.engine.McpToolSurfacePlan?,
+        toolSearchEnabled: Boolean,
+        mcpWaitEnabled: Boolean,
+    ) {
+        if (toolSearchEnabled && permitted(ToolSearchTool.NAME)) {
+            com.openminis.app.engine.ToolCapabilitiesCatalog.register(
+                com.openminis.app.engine.McpToolCapabilities.toolSearch(),
+            )
+            registry.register(EngineToolShell(ToolSearchTool.NAME, ToolSearchTool.definition()))
+        }
+        if (mcpWaitEnabled && permitted(WaitForMcpServersTool.NAME)) {
+            com.openminis.app.engine.ToolCapabilitiesCatalog.register(
+                com.openminis.app.engine.McpToolCapabilities.waitForMcpServers(),
+            )
+            registry.register(
+                EngineToolShell(WaitForMcpServersTool.NAME, WaitForMcpServersTool.definition()),
+            )
+        }
+        if (surface?.mode != com.openminis.app.engine.McpExposureMode.PER_TOOL) return
+        com.openminis.app.engine.McpToolSurfacePlanner.registerCapabilities(surface.tools)
+        val resident = surface.resident.mapTo(HashSet()) { it.modelName }
+        for (tool in surface.tools) {
+            if (!permitted(tool.modelName)) continue
+            val def = com.openminis.app.engine.McpToolSurfacePlanner.buildDefinition(tool)
+            val shell = EngineToolShell(tool.modelName, def)
+            if (tool.modelName in resident) {
+                registry.register(shell)
+            } else {
+                registry.registerDeferred(shell)
             }
         }
     }

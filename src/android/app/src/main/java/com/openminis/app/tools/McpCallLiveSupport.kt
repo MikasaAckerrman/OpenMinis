@@ -4,6 +4,7 @@ import com.openminis.app.engine.McpApprovalEnvelope
 import com.openminis.app.engine.McpLatchResult
 import com.openminis.app.engine.McpLiveRecheck
 import com.openminis.app.engine.McpRecheckDecision
+import com.openminis.app.engine.McpServerStatusRegistry
 import com.openminis.app.engine.McpToolsParseResult
 import com.openminis.app.engine.McpToolCatalogCache
 import com.openminis.app.engine.McpWaitLatch
@@ -35,6 +36,7 @@ private suspend fun mcpLiveRecheckAndCallNow(
     val live = ctx.runner(listOf("tools", server, "--live"), ctx.timeoutSec)
     return if (!live.success) {
         McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
+        McpServerStatusRegistry.DEFAULT.recordResult(server, false, live.output)
         val failureCode = mcpFailureCode(live)
         val message = if (failureCode == ToolErrorCode.TIMEOUT) {
             "Error: MCP live descriptor check timed out for server '$server' — tool " +
@@ -84,6 +86,7 @@ private suspend fun mcpAfterLiveCheck(
             )
             val res = ctx.runner(argv, effectiveTimeout)
             mcpRememberLiveCatalog(server, liveOutput, res.success, ctx)
+            McpServerStatusRegistry.DEFAULT.recordResult(server, res.success, res.output)
             if (!res.success) McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
             mcpModelResult(res, ctx.cap, "MCP call for server '$server'")
         }

@@ -35,6 +35,18 @@ data class McpPoolKey(
     companion object {
         private const val WORKSPACE_HASH_CHARS = 12
         private const val MAX_KEY_CHARS = 64
+
+        /**
+         * [P-57] Per-server isolation: `isolation: "session"` shares one
+         * connection inside a session; `"workspace"` adds the workspace hash.
+         * Unspecified keeps the legacy session+workspace key.
+         */
+        fun forServer(sessionId: String, workspaceKey: String, isolation: String?): McpPoolKey =
+            when (isolation?.trim()?.lowercase()) {
+                "session" -> McpPoolKey(sessionId, "")
+                "workspace" -> McpPoolKey(sessionId, workspaceKey)
+                else -> McpPoolKey(sessionId, workspaceKey)
+            }
     }
 }
 

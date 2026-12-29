@@ -5,7 +5,11 @@ import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.engine.McpLatchResult
 import com.openminis.app.engine.McpLiveRecheck
+import com.openminis.app.engine.McpExposedTool
 import com.openminis.app.engine.McpPoolKey
+import com.openminis.app.engine.McpServerState
+import com.openminis.app.engine.McpServerStatusRegistry
+import com.openminis.app.engine.McpToolSurfacePlanner
 import com.openminis.app.engine.McpToolsParseResult
 import com.openminis.app.engine.McpToolCatalogCache
 import com.openminis.app.engine.McpWaitLatch
@@ -27,12 +31,16 @@ import java.io.File
  * [P-31] Adds session/workspace pool keys, descriptor cache, bounded wait,
  * structured recovery codes and the approval envelope.
  */
+@Suppress("TooManyFunctions")
 object McpCallTool {
 
     const val NAME = "mcp"
     private const val MAX_OUTPUT_CHARS = ToolResultCap.MCP_MAX_CHARS
     private const val DEFAULT_TIMEOUT_SEC = 60
+    private const val MIN_TIMEOUT_SEC = 5
+    private const val MAX_TIMEOUT_SEC = 300
     private const val EXIT_TIMEOUT = 124
+    private const val MILLIS_PER_SECOND = 1_000L
 
     fun definition(): AgentToolDefinition = AgentToolDefinition(
         name = NAME,
@@ -79,7 +87,14 @@ object McpCallTool {
         context: android.content.Context,
     ): ToolExecutionResult = withContext(Dispatchers.IO) {
         val workspaceKey = workspaceKeyOf(context, sessionId)
-        val poolKey = McpPoolKey(sessionId, workspaceKey)
+        val server = parseServerArg(argsJson)
+        val serverConfig = server.takeIf { it.isNotEmpty() }?.let { target ->
+            findServerConfig(context.applicationContext, target)
+        }
+        val poolKey = McpPoolKey.forServer(sessionId, workspaceKey, serverConfig?.isolation)
+        val serverTimeoutSec = serverConfig?.timeoutMs
+            ?.let { ((it + MILLIS_PER_SECOND - 1L) / MILLIS_PER_SECOND).toInt() }
+            ?.coerceIn(MIN_TIMEOUT_SEC, MAX_TIMEOUT_SEC)
         executeCore(
             argsJson = argsJson,
             sessionId = sessionId,
@@ -89,9 +104,28 @@ object McpCallTool {
             },
             options = McpCallOptions(
                 workspaceKey = workspaceKey,
+                serverTimeoutSec = serverTimeoutSec,
                 cap = { output -> capOutput(output, sessionId, context) },
             ),
         )
+    }
+
+    private fun parseServerArg(argsJson: String): String = try {
+        JSONObject(argsJson).optString("server", "")
+    } catch (_: org.json.JSONException) {
+        ""
+    }.trim()
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun findServerConfig(
+        context: android.content.Context,
+        target: String,
+    ): com.openminis.app.data.repository.MCPRepository.MCPServerConfig? = try {
+        com.openminis.app.data.repository.MCPRepository(context)
+            .servers.value
+            .firstOrNull { it.id.equals(target, ignoreCase = true) }
+    } catch (_: Exception) {
+        null
     }
 
     /**
@@ -99,6 +133,22 @@ object McpCallTool {
      * descriptor recheck and call ordering can be tested without a guest.
      * [P-31] Options carry pool/workspace, bounded-wait and approval envelope.
      */
+    @Suppress("LongParameterList")
+    internal suspend fun executePerToolCore(
+        exposed: McpExposedTool,
+        argsJson: String,
+        sessionId: String,
+        allowedServers: List<String>?,
+        runner: suspend (argv: List<String>, timeoutSec: Int) -> ToolExecutionResult,
+        options: McpCallOptions = McpCallOptions(),
+    ): ToolExecutionResult = executeCore(
+        argsJson = McpToolSurfacePlanner.wrapperCallJson(exposed, argsJson),
+        sessionId = sessionId,
+        allowedServers = allowedServers,
+        runner = runner,
+        options = options,
+    )
+
     internal suspend fun executeCore(
         argsJson: String,
         sessionId: String,
@@ -117,7 +167,12 @@ object McpCallTool {
             val server = args.optString("server", "").trim()
             val tool = args.optString("tool", "").trim()
             val toolArgs = args.optString("args", "").trim()
-            val timeoutSec = args.optInt("timeout", DEFAULT_TIMEOUT_SEC).coerceIn(5, 300)
+            val requestedTimeout = if (args.has("timeout") && !args.isNull("timeout")) {
+                args.optInt("timeout", DEFAULT_TIMEOUT_SEC)
+            } else {
+                options.serverTimeoutSec ?: DEFAULT_TIMEOUT_SEC
+            }
+            val timeoutSec = requestedTimeout.coerceIn(MIN_TIMEOUT_SEC, MAX_TIMEOUT_SEC)
             val refresh = args.optBoolean("refresh", false)
             val approvalFailure = mcpApprovalFailure(options.approvalEnvelope, options.approvalGranted)
             val ctx = McpCallContext(
@@ -184,6 +239,7 @@ object McpCallTool {
     ): ToolExecutionResult {
         if (!res.success) {
             McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
+            McpServerStatusRegistry.DEFAULT.recordResult(server, false, res.output)
             val operation = if (ctx.refresh) {
                 "MCP tools refresh for server '$server'"
             } else {
@@ -194,6 +250,7 @@ object McpCallTool {
         return when (val parsed = McpLiveRecheck.parseToolsOutput(res.output)) {
             is McpToolsParseResult.Error -> {
                 McpToolCatalogCache.DEFAULT.invalidate(ctx.poolKey, server)
+                McpServerStatusRegistry.DEFAULT.recordResult(server, false, parsed.message)
                 ToolExecutionResult(
                     "Error: invalid MCP tools/list output for '$server': ${parsed.message}",
                     false,
@@ -203,6 +260,7 @@ object McpCallTool {
             is McpToolsParseResult.Ok -> {
                 McpLiveRecheck.recordTools(ctx.sessionId, server, parsed.snapshot)
                 McpToolCatalogCache.DEFAULT.put(ctx.poolKey, server, parsed.snapshot, res.output)
+                McpServerStatusRegistry.DEFAULT.recordResult(server, true, "")
                 ToolExecutionResult(mcpCapModel(res.output, ctx.cap), true)
             }
         }
@@ -290,6 +348,9 @@ object McpCallTool {
                         if (o.optString("name", o.optString("id", "")) == server &&
                             o.optBoolean("enabled", true) == false
                         ) {
+                            McpServerStatusRegistry.DEFAULT.setStatus(
+                                server, McpServerState.DISABLED, "disabled in MCP settings",
+                            )
                             return ToolExecutionResult(
                                 "Server '$server' is disabled in the MCP settings", false,
                                 errorCode = ToolErrorCode.MCP_ERROR)

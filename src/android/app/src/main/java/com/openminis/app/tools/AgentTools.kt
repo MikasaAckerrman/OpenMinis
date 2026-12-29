@@ -64,6 +64,7 @@ object AgentTools {
             }
             ?.toSet()
 
+    @Suppress("LongParameterList")
     fun makeAgentTools(
         supportsImageInput: Boolean = true,
         // [T-memory-toggle-gates-injection-and-tools-android] When the
@@ -115,6 +116,12 @@ object AgentTools {
          * plan gate via engine.DefaultPermissionGate).
          */
         planMode: Boolean = false,
+        /** [P-57] Optional per-tool MCP surface; null keeps the wrapper only. */
+        mcpSurface: com.openminis.app.engine.McpToolSurfacePlan? = null,
+        /** [P-57] Register ToolSearch (deferred MCP catalog). */
+        toolSearchEnabled: Boolean = false,
+        /** [P-57] Register WaitForMcpServers. */
+        mcpWaitEnabled: Boolean = false,
     ): List<AgentToolDefinition> {
         // [T-m6-registry] M6: the registry is the single source of the tool
         // surface. Registration carries the feature gates (see
@@ -127,6 +134,9 @@ object AgentTools {
             subagentsEnabled = subagentsEnabled,
             coreMemoryEnabled = coreMemoryEnabled,
             rootShellEnabled = rootShellEnabled,
+            mcpSurface = mcpSurface,
+            toolSearchEnabled = toolSearchEnabled,
+            mcpWaitEnabled = mcpWaitEnabled,
         )
         if (planMode) {
             val allow = expandAllowlist(allowedTools)

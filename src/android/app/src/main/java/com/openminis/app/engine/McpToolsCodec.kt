@@ -85,6 +85,8 @@ private fun mcpDescriptorOf(name: String, o: JSONObject): McpToolDescriptor {
         ?: JSONObject()
     val readOnly = mcpBoolHint(annotations, "readOnlyHint")
     val destructive = mcpBoolHint(annotations, "destructiveHint")
+    val idempotent = mcpMetadataBoolOrNull(annotations, o, "idempotentHint")
+    val catalogOnly = mcpBoolHint(o, "catalogOnly") ?: false
     val classification = mcpClassify(readOnly, destructive)
     val schemaJson = ToolArgsNormalizer.canonicalJson(schema)
     val signature = JSONObject().apply {
@@ -93,6 +95,8 @@ private fun mcpDescriptorOf(name: String, o: JSONObject): McpToolDescriptor {
         put("inputSchema", schema)
         put("annotations", annotations)
         put("classification", classification.name)
+        if (idempotent != null) put("idempotentHint", idempotent)
+        if (catalogOnly) put("catalogOnly", true)
     }
     return McpToolDescriptor(
         name = name,
@@ -107,6 +111,8 @@ private fun mcpDescriptorOf(name: String, o: JSONObject): McpToolDescriptor {
         visibility = mcpMetadataString(o, annotations, "visibility"),
         alwaysLoad = mcpMetadataBool(o, annotations, "alwaysLoad"),
         searchHint = mcpMetadataString(o, annotations, "searchHint"),
+        idempotentHint = idempotent,
+        catalogOnly = catalogOnly,
     )
 }
 

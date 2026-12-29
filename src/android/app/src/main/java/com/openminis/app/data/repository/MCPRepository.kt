@@ -80,7 +80,16 @@ class MCPRepository(private val context: Context) {
          */
         val startupTimeoutSeconds: Int? = null,
         /**
-         * [T-android-mcp-oauth] Non-secret Static-OAuth config for an HTTP/SSE
+         * [P-57] ZCode-compatible per-server knobs: pool isolation
+         * (`session` default or `workspace`), MCP protocol version, default
+         * per-tool timeout and server-wide `alwaysLoad` projection.
+         */
+        val isolation: String? = null,
+        val protocolVersion: String? = null,
+        val timeoutMs: Long? = null,
+        val alwaysLoad: Boolean? = null,
+        /**
+         * [T-android-mcp-oauth] Non-secret OAuth config for an HTTP/SSE
          * server (client id + endpoints + scopes). Null = no OAuth (static
          * headers only). The client secret and issued tokens are NOT here — they
          * live in [com.openminis.app.mcp.oauth.MCPOAuthStore]. Round-tripped
@@ -232,8 +241,39 @@ class MCPRepository(private val context: Context) {
             iconUrl = entry.optString("iconUrl", "").ifBlank { null },
             oauth = com.openminis.app.mcp.oauth.MCPOAuthConfig.fromJson(entry.optJSONObject("oauth")),
             createdAt = createdAt,
+            isolation = parseIsolation(entry),
+            protocolVersion = entry.optString("protocolVersion", "").ifBlank { null },
+            timeoutMs = parseTimeoutMs(entry),
+            alwaysLoad = parseOptionalBoolean(entry, "alwaysLoad"),
         )
     }
+
+    /** [P-57] `isolation: "session"` (default) or `"workspace"`; unknown values fall back. */
+    private fun parseIsolation(entry: JSONObject): String? =
+        entry.optString("isolation", "").trim().lowercase()
+            .takeIf { it == "session" || it == "workspace" }
+
+    private fun parseTimeoutMs(entry: JSONObject): Long? {
+        val keys = listOf("timeoutMs", "timeout_ms", "timeout")
+        for (key in keys) {
+            if (!entry.has(key) || entry.isNull(key)) continue
+            val raw = entry.get(key)
+            val value = when (raw) {
+                is Number -> raw.toLong()
+                is String -> raw.trim().toLongOrNull()
+                else -> null
+            }
+            if (value != null && value > 0L) return value
+        }
+        return null
+    }
+
+    private fun parseOptionalBoolean(entry: JSONObject, key: String): Boolean? =
+        when (val raw = entry.opt(key)) {
+            is Boolean -> raw
+            is String -> raw.toBooleanStrictOrNull()
+            else -> null
+        }
 
     /**
      * [T-mcp-startup-timeout] Read a STDIO startup timeout, honouring the same
@@ -275,6 +315,10 @@ class MCPRepository(private val context: Context) {
         }
         s.note?.takeIf { it.isNotBlank() }?.let { o.put("note", it) }
         s.iconUrl?.takeIf { it.isNotBlank() }?.let { o.put("iconUrl", it) }
+        s.isolation?.takeIf { it.isNotBlank() }?.let { o.put("isolation", it) }
+        s.protocolVersion?.takeIf { it.isNotBlank() }?.let { o.put("protocolVersion", it) }
+        s.timeoutMs?.takeIf { it > 0L }?.let { o.put("timeoutMs", it) }
+        s.alwaysLoad?.let { o.put("alwaysLoad", it) }
         o.put("enabled", s.enabled)
         o.put("createdAt", s.createdAt)
         return o

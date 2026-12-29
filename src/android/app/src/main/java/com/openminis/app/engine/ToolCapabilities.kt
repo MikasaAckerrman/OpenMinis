@@ -29,6 +29,8 @@ data class ToolCapabilities(
     /** Required string fields where the empty literal is a legal value. */
     val emptyStringFields: Set<String> = emptySet(),
     val batchSafe: Boolean = false,
+    /** [P-57] Safe to run concurrently by declared annotations (MCP). */
+    val concurrentSafe: Boolean = false,
     /** Optional custom resource extractor for a tool added outside the built-ins. */
     val customResourceKeys: ((JSONObject) -> Set<String>?)? = null,
 ) {
@@ -117,6 +119,11 @@ object ToolCapabilitiesCatalog {
         "browser-use" to "browser_use",
         "memory-write" to "memory_write",
         "memory-get" to "memory_get",
+        "toolsearch" to "ToolSearch",
+        "local_tool_search" to "ToolSearch",
+        "localtoolsearch" to "ToolSearch",
+        "waitformcpservers" to "WaitForMcpServers",
+        "wait_for_mcp_servers" to "WaitForMcpServers",
     )
 
     // Category order mirrors ToolCategories: File, Shell, Web, Memory,

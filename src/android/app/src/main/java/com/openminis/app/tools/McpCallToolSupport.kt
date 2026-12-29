@@ -16,6 +16,8 @@ internal data class McpCallOptions(
     val waitTimeoutMs: Long = McpWaitLatch.FIRST_CONNECT_WAIT_MS,
     val approvalEnvelope: McpApprovalEnvelope? = null,
     val approvalGranted: Boolean = false,
+    /** [P-57] Per-server default tool timeout (seconds). */
+    val serverTimeoutSec: Int? = null,
     val cap: (String) -> String = { it },
 )
 

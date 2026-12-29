@@ -29,6 +29,7 @@
 | [docs/HOOKS.md](HOOKS.md) | executable hooks 2.0: seven events, process/command sandbox via PRoot, JSON stdin/stdout, exit 0/2, trust/digest, redaction, engine wiring and P-52 boundaries |
 | [docs/COMMANDS.md](COMMANDS.md) | user Markdown commands and external-agent import: discovery roots/PRoot mapping, frontmatter, expansion, reserved built-ins, copy/symlink import and P-53 UI-parked boundaries |
 | [docs/SKILLS.md](SKILLS.md) | live skill catalog: roots/PRoot mapping, SKILL.md parsing, 300 ms watcher/debounce, append-only 20k listing + persisted delta, `Skill` tool contract and P-54 UI-parked boundaries |
+| [docs/MCP.md](MCP.md) | MCP parity: per-tool `mcp__server__tool` exposure + token budget, safety annotations, deferred ToolSearch/WaitForMcpServers/alwaysLoad, OAuth discovery/DCR/two-phase/single-flight refresh, server config/staleness and P-57 UI-parked boundaries |
 | [docs/MODEL_DESCRIPTOR.md](MODEL_DESCRIPTOR.md) | immutable model descriptor/capabilities, frozen turn snapshot, pre-executor validation and `/v1/models` baseModel merge (P-20) |
 | [docs/PROVIDER_CONFIG_OPTIONS.md](PROVIDER_CONFIG_OPTIONS.md) | declarative dialect option maps, builtin→fetched→overrides layers, deterministic model selection and PP-005/PP-007 decisions (P-21) |
 | [docs/PROVIDER_USAGE_AND_PREFLIGHT.md](PROVIDER_USAGE_AND_PREFLIGHT.md) | usage/cache normalization, per-attempt ledger, context anchor and preflight max-output policy (P-22) |

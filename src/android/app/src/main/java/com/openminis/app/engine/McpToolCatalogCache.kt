@@ -14,6 +14,11 @@ data class McpSanitizedDescriptor(
     val visibility: String?,
     val alwaysLoad: Boolean,
     val searchHint: String?,
+    /** [P-57] Nullable safety annotations + derived concurrency decision. */
+    val readOnlyHint: Boolean? = null,
+    val destructiveHint: Boolean? = null,
+    val idempotentHint: Boolean? = null,
+    val concurrentSafe: Boolean = false,
 )
 
 data class McpCachedCatalog(
@@ -36,8 +41,10 @@ object McpDescriptorSanitizer {
     fun sanitize(snapshot: McpToolsSnapshot): Map<String, McpSanitizedDescriptor> =
         snapshot.tools.mapValues { (_, descriptor) -> sanitize(descriptor) }
 
-    fun sanitize(descriptor: McpToolDescriptor): McpSanitizedDescriptor =
-        McpSanitizedDescriptor(
+    fun sanitize(descriptor: McpToolDescriptor): McpSanitizedDescriptor {
+        val readOnly = descriptor.readOnlyHint == true ||
+            descriptor.classification == McpToolClassification.READ_ONLY
+        return McpSanitizedDescriptor(
             originalName = descriptor.name,
             safeName = sanitizeName(descriptor.name),
             description = cleanText(descriptor.description, MAX_DESCRIPTION_CHARS),
@@ -46,7 +53,12 @@ object McpDescriptorSanitizer {
             visibility = sanitizeVisibility(descriptor.visibility),
             alwaysLoad = descriptor.alwaysLoad,
             searchHint = descriptor.searchHint?.let { cleanText(it, MAX_SEARCH_HINT_CHARS) },
+            readOnlyHint = descriptor.readOnlyHint,
+            destructiveHint = descriptor.destructiveHint,
+            idempotentHint = descriptor.idempotentHint,
+            concurrentSafe = readOnly || descriptor.idempotentHint == true,
         )
+    }
 
     fun sanitizeName(name: String): String {
         val mapped = name.trim()
@@ -77,6 +89,7 @@ object McpDescriptorSanitizer {
  * last `tools/list` snapshot and its sanitized descriptors. TTL + LRU +
  * entry/byte limits are enforced; `refresh`/invalidation drops one entry.
  */
+@Suppress("TooManyFunctions")
 class McpToolCatalogCache(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val maxEntries: Int = MAX_ENTRIES,
@@ -144,6 +157,42 @@ class McpToolCatalogCache(
         synchronized(lock) {
             entries.keys.filter { it.server == normalized }.forEach { removeEntry(it) }
         }
+    }
+
+    /** [P-57] Snapshot of every cached server for one session/workspace pool. */
+    fun entriesFor(poolKey: McpPoolKey): Map<String, McpCachedCatalog> = synchronized(lock) {
+        entries.entries
+            .filter { it.key.sessionId == poolKey.sessionId && it.key.pool == poolKey.wireKey() }
+            .associate { it.key.server to cloneCatalog(it.value.catalog) }
+    }
+
+    /**
+     * [P-57] Catalog staleness check independent of eviction: an entry older
+     * than [maxAgeMs] is stale even before its TTL expires. Missing = stale.
+     */
+    fun isStale(
+        poolKey: McpPoolKey,
+        server: String,
+        nowMs: Long = clock(),
+        maxAgeMs: Long = ttlMs,
+    ): Boolean {
+        val entry = synchronized(lock) {
+            entries[Key(poolKey.sessionId, poolKey.wireKey(), server.trim().lowercase())]
+        } ?: return true
+        return nowMs - entry.catalog.storedAtMs > maxAgeMs
+    }
+
+    fun staleServers(
+        poolKey: McpPoolKey,
+        nowMs: Long = clock(),
+        maxAgeMs: Long = ttlMs,
+    ): Set<String> = synchronized(lock) {
+        entries.entries
+            .filter {
+                it.key.sessionId == poolKey.sessionId && it.key.pool == poolKey.wireKey() &&
+                    nowMs - it.value.catalog.storedAtMs > maxAgeMs
+            }
+            .mapTo(LinkedHashSet()) { it.key.server }
     }
 
     fun clearSession(sessionId: String) {

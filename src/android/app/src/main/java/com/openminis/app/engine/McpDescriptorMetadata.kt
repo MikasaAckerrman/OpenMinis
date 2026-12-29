@@ -37,6 +37,10 @@ internal fun mcpMetadataString(o: JSONObject, annotations: JSONObject, key: Stri
 internal fun mcpMetadataBool(o: JSONObject, annotations: JSONObject, key: String): Boolean =
     sequenceOf(o, annotations).any { mcpBoolHint(it, key) == true }
 
+/** [P-57] Nullable hint lookup: distinguishes an explicit false from absent. */
+internal fun mcpMetadataBoolOrNull(o: JSONObject, annotations: JSONObject, key: String): Boolean? =
+    sequenceOf(o, annotations).firstNotNullOfOrNull { mcpBoolHint(it, key) }
+
 internal fun mcpBoolHint(o: JSONObject, key: String): Boolean? {
     if (!o.has(key) || o.isNull(key)) return null
     return when (val v = o.opt(key)) {

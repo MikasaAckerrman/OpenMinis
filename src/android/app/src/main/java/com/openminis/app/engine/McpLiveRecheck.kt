@@ -18,6 +18,9 @@ data class McpToolDescriptor(
     val visibility: String? = null,
     val alwaysLoad: Boolean = false,
     val searchHint: String? = null,
+    /** [P-57] ZCode safety annotations used for concurrency/approval decisions. */
+    val idempotentHint: Boolean? = null,
+    val catalogOnly: Boolean = false,
 )
 
 /** Whole live `tools/list` snapshot for one `(session, server)` baseline. */

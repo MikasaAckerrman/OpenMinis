@@ -13,6 +13,7 @@ import org.json.JSONObject
  * non-secret [MCPOAuthConfig] that lives in servers.json). All keys are
  * namespaced by server id.
  */
+@Suppress("TooManyFunctions")
 object MCPOAuthStore {
 
     private const val TAG = "MCPOAuthStore"
@@ -24,6 +25,7 @@ object MCPOAuthStore {
         val accessToken: String,
         val refreshToken: String?,
         val expiresAtMs: Long,
+        val scope: String? = null,
     )
 
     @Volatile
@@ -37,6 +39,21 @@ object MCPOAuthStore {
 
     private fun secretKey(server: String) = "secret::$server"
     private fun tokensKey(server: String) = "tokens::$server"
+    private fun clientIdKey(server: String) = "client_id::$server"
+
+    // -- dynamic client (non-secret id; secret kept encrypted) --
+
+    fun setClientId(context: Context, server: String, clientId: String?) {
+        val p = prefs(context)
+        if (clientId.isNullOrEmpty()) {
+            p.edit().remove(clientIdKey(server)).apply()
+        } else {
+            p.edit().putString(clientIdKey(server), clientId).apply()
+        }
+    }
+
+    fun clientId(context: Context, server: String): String? =
+        prefs(context).getString(clientIdKey(server), null)?.takeIf { it.isNotEmpty() }
 
     // -- client secret --
 
@@ -59,6 +76,7 @@ object MCPOAuthStore {
             put("access_token", tokens.accessToken)
             tokens.refreshToken?.let { put("refresh_token", it) }
             put("expires_at_ms", tokens.expiresAtMs)
+            tokens.scope?.let { put("scope", it) }
         }
         prefs(context).edit().putString(tokensKey(server), json.toString()).apply()
     }
@@ -71,6 +89,7 @@ object MCPOAuthStore {
                 accessToken = o.getString("access_token"),
                 refreshToken = o.optString("refresh_token", "").ifBlank { null },
                 expiresAtMs = o.optLong("expires_at_ms", 0L),
+                scope = o.optString("scope", "").ifBlank { null },
             )
         }.onFailure { AppLogger.warning(TAG, "corrupt tokens for $server: ${it.message}") }
             .getOrNull()
@@ -86,6 +105,10 @@ object MCPOAuthStore {
 
     /** Forget everything for a server — tokens AND client secret (server deleted). */
     fun purge(context: Context, server: String) {
-        prefs(context).edit().remove(tokensKey(server)).remove(secretKey(server)).apply()
+        prefs(context).edit()
+            .remove(tokensKey(server))
+            .remove(secretKey(server))
+            .remove(clientIdKey(server))
+            .apply()
     }
 }
